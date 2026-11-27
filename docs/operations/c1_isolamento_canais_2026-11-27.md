@@ -2,7 +2,7 @@
 
 **Situação:** migração `20261127145455_channel_instance_isolation` **aplicada em produção em 27/11 às 14:54 UTC**, com autorização do responsável. **Roteador publicado em 27/11 às 14:56 UTC**, com autorização do responsável (`3N5oN6sxtir9lFrA`, versão `c97f7a28` → `d284f9fa`; só o nó "Normalizar Entrada WhatsApp"). Backup para rollback: `.local/deploy_backups/2026-11-27T14-56-40-909Z/`.
 
-Antes de publicar, a RPC foi chamada pela API com `service_role`: os 7 canais devolveram uma linha do próprio tenant, ativa, e a instância inexistente devolveu lista vazia. Logo após publicar não havia erro no n8n, mas **ainda não havia passado mensagem real pelo roteador novo**.
+Antes de publicar, a RPC foi chamada pela API com `service_role`: os 7 canais devolveram uma linha do próprio tenant, ativa, e a instância inexistente devolveu lista vazia. Mensagem real de teste no número da NORIA: recebida às 14:57:45 UTC pela RPC nova (HTTP 200), resposta da IA às 14:58:20 UTC, sem `ai_error` nem erro no n8n. Confirmada no celular pelo responsável. Os outros seis números não receberam teste real.
 
 ## Conferência após a aplicação
 
@@ -53,7 +53,7 @@ O teste local usa um esquema reduzido. A migração não foi ensaiada contra uma
 1. ~~Aplicar a migração.~~ Feito em 27/11.
 2. ~~Conferir a RPC para as instâncias conhecidas.~~ Feito em 27/11, no banco e pela API.
 3. ~~Publicar o roteador.~~ Feito em 27/11.
-4. Conferir uma mensagem real e os erros do n8n.
+4. ~~Conferir uma mensagem real e os erros do n8n.~~ Feito em 27/11.
 
 **Não publique o roteador antes da migração:** sem a RPC, toda mensagem recebida falha.
 
