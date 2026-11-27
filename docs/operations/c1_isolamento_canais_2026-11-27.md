@@ -30,7 +30,8 @@ O cadastro público estava aberto, e qualquer conta nova virava `owner` pelo onb
 ## Testes
 
 - `node --test scripts/test_channel_instance_isolation_database.cjs scripts/test_whatsapp_normalize_entry.cjs`: falharam antes da correção e passam depois (Postgres local, PGlite).
-- `node scripts/validate_noria_release.cjs`: 805 de 805.
+- `node scripts/validate_noria_release.cjs`: 819 de 819, já com os testes da entrada e do isolamento de canais incluídos na suíte.
+- `npm test` em `app/`: 1025 de 1025.
 - `node scripts/audit_anti_hardcode.cjs`: sem ocorrências.
 - `scripts/test_genesis_fixes.cjs` falha com `referenceRoleOf is not defined`: o teste extrai uma função da Gênesis sem essa dependência, antes de chegar à parte do normalizador.
 

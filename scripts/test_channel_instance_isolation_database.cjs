@@ -17,6 +17,8 @@ const ONBOARDING = 'magia_create_tenant_onboarding(text,text,text,text,text,text
 async function setup({ migrate = true, seed = '' } = {}) {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    -- Como no Supabase: função nova nasce executável por anon/authenticated, além de public.
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
     create table tenants(id uuid primary key, slug text, status text);
     create table channels(id serial primary key, tenant_id uuid not null references tenants(id), type text not null,
       name text, external_id text, status text, config jsonb default '{}', unique(tenant_id,type,external_id));
