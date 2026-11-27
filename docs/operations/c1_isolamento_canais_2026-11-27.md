@@ -1,6 +1,15 @@
 # C1: isolamento dos canais de WhatsApp (27/11/2026)
 
-**Situação:** correção preparada e testada localmente. **Nada foi aplicado no Supabase nem publicado no n8n.**
+**Situação:** migração `20261127145455_channel_instance_isolation` **aplicada em produção em 27/11 às 14:54 UTC**, com autorização do responsável. **O roteador novo ainda não foi publicado**; o ativo continua funcionando com a migração.
+
+## Conferência após a aplicação
+
+- `anon` e `authenticated` só leem `channels`; `service_role` continua gravando.
+- A RPC de resolução é negada a `anon` e `authenticated` (pela API, com a chave anon: HTTP 401, código `42501`).
+- Os 7 canais WhatsApp resolvem, cada um, para um único canal do próprio tenant; instância desconhecida devolve lista vazia.
+- Onboarding não executável por `authenticated`; gatilho `channels_guard_instance` ativo; 9 canais, sem alteração de dados.
+- n8n sem erro de execução desde 22/11. Nos minutos seguintes não apareceu leitura de canais nos logs: **nenhuma mensagem real foi observada depois da migração**.
+- Não foi tentada gravação em produção para testar o bloqueio.
 
 ## Problema
 
@@ -11,7 +20,7 @@ Um usuário com papel `owner`, `admin` ou `operator` podia gravar em `channels` 
 
 O cadastro público estava aberto, e qualquer conta nova virava `owner` pelo onboarding.
 
-## Situação em produção (27/11, somente leitura)
+## Situação antes da migração (27/11, somente leitura)
 
 - Cadastro público fechado pelo responsável e conferido em `/auth/v1/settings` (`disable_signup=true`).
 - 8 empresas; 5 têm um dono vinculado e 3 (`clinica_nubia`, `universo_prata`, `royal_4x4`) não têm membro.
@@ -24,7 +33,7 @@ O cadastro público estava aberto, e qualquer conta nova virava `owner` pelo onb
 
 | Arquivo | Mudança |
 | --- | --- |
-| `supabase/migrations_pending_review/20261127150000_channel_instance_isolation.sql` | `anon` e `authenticated` deixam de criar e alterar canais; instância única entre tenants (gatilho); RPC `magia_resolve_whatsapp_channel` só para `service_role`; onboarding deixa de ser executável por `authenticated`. |
+| `supabase/migrations/20261127145455_channel_instance_isolation.sql` | `anon` e `authenticated` deixam de criar e alterar canais; instância única entre tenants (gatilho); RPC `magia_resolve_whatsapp_channel` só para `service_role`; onboarding deixa de ser executável por `authenticated`. |
 | `n8n/sources/whatsapp_normalize_entry.js` | A entrada consulta a RPC só com a instância recebida; saiu o teto global de 201 canais. |
 
 ## Testes
@@ -39,8 +48,8 @@ O teste local usa um esquema reduzido. A migração não foi ensaiada contra uma
 
 ## Ordem de aplicação (cada passo exige autorização)
 
-1. Aplicar a migração. Ela aborta, sem alterar nada, se já houver instância repetida.
-2. Conferir a RPC para uma instância conhecida, com `service_role`.
+1. ~~Aplicar a migração.~~ Feito em 27/11.
+2. ~~Conferir a RPC para as instâncias conhecidas.~~ Feito no banco (SQL), não pela API com `service_role`.
 3. Publicar o roteador `3N5oN6sxtir9lFrA` (`scripts/publish_exports_by_id.cjs check` antes de `apply`).
 4. Conferir uma mensagem real e os erros do n8n.
 
@@ -49,7 +58,7 @@ O teste local usa um esquema reduzido. A migração não foi ensaiada contra uma
 ## Rollback
 
 1. Republicar o roteador anterior (backup gerado pelo publicador).
-2. Executar `20261127150000_channel_instance_isolation.rollback.sql`. Isso reabre a falha.
+2. Executar `supabase/migrations_pending_review/20261127145455_channel_instance_isolation.rollback.sql`. Isso reabre a falha.
 
 ## Fora desta correção
 

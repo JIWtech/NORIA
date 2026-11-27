@@ -1,5 +1,5 @@
--- Rollback de 20261127150000_channel_instance_isolation.
--- Reabre a falha C1. Antes de executar, republique o roteador anterior (o novo depende da RPC removida aqui).
+-- Rollback de 20261127145455_channel_instance_isolation.
+-- Reabre a falha C1. Se o roteador novo já foi publicado, republique antes o anterior (o novo depende da RPC removida aqui).
 begin;
 drop trigger if exists channels_guard_instance on public.channels;
 drop function if exists public.magia_guard_channel_instance();

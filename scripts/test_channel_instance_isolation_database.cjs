@@ -7,8 +7,8 @@ const path = require('node:path');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
 const root = path.join(__dirname, '..');
-const NAME = '20261127150000_channel_instance_isolation';
-const read = file => fs.readFileSync(path.join(root, 'supabase/migrations_pending_review', file), 'utf8');
+const NAME = '20261127145455_channel_instance_isolation';
+const read = (file, dir = 'migrations') => fs.readFileSync(path.join(root, 'supabase', dir, file), 'utf8');
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
 const ONBOARDING = 'magia_create_tenant_onboarding(text,text,text,text,text,text,text)';
@@ -111,7 +111,7 @@ test('a migração recusa aplicar quando já existe instância repetida entre te
 
 test('o rollback devolve os privilégios anteriores e remove os objetos', async () => {
   const db = await setup();
-  await db.exec(read(NAME + '.rollback.sql'));
+  await db.exec(read(NAME + '.rollback.sql', 'migrations_pending_review'));
   await as(db, 'authenticated', insert(B, 'inst-a'));
   const { rows } = await db.query(`select has_function_privilege('authenticated','${ONBOARDING}','execute') as v,
     (select count(*)::int from pg_proc where proname in ('magia_resolve_whatsapp_channel','magia_channel_instance_keys','magia_guard_channel_instance')) as n`);
