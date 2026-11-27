@@ -17,6 +17,8 @@ returns text[] language sql immutable set search_path = pg_catalog as $$
   ) s
   where k <> ''
 $$;
+-- Função auxiliar: não deve aparecer como RPC para usuários.
+revoke all on function public.magia_channel_instance_keys(text, jsonb) from public, anon, authenticated;
 
 do $$
 begin

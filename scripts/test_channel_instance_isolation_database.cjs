@@ -42,6 +42,19 @@ const insert = (tenant, externalId, config = '{}', type = 'whatsapp') =>
 const resolve = async (db, instance, role = 'service_role') =>
   (await as(db, role, `select magia_resolve_whatsapp_channel('${instance}') as v`)).rows[0].v;
 
+test('sem a migração a falha se reproduz: authenticated grava a instância de outro tenant', async () => {
+  const db = await setup({ migrate: false });
+  await as(db, 'authenticated', insert(B, 'inst-a'));
+  assert.equal((await db.query('select count(distinct tenant_id)::int n from channels')).rows[0].n, 2);
+});
+
+test('a função auxiliar de chaves não fica exposta como RPC a usuários', async () => {
+  const db = await setup();
+  for (const role of ['authenticated', 'anon']) {
+    await assert.rejects(as(db, role, `select magia_channel_instance_keys('a','{}'::jsonb)`), /permission denied/);
+  }
+});
+
 test('authenticated e anon não criam, alteram nem truncam canais; a leitura continua', async () => {
   const db = await setup();
   for (const role of ['authenticated', 'anon']) {

@@ -14,8 +14,11 @@ O cadastro público estava aberto, e qualquer conta nova virava `owner` pelo onb
 ## Situação em produção (27/11, somente leitura)
 
 - Cadastro público fechado pelo responsável e conferido em `/auth/v1/settings` (`disable_signup=true`).
-- 5 donos com vínculo (um por cliente) e 5 contas sem empresa; estas ainda podem usar o onboarding até a migração.
-- Nenhuma instância repetida entre tenants e nenhuma escrita em canais, cadastro ou onboarding nos logs das últimas 24 h.
+- 8 empresas; 5 têm um dono vinculado e 3 (`clinica_nubia`, `universo_prata`, `royal_4x4`) não têm membro.
+- 5 contas sem empresa; estas ainda podem usar o onboarding até a migração.
+- Nenhuma instância repetida entre canais e nenhuma escrita em canais, cadastro ou onboarding nos logs das últimas 24 h.
+- Os 7 canais WhatsApp têm identificador; o `service_role` lê `channels` e `tenants`; não há privilégio por coluna nem herdado que contorne a revogação.
+- `publish_exports_by_id.cjs check` (sem publicar): no roteador, muda apenas o nó "Normalizar Entrada WhatsApp".
 
 ## O que muda
 
@@ -51,4 +54,5 @@ O teste local usa um esquema reduzido. A migração não foi ensaiada contra uma
 
 - Instância desconhecida ainda cai no tenant padrão (M4 da auditoria).
 - `authenticated` ainda pode apagar canais do próprio tenant, e as políticas paralelas `channels_*` continuam (sem efeito para criar ou alterar sem o privilégio).
+- Para mover uma instância de um tenant para outro, retire primeiro o identificador do canal antigo; senão a gravação falha com `CHANNEL_INSTANCE_TAKEN`.
 - Empresas novas passam a ser criadas pela operação. O `TenantOnboardingWizard`, que não é usado em nenhuma tela, deixa de funcionar.
