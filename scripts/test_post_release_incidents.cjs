@@ -44,8 +44,9 @@ test('entrada: aliases registrados são preservados e ausência comprovada mant�
   assert.equal(absent.json.tenant_resolution.source, 'env_fallback');
   assert.equal(absent.json.tenant_slug, 'legacy_tenant');
 });
-test('entrada: resposta incompleta ou registro truncado não comprova ausência do canal', async () => {
-  for (const rows of [{ error: 'bad projection' }, Array.from({ length: 201 }, (_, i) => ({ external_id: 'other-' + i }))]) {
+test('entrada: resposta fora do formato não comprova ausência do canal', async () => {
+  // O teto global de 201 canais saiu: o banco filtra pela instância recebida.
+  for (const rows of [{ error: 'bad projection' }, null]) {
     await assert.rejects(ingress(async () => rows), /NORIA_CHANNEL_RESOLUTION_UNAVAILABLE/);
   }
 });

@@ -157,7 +157,8 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
   let rows;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      rows = await this.helpers.httpRequest({ method: 'GET', url: `${supabaseUrl}/rest/v1/channels?select=external_id,status,config,tenants(slug,status)&type=eq.whatsapp&limit=201`, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, json: true, timeout: 7000 });
+      // Somente leitura: o banco devolve apenas os canais desta instância, nunca o cadastro de todos os tenants.
+      rows = await this.helpers.httpRequest({ method: 'POST', url: `${supabaseUrl}/rest/v1/rpc/magia_resolve_whatsapp_channel`, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, body: { p_instance: instance }, json: true, timeout: 7000 });
       break;
     } catch (error) {
       const status = Number(error?.statusCode || error?.response?.status || error?.cause?.statusCode || 0);
@@ -168,9 +169,9 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
       if (attempt !== 0 || !transient) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
     }
   }
-  // Registro truncado não comprova ausência da instância. Falha ou ambiguidade
+  // Resposta fora do formato não comprova ausência da instância. Falha ou ambiguidade
   // não pode chegar ao fallback de tenant nem à gravação do contato.
-  if (!Array.isArray(rows) || rows.length >= 201) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
+  if (!Array.isArray(rows)) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
   const expected = normalizeSlug(instance);
   const matches = rows.filter(channel => {
     const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};

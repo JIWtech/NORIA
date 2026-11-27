@@ -15,6 +15,18 @@ async function normalize(body) {
 }
 const base = (key, extra = {}) => ({ event: 'messages.upsert', instance: 'inst-a', data: { key, pushName: 'Ana', ...extra } });
 
+test('resolve só a instância recebida, sem baixar o cadastro de todos os tenants', async () => {
+  const calls = [];
+  const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k' };
+  const context = { helpers: { httpRequest: async options => { calls.push(options); return channelRows; } } };
+  const { json } = await run.call(context, { body: base({ remoteJid: '5511999990000@s.whatsapp.net', id: 'R1' }, { message: { conversation: 'oi' } }) }, env);
+  assert.equal(json.tenant_slug, 'tenant_a');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, 'https://db.test/rest/v1/rpc/magia_resolve_whatsapp_channel');
+  assert.deepEqual(calls[0].body, { p_instance: 'inst-a' });
+});
+
 test('ACK de messages.update sem mensagem não abre turno', async () => {
   const out = await normalize({ event: 'messages.update', instance: 'inst-a', data: { key: { remoteJid: '5511999990000@s.whatsapp.net', id: 'ABC', fromMe: false }, status: 'READ' } });
   assert.equal(out.shouldProcess, false);
