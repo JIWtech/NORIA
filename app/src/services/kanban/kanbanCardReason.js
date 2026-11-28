@@ -25,6 +25,12 @@ const REASONS_ALREADY_IN_COLUMN = {
   conversas_abandonadas: 'Conversa sem encerramento recente',
 };
 
+// "Finalizar atendimento" no menu do card. Com agendamento independente (settings.appointment_outcome_tracking), o card
+// do agendamento separado da conversa não encerra a conversa: ela tem o próprio card.
+export function canFinishConversationFromCard(card = {}, { hasConversation = false, independentAppointments = false, closed = false } = {}) {
+  return Boolean(hasConversation) && !(independentAppointments && card.detachedFromConversation) && !closed;
+}
+
 export function kanbanCardActionMode(card, columnKey, hasOutcomes, hasChat) {
   if (card.actionType === 'confirm_request') return 'request';
   if (card.actionType === 'confirm_signal') return 'signal';

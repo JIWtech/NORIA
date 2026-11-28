@@ -90,8 +90,9 @@ export function createLoadDepositRequired({ getClient, loadTenant }) {
       if (!supabase) return new Map();
       const tenant = await loadTenant(activeTenantSlug);
       if (!tenant?.id) return new Map();
-      const rpc = activeTenantSlug === 'ic_salon' ? 'magia_deposit_required_recipients' : 'magia_deposit_required_contacts';
-      const { data, error } = await supabase.rpc(rpc, { p_tenant: tenant.id });
+      // O índice só é carregado com o comparecimento ligado (useDepositRequired), e aí o sinal vale por destinatário:
+      // quem faltou deve o sinal, não o WhatsApp inteiro (várias pessoas podem marcar pelo mesmo número).
+      const { data, error } = await supabase.rpc('magia_deposit_required_recipients', { p_tenant: tenant.id });
       if (error) {
         console.warn('Deposit-required fallback:', error.message);
         return new Map();

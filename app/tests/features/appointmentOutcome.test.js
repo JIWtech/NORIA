@@ -105,6 +105,11 @@ test('carregar a lista de sinal obrigatório nunca derruba a tela', async () => 
   assert.equal((await load(async () => ({ data: null, error: { message: 'boom' } }))('ic_salon')).size, 0, 'erro vira lista vazia');
   assert.equal((await load(async () => { throw new Error('rede'); })('ic_salon')).size, 0, 'exceção vira lista vazia');
   assert.equal((await load(async () => ({ data: rows, error: null }))('outro')).size, 0, 'tenant desconhecido');
+  // O índice só é carregado com o comparecimento ligado, e aí o sinal é sempre por destinatário, para qualquer tenant.
+  const otherCalls = [];
+  await createLoadDepositRequired({ getClient: () => ({ rpc: async (name) => { otherCalls.push(name); return { data: [], error: null }; } }),
+    loadTenant: async () => ({ id: 'tenant-2' }) })('outro_tenant');
+  assert.deepEqual(otherCalls, ['magia_deposit_required_recipients']);
   assert.equal((await createLoadDepositRequired({ getClient: () => null, loadTenant: async () => ({ id: 't' }) })('ic_salon')).size, 0, 'sem cliente Supabase');
 });
 

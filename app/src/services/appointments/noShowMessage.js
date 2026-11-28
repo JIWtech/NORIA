@@ -12,6 +12,17 @@ export const DEFAULT_NO_SHOW_TEMPLATE = 'Olá, {nome}! Sentimos sua falta no hor
   + 'Para agendar de novo, pedimos um sinal de 50% do valor do serviço: {valor_sinal}, pelo Pix {pix_key} ({pix_holder}). '
   + 'Depois é só enviar o comprovante por aqui e escolher o novo horário.';
 
+// Fluxo da falta registrada, escolhido pelo tenant em settings.appointment_outcome.no_show_flow:
+// 'reschedule_invite' (registra a falta e oferece o convite para remarcar no card) ou 'pix_message' (abre a
+// mensagem com o sinal pelo Pix antes de registrar). Sem a opção, vale 'pix_message'. Sem comparecimento, null.
+export const NO_SHOW_FLOWS = new Set(['reschedule_invite', 'pix_message']);
+
+export function noShowFlow(tenantSettings) {
+  if (!isOutcomeTrackingEnabled(tenantSettings)) return null;
+  const configured = asObject(asObject(tenantSettings?.settings).appointment_outcome).no_show_flow;
+  return NO_SHOW_FLOWS.has(configured) ? configured : 'pix_message';
+}
+
 export function noShowMessageConfig(tenantSettings, appointment) {
   const settings = asObject(tenantSettings?.settings);
   const payment = asObject(settings.payment);

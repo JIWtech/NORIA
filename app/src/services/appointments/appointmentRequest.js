@@ -6,6 +6,9 @@ import { userFacingError } from '../../utils/userFacingError.js';
 const PROPOSAL_STUCK_MS = 2 * 60 * 1000;
 
 // O envio da proposta só funciona com as duas chaves: enviar e ler a resposta. O servidor confere de novo.
+// O slug fica de propósito (decisão de 27/11): só o motor próprio do I&C Salon (clients/ic_saloon/salon_engine.js)
+// entende a resposta da cliente, e o roteador escolhe esse motor pela identidade do Salon. Em outro tenant o botão
+// mandaria a proposta sem ninguém para tratar a resposta. Sai quando houver um marcador de capacidade na configuração.
 export function slotProposalSuggestionEnabled(tenantSlug, config) {
   return tenantSlug === 'ic_salon' && config?.slot_proposal_enabled === true && config?.slot_proposal_resolution_enabled === true;
 }

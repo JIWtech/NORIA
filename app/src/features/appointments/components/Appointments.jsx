@@ -32,7 +32,7 @@ import { archiveAppointment, markAppointmentOutcome } from '../../../services/ap
 import { appointmentAgendaItem, appointmentSections } from '../../../services/appointments/appointmentAgenda.js';
 import { useAppointmentClock } from '../utils/useAppointmentClock.js';
 import { appointmentActionsFor, localInputToIso } from '../../../services/appointments/appointmentActions.js';
-import { noShowMessageConfig } from '../../../services/appointments/noShowMessage.js';
+import { noShowFlow, noShowMessageConfig } from '../../../services/appointments/noShowMessage.js';
 import { useDepositRequired } from '../utils/useDepositRequired';
 import { AppointmentOutcomeActions } from './AppointmentOutcomeActions.jsx';
 import { AppointmentEditDialog } from './AppointmentEditDialog.jsx';
@@ -230,7 +230,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
 
   async function handleOutcome(appointment, outcome, confirmed = false) {
     if (outcomeBusyId) return;
-    if (!confirmed && tenantSlug !== 'ic_salon' && outcome === 'no_show' && noShowMessageConfig(tenantSettings, appointment).enabled) {
+    if (!confirmed && noShowFlow(tenantSettings) === 'pix_message' && outcome === 'no_show' && noShowMessageConfig(tenantSettings, appointment).enabled) {
       setNoShowTarget(appointment);
       return;
     }
@@ -408,7 +408,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
                     const outcomes = actions.filter((action) => action === 'attended' || action === 'no_show');
                     const busy = outcomeBusyId === appointment.id;
                     const depositRequired = outcomeTracking && isDepositRequired(depositIndex, appointment.channelType,
-                      appointment.externalConversationId, tenantSlug === 'ic_salon' ? appointment.contactName : '');
+                      appointment.externalConversationId, appointment.contactName);
                     return (
                       <article className="appointment-card appointment-agenda-card" key={appointment.id} data-status={appointment.status}>
                         <div className="appointment-card-content">

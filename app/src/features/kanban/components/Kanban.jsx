@@ -50,14 +50,14 @@ import { slotProposalBadge } from '../../../services/appointments/slotProposalSt
 import { NoShowMessageDialog } from '../../appointments/components/NoShowMessageDialog.jsx';
 import { RescheduleInviteDialog } from '../../appointments/components/RescheduleInviteDialog.jsx';
 import { AppointmentConfirmDialog } from '../../appointments/components/AppointmentConfirmDialog.jsx';
-import { appointmentFromKanbanCard, noShowMessageConfig } from '../../../services/appointments/noShowMessage.js';
+import { appointmentFromKanbanCard, noShowFlow, noShowMessageConfig } from '../../../services/appointments/noShowMessage.js';
 import { appointmentActionsFor } from '../../../services/appointments/appointmentActions.js';
 import { noticeState } from '../../appointments/components/cancellationFlow.js';
 import { AppointmentCancelDialog } from '../../appointments/components/AppointmentCancelDialog.jsx';
 import { AppointmentDetails } from './AppointmentDetails.jsx';
 import { KanbanCardMenu } from './KanbanCardMenu.jsx';
 import { kanbanColumnPresentation } from '../../../services/kanban/kanbanColumnPresentation.js';
-import { kanbanCardActionMode, kanbanCardLabels } from '../../../services/kanban/kanbanCardReason.js';
+import { canFinishConversationFromCard, kanbanCardActionMode, kanbanCardLabels } from '../../../services/kanban/kanbanCardReason.js';
 import { kanbanMoveBlockReason } from '../../../services/kanban/cardRouting.js';
 import { shouldOfferScheduleAction } from '../../../services/kanban/kanbanScheduleAction.js';
 import {
@@ -334,7 +334,7 @@ export function Kanban({
   const handleMarkOutcome = useCallback((card, outcome) => {
     if (!card?.appointmentId || outcomeCardId) return;
     const noShowAppointment = outcome === 'no_show' ? appointmentFromKanbanCard(card) : null;
-    if (tenantSlug !== 'ic_salon' && noShowAppointment && noShowMessageConfig(tenantSettings, noShowAppointment).enabled) {
+    if (noShowFlow(tenantSettings) === 'pix_message' && noShowAppointment && noShowMessageConfig(tenantSettings, noShowAppointment).enabled) {
       setNoShowTarget(noShowAppointment);
       return;
     }
@@ -842,13 +842,12 @@ const KanbanCard = memo(function KanbanCard({
     && (column.automationKey || column.id) !== AWAITING_OUTCOME_COLUMN;
   const aiOwner = card.ownerKind === 'ai' || card.owner === 'Assistente IA';
   const depositRequired = outcomeTracking && !labels.closed
-    && isDepositRequired(depositIndex, card.channelType, card.externalConversationId,
-      tenantSlug === 'ic_salon' ? card.appointmentContactName : '');
+    && isDepositRequired(depositIndex, card.channelType, card.externalConversationId, card.appointmentContactName);
   const hasConversation = Boolean(card.externalConversationId || !card.appointmentId);
   const hasChat = Boolean(onOpenChat && hasConversation);
   const columnKey = column.automationKey || column.id;
   const actionMode = kanbanCardActionMode(card, columnKey, outcomes.length > 0, hasChat);
-  const canInvite = outcomeTracking && tenantSlug === 'ic_salon' && card.appointmentStatus === 'no_show'
+  const canInvite = outcomeTracking && noShowFlow(tenantSettings) === 'reschedule_invite' && card.appointmentStatus === 'no_show'
     && card.channelType === 'whatsapp' && card.externalConversationId
     && (card.appointmentContactName || card.appointmentMetadata?.customer_name);
   const inviteState = card.appointmentMetadata?.reschedule_invite?.state;
@@ -908,7 +907,7 @@ const KanbanCard = memo(function KanbanCard({
       { key: 'open-link', Icon: ExternalLink, label: 'Abrir página de agendamento', href: link },
     );
   }
-  if (hasConversation && !(tenantSlug === 'ic_salon' && card.detachedFromConversation) && onFinishConversation && !labels.closed) {
+  if (onFinishConversation && canFinishConversationFromCard(card, { hasConversation, independentAppointments: outcomeTracking, closed: labels.closed })) {
     menu.push({ key: 'finish', Icon: CheckCircle2, label: 'Finalizar atendimento', run: () => onFinishConversation(card) });
   }
 
