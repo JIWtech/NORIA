@@ -520,6 +520,25 @@ test('auditoria: reserva CONCLUÍDA exige recibo; encaminhamento é handoff; neg
   assert.equal(verify({ assertions: [{ ...item('reservation', 'reservation_receipt'), reference: '10:00' }], covers_entire_reply: true }, base(receipt)).status, 'approved');
 });
 
+// Caso real NB Bronze (27/11): "Quando posso agendar meu bronze ??" foi encaminhado, mas o auditor rotulou "nossa equipe vai
+// verificar os horários" com support fact (schedulable_by) em vez de handoff_execution, e a resposta foi reprovada.
+test('auditoria: promessa de atendimento da equipe vale quando o handoff foi executado, mesmo com rótulo de suporte errado', () => {
+  const verify = loadCore(['servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], AUDIT_CONSTS).servicesVerifySemanticReport;
+  const base = executed => ({ decision: { facts: [{ fact_id: 'service.jato.schedulable_by', value: 'human' }, { fact_id: 'service.jato.price', value: '149.99' }], approved_blocks: [] },
+    execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed } }, proof: null, semantic: { slots: {} }, blocks: [] });
+  const promise = { text: 'Para agendamento do Bronze a Jato, nossa equipe vai te atender para verificar os horários e confirmar tudo', category: 'handoff',
+    support: 'fact', reference: 'service.jato.schedulable_by', quote: 'human', polarity: 'affirms' };
+  const run = (items, executed) => verify({ assertions: items, covers_entire_reply: true }, base(executed));
+  assert.equal(run([promise], true).status, 'approved');
+  assert.equal(run([{ ...promise, support: 'none', reference: '', quote: '' }], true).status, 'approved');
+  // Sem handoff executado a promessa continua falsa e reprovada.
+  assert.ok(run([promise], false).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'));
+  // Negar o encaminhamento quando ele aconteceu não é promovido.
+  assert.ok(run([{ ...promise, polarity: 'denies' }], true).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'));
+  // Valor sem autoridade dentro da promessa continua reprovado.
+  assert.ok(run([{ ...promise, text: 'nossa equipe confirma o valor de R$ 200,00 com você' }], true).failures.includes('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY'));
+});
+
 test('auditoria: instrução separa reserva concluída (recibo) de encaminhamento (handoff)', async () => {
   let rules = [];
   const { servicesSemanticAudit } = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport'], { ...AUDIT_CONSTS,

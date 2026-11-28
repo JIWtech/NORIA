@@ -6332,7 +6332,13 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
   // produção não mostra o que o auditor citou, e a causa não pode ser comprovada.
   const failedAssertions = [];
   const clip = (value, max) => String(value ?? '').slice(0, max);
-  for (const item of report.assertions) {
+  for (const reported of report.assertions) {
+    // Promessa de atendimento da equipe é verdadeira quando o handoff foi executado neste turno, qualquer que seja o rótulo de
+    // suporte escolhido pelo auditor (caso real de 27/11: "nossa equipe vai verificar os horários" rotulada como fact
+    // schedulable_by). Só a afirmação (affirms) é promovida; valores e horários do texto continuam conferidos abaixo.
+    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies' && reported.support !== 'handoff_execution'
+      && SERVICES_SUPPORT_KINDS.includes(reported.support) && execution.handoff?.executed === true
+      ? { ...reported, support: 'handoff_execution', reference: '', quote: '' } : reported;
     const start = failures.length;
     try {
     if (!item || !SERVICES_ASSERTION_CATEGORIES.includes(item.category) || !SERVICES_SUPPORT_KINDS.includes(item.support) || typeof item.reference !== 'string'

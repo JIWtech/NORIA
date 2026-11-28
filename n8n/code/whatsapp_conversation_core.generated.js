@@ -93,9 +93,9 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_11_27',
-  built_at: '2026-11-27T14:11:30.983Z',
-  core_sha256: 'b7ee5e712a8f9ed77c1db646cf182d8de682c127fe62df89217b040013fa0c01',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_11_28',
+  built_at: '2026-11-28T08:11:02.531Z',
+  core_sha256: '6cbafdb8c0d1f95b7c8f26f7085b4482c089ab0c883bc1d847ee4d5152906be2',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -6345,7 +6345,13 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
   // produção não mostra o que o auditor citou, e a causa não pode ser comprovada.
   const failedAssertions = [];
   const clip = (value, max) => String(value ?? '').slice(0, max);
-  for (const item of report.assertions) {
+  for (const reported of report.assertions) {
+    // Promessa de atendimento da equipe é verdadeira quando o handoff foi executado neste turno, qualquer que seja o rótulo de
+    // suporte escolhido pelo auditor (caso real de 27/11: "nossa equipe vai verificar os horários" rotulada como fact
+    // schedulable_by). Só a afirmação (affirms) é promovida; valores e horários do texto continuam conferidos abaixo.
+    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies' && reported.support !== 'handoff_execution'
+      && SERVICES_SUPPORT_KINDS.includes(reported.support) && execution.handoff?.executed === true
+      ? { ...reported, support: 'handoff_execution', reference: '', quote: '' } : reported;
     const start = failures.length;
     try {
     if (!item || !SERVICES_ASSERTION_CATEGORIES.includes(item.category) || !SERVICES_SUPPORT_KINDS.includes(item.support) || typeof item.reference !== 'string'

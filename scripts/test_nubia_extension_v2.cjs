@@ -129,6 +129,39 @@ test('serviço ambíguo ou desconhecido não é resolvido arbitrariamente', asyn
   assert.deepEqual(d.actions.check_availability.missing, ['service_choice']);
 });
 
+// Caso real (27/11): pedido de agendamento de um serviço só agendado pela equipe, citado com interesse e sem escolha formal.
+test('agendamento de serviço de atendimento humano citado só com interesse encaminha para a equipe', async () => {
+  let d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref('svc_sun', 'interested')] } })).commercial_decision;
+  assert.equal(d.actions.handoff.required, true, JSON.stringify(d.actions));
+  assert.equal(d.actions.handoff.reason, 'BOOKING_MODE_HUMAN');
+  assert.equal(d.actions.check_availability.allowed, false);
+  // Serviço agendável pela IA citado só com interesse continua pedindo a escolha, sem equipe.
+  d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref('svc_a', 'interested')] } })).commercial_decision;
+  assert.equal(d.actions.handoff.required, false);
+  assert.deepEqual(d.actions.check_availability.missing.slice(0, 1), ['service']);
+  // Interesse misto (um humano e um da IA): pede a escolha.
+  d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref('svc_sun', 'interested'), ref('svc_a', 'interested')] } })).commercial_decision;
+  assert.equal(d.actions.handoff.required, false);
+});
+
+// Caso real (27/11): o bloco aprovado do Jato no Bojo promete que a equipe explica e organiza o agendamento; sem handoff a promessa
+// fica sem dono. A marcação team_follow_up é dado do tenant (approved_messages.blocks.<chave>), nunca leitura do texto.
+test('bloco aprovado com team_follow_up encaminha para a equipe quando é autorizado', async () => {
+  const settings = baseSettings();
+  settings.approved_messages.blocks.blk_a.team_follow_up = true;
+  const presentation = { primary_intent: 'info_inquiry', services: [ref('svc_a', 'asked_about')], info_requests: [{ topic: 'presentation', service_ids: ['svc_a'], evidence_ids: ['m1'] }] };
+  let d = (await run({ settings, semantic: presentation })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, ['blk_a']);
+  assert.equal(d.actions.handoff.required, true);
+  assert.equal(d.actions.handoff.reason, 'APPROVED_BLOCK_TEAM_FOLLOW_UP');
+  // Sem a marcação, nada muda.
+  d = (await run({ semantic: presentation })).commercial_decision;
+  assert.equal(d.actions.handoff.required, false);
+  // Bloco marcado que não foi autorizado neste turno não encaminha.
+  d = (await run({ settings, semantic: { primary_intent: 'info_inquiry', services: [ref('svc_b', 'asked_about')], info_requests: [{ topic: 'location', service_ids: [], evidence_ids: ['m1'] }] } })).commercial_decision;
+  assert.equal(d.actions.handoff.required, false);
+});
+
 test('serviço sem recurso de agenda ou com atendimento humano não autoriza reserva automática', async () => {
   for (const id of ['svc_b', 'svc_sun']) {
     const d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref(id, 'booking_target')], slots }, extra: { availability: { ...availability, service_id: id } } })).commercial_decision;

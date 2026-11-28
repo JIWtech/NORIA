@@ -202,7 +202,9 @@ if (approvedUsable) {
       const allowed = new Set([...ids.filter(id => services.get(id)?.price !== null && services.get(id)).map(id => cents(services.get(id).price)), ...feeCents]);
       if (moneyInText(text).some(value => !allowed.has(value))) ok = false;
     }
-    if (ok) validBlocks.set(blockKey, { key: blockKey, service_ids: ids, text_length: text.length, topics: asStrings(block.topics) });
+    // team_follow_up: o próprio tenant declara que, ao receber este bloco, a cliente é atendida pela equipe (ex.: o texto promete
+    // que a equipe explica os detalhes e organiza o agendamento). É dado de configuração; o texto do bloco nunca é interpretado.
+    if (ok) validBlocks.set(blockKey, { key: blockKey, service_ids: ids, text_length: text.length, topics: asStrings(block.topics), team_follow_up: block.team_follow_up === true });
     else invalidBlocks.push(blockKey);
   }
 } else configIssues.push('APPROVED_MESSAGES_UNAVAILABLE');
@@ -595,7 +597,11 @@ if (wantsAvailability) {
   else {
     const missing = [];
     if (targets.length !== 1) missing.push(targets.length > 1 ? 'service_choice' : 'service');
-    const policy = targets.length === 1 ? servicePolicy(targets[0]) : null;
+    // Sem escolha formal, mas com interesse só em serviços que a equipe agenda: não há o que a IA perguntar, a equipe agenda.
+    // Caso real (27/11): "Quando posso agendar meu bronze ??" depois da apresentação do Bronze a Jato (agendamento humano).
+    const interestedIds = targets.length ? [] : uniq(v.services.filter(r => r.role === 'interested').map(r => r.service_id));
+    const humanOnlyInterest = interestedIds.length > 0 && interestedIds.every(id => servicePolicy(id).schedulable_by === 'human');
+    const policy = targets.length === 1 ? servicePolicy(targets[0]) : humanOnlyInterest ? servicePolicy(interestedIds[0]) : null;
     const unitId = v.slots.unit_id || defaultUnitId;
     if (policy && policy.schedulable_by !== 'ai') {
       A.check_availability.reason = policy.reason; A.create_reservation.reason = policy.reason;
@@ -695,6 +701,11 @@ if (paymentEnabled && (v.payment_declared || commandMatched) && (!lowConfidence 
   else forward.reason = 'NO_PENDING_RESERVATION';
   if (forward.allowed || !['ALREADY_AWAITING_VERIFICATION', 'ALREADY_CONFIRMED'].includes(forward.reason)) A.handoff = { required: true, reason: forward.allowed ? 'PAYMENT_VERIFICATION' : forward.reason };
 } else if (v.payment_declared && !paymentEnabled) { A.forward_payment_declaration.reason = 'PAYMENT_NOT_CONFIGURED'; A.handoff = { required: true, reason: 'PAYMENT_NOT_CONFIGURED' }; }
+
+// Bloco autorizado neste turno que o tenant marcou como atendido pela equipe (team_follow_up): a promessa do texto tem dono.
+if (!A.handoff.required && decision.approved_blocks.some(block => validBlocks.get(block.key)?.team_follow_up === true)) {
+  A.handoff = { required: true, reason: 'APPROVED_BLOCK_TEAM_FOLLOW_UP' };
+}
 
 // Handoff: só operações sem execução automática disponível ou pedido explícito com evidência do turno atual.
 if (!A.handoff.required) {
