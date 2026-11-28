@@ -537,6 +537,10 @@ test('auditoria: promessa de atendimento da equipe vale quando o handoff foi exe
   assert.ok(run([{ ...promise, polarity: 'denies' }], true).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'));
   // Valor sem autoridade dentro da promessa continua reprovado.
   assert.ok(run([{ ...promise, text: 'nossa equipe confirma o valor de R$ 200,00 com você' }], true).failures.includes('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY'));
+  // Rótulo de agenda, reserva, pagamento ou dado da cliente indica conteúdo de outra natureza: não é promovido.
+  for (const support of ['availability', 'reservation_receipt', 'payment_forward', 'customer_provided', 'attached_block']) {
+    assert.ok(run([{ ...promise, text: 'a equipe confirma sua vaga às 10:00', support, reference: '10:00' }], true).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'), support);
+  }
 });
 
 test('auditoria: instrução separa reserva concluída (recibo) de encaminhamento (handoff)', async () => {

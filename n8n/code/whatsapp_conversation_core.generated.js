@@ -94,8 +94,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_11_28',
-  built_at: '2026-11-28T08:11:02.531Z',
-  core_sha256: '6cbafdb8c0d1f95b7c8f26f7085b4482c089ab0c883bc1d847ee4d5152906be2',
+  built_at: '2026-11-28T08:18:30.769Z',
+  core_sha256: 'c1d1e18cb95d8a18ded4f0275eb289c1de0fdc959a2f168c0dc6d0f2b7dc015a',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -6349,8 +6349,9 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
     // Promessa de atendimento da equipe é verdadeira quando o handoff foi executado neste turno, qualquer que seja o rótulo de
     // suporte escolhido pelo auditor (caso real de 27/11: "nossa equipe vai verificar os horários" rotulada como fact
     // schedulable_by). Só a afirmação (affirms) é promovida; valores e horários do texto continuam conferidos abaixo.
-    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies' && reported.support !== 'handoff_execution'
-      && SERVICES_SUPPORT_KINDS.includes(reported.support) && execution.handoff?.executed === true
+    // Só os rótulos fact, block e none: agenda, recibo, pagamento ou dado da cliente indicam conteúdo de outra natureza.
+    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies'
+      && ['fact', 'block', 'none'].includes(reported.support) && execution.handoff?.executed === true
       ? { ...reported, support: 'handoff_execution', reference: '', quote: '' } : reported;
     const start = failures.length;
     try {

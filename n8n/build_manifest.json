@@ -7,12 +7,12 @@
     "production_approved": false
   },
   "core_revision": "conversation_core_v2_1_34_core_ext_decision_identity_2026_11_28",
-  "built_at": "2026-11-28T08:11:02.531Z",
-  "core_sha256": "6cbafdb8c0d1f95b7c8f26f7085b4482c089ab0c883bc1d847ee4d5152906be2",
-  "raw_disk_sha256": "56b4bc6cda475b1727ad46bc9f7e62ad9fd67115a0ac8448440411b6e4d7bd21",
+  "built_at": "2026-11-28T08:18:30.769Z",
+  "core_sha256": "c1d1e18cb95d8a18ded4f0275eb289c1de0fdc959a2f168c0dc6d0f2b7dc015a",
+  "raw_disk_sha256": "9a2224ac6b8468b7e3fd4f6e69ce7ad6c691381d180b44fdfc80940a9d4b150c",
   "hash_explanation": "core_sha256 is the deterministic normalized hash embedded into the runtime code block; raw_disk_sha256 is the sha256 of the composed CORE code after metadata embedding; source_sha256 contains raw canonical source hashes.",
   "source_sha256": {
-    "n8n/sources/noria_core.js": "ba1277fceae379239dee44a431b0c6a7ee6b9ffbd52a083a8f26b25bdc121125",
+    "n8n/sources/noria_core.js": "aae80eadb39140c06a2efc9387c37d9151b3caed6cb04e2c5416e732d970d493",
     "n8n/sources/noria_retail.js": "65b69eb932135f199adcee74b0dd40fd6e93298be6a2ebc01d1c2de45b85dde9",
     "n8n/sources/noria_router.js": "f13055e727ec8f3f71b144dda56ea3c86d27b8f0851b6b0b69e41ae74cb9ef4a",
     "n8n/sources/noria_turn_dispatch.js": "04e81ed86ad02257686319d584d06a0d1626c056e7f0da56bf2898fa03ad5f94",

@@ -6336,8 +6336,9 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
     // Promessa de atendimento da equipe é verdadeira quando o handoff foi executado neste turno, qualquer que seja o rótulo de
     // suporte escolhido pelo auditor (caso real de 27/11: "nossa equipe vai verificar os horários" rotulada como fact
     // schedulable_by). Só a afirmação (affirms) é promovida; valores e horários do texto continuam conferidos abaixo.
-    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies' && reported.support !== 'handoff_execution'
-      && SERVICES_SUPPORT_KINDS.includes(reported.support) && execution.handoff?.executed === true
+    // Só os rótulos fact, block e none: agenda, recibo, pagamento ou dado da cliente indicam conteúdo de outra natureza.
+    const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies'
+      && ['fact', 'block', 'none'].includes(reported.support) && execution.handoff?.executed === true
       ? { ...reported, support: 'handoff_execution', reference: '', quote: '' } : reported;
     const start = failures.length;
     try {
