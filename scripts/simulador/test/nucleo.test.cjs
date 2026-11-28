@@ -1,0 +1,125 @@
+'use strict';
+// Núcleo do simulador por tenant (docs/operations/plano_simulador_por_tenant.md, etapa 1).
+// Nenhum teste chama o Gemini de verdade: o fetch é falso.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida,
+} = require('../lib/nucleo.cjs');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-test-'));
+const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+const respostaOk = (usage = { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 5 }) =>
+  ({ status: 200, ok: true, text: async () => JSON.stringify({ candidates: [], usageMetadata: usage }) });
+
+test('lê a chave do .env sem aspas e falha sem ela', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, '.env'), 'OUTRA=1\nGEMINI_API_KEY="chave-de-teste"\n');
+  assert.equal(lerChaveGemini({ arquivoEnv: path.join(dir, '.env') }), 'chave-de-teste');
+  fs.writeFileSync(path.join(dir, '.env'), 'OUTRA=1\n');
+  assert.throws(() => lerChaveGemini({ arquivoEnv: path.join(dir, '.env') }), /GEMINI_API_KEY ausente/);
+});
+
+test('orçamento usa os tetos padrão e só sobe por variável explícita', () => {
+  const padrao = criarOrcamento({ env: {} });
+  assert.deepEqual(padrao.tetos, { chamadas: 5, mensagens: 15, tokens: 80000 });
+  const pedido = criarOrcamento({ env: { SIM_MAX_CHAMADAS: '9', SIM_MAX_MENSAGENS: '20', SIM_MAX_TOKENS: '100000' } });
+  assert.deepEqual(pedido.tetos, { chamadas: 9, mensagens: 20, tokens: 100000 });
+  // Valor inválido não derruba o teto para infinito: volta ao padrão.
+  assert.deepEqual(criarOrcamento({ env: { SIM_MAX_CHAMADAS: 'abc', SIM_MAX_TOKENS: '-3' } }).tetos, { chamadas: 5, mensagens: 15, tokens: 80000 });
+});
+
+test('orçamento soma uso por modelo e decide se um turno cabe', () => {
+  const orcamento = criarOrcamento({ env: {} });
+  orcamento.registrarUso('m1', { promptTokenCount: 1000, candidatesTokenCount: 100, thoughtsTokenCount: 50 });
+  orcamento.registrarUso('m1', { promptTokenCount: 10 });
+  orcamento.registrarUso('m2', {});
+  assert.equal(orcamento.chamadas(), 3);
+  assert.equal(orcamento.tokens(), 1160);
+  assert.deepEqual(orcamento.porModelo().m1, { chamadas: 2, entrada: 1010, saida: 150 });
+  assert.equal(orcamento.cabeTurno({ minimoChamadas: 3 }), false, 'restam 2 chamadas');
+  assert.equal(criarOrcamento({ env: {} }).cabeTurno({ minimoChamadas: 3 }), true);
+  const mensagens = criarOrcamento({ env: { SIM_MAX_MENSAGENS: '1' } });
+  mensagens.registrarTurno();
+  assert.equal(mensagens.cabeTurno({ minimoChamadas: 1 }), false, 'teto de mensagens');
+});
+
+test('cliente do Gemini manda a chave no cabeçalho, registra o uso e respeita o teto', async () => {
+  const chamadas = [];
+  const orcamento = criarOrcamento({ env: { SIM_MAX_CHAMADAS: '2' } });
+  const http = criarClienteGemini({ chave: 'segredo-x', orcamento, env: {}, fetchImpl: async (url, opcoes) => { chamadas.push({ url, opcoes }); return respostaOk(); } });
+  await http('POST', URL_GEMINI, { 'content-type': 'application/json' }, { contents: [] });
+  assert.equal(chamadas[0].opcoes.headers['x-goog-api-key'], 'segredo-x');
+  assert.equal(orcamento.porModelo()['gemini-3.5-flash-lite'].chamadas, 1);
+  await http('POST', URL_GEMINI, {}, {});
+  await assert.rejects(http('POST', URL_GEMINI, {}, {}), /SIM_TETO_DE_CHAMADAS_ATINGIDO:2/);
+  assert.equal(chamadas.length, 2, 'a terceira chamada não sai');
+});
+
+test('cliente do Gemini recusa outro host e não chama nada no modo seco', async () => {
+  let saiu = false;
+  const orcamento = criarOrcamento({ env: {} });
+  const http = criarClienteGemini({ chave: 'k', orcamento, env: {}, fetchImpl: async () => { saiu = true; return respostaOk(); } });
+  await assert.rejects(http('POST', 'https://exemplo.com/v1beta/models/x:generateContent', {}, {}), /SIM_HOST_NAO_PERMITIDO/);
+  await assert.rejects(http('POST', 'https://generativelanguage.googleapis.com/v1beta/files', {}, {}), /SIM_HOST_NAO_PERMITIDO/);
+  const seco = criarClienteGemini({ chave: 'k', orcamento, env: { SIM_SECO: '1' }, fetchImpl: async () => { saiu = true; return respostaOk(); } });
+  await assert.rejects(seco('POST', URL_GEMINI, {}, {}), /SIM_SECO_SEM_GEMINI/);
+  assert.equal(saiu, false);
+});
+
+test('429 interrompe a simulação com erro próprio e sem vazar a chave', async () => {
+  const orcamento = criarOrcamento({ env: {} });
+  const http = criarClienteGemini({ chave: 'segredo-y', orcamento, env: {},
+    fetchImpl: async () => ({ status: 429, ok: false, text: async () => 'quota segredo-y' }) });
+  const erro = await http('POST', URL_GEMINI, {}, {}).catch((e) => e);
+  assert.ok(erro instanceof SimulacaoInterrompida);
+  assert.equal(erro.code, 'SIM_GEMINI_429');
+  assert.doesNotMatch(String(erro.message) + String(erro.stack), /segredo-y/);
+  // Erro comum do Gemini também não leva a chave na mensagem.
+  const http500 = criarClienteGemini({ chave: 'segredo-z', orcamento, env: {},
+    fetchImpl: async () => ({ status: 500, ok: false, text: async () => 'falhou com segredo-z' }) });
+  const erro500 = await http500('POST', URL_GEMINI, {}, {}).catch((e) => e);
+  assert.match(erro500.message, /GEMINI_HTTP_500/);
+  assert.doesNotMatch(erro500.message, /segredo-z/);
+});
+
+test('depois do 429 nenhuma chamada sai, mesmo que o motor engula o erro e tente de novo', async () => {
+  let pedidos = 0;
+  const orcamento = criarOrcamento({ env: {} });
+  const http = criarClienteGemini({ chave: 'k', orcamento, env: {},
+    fetchImpl: async () => { pedidos += 1; return { status: 429, ok: false, text: async () => '' }; } });
+  await http('POST', URL_GEMINI, {}, {}).catch(() => {});
+  const segunda = await http('POST', URL_GEMINI, {}, {}).catch((e) => e);
+  assert.ok(segunda instanceof SimulacaoInterrompida);
+  assert.equal(pedidos, 1, 'a segunda tentativa não chega ao Gemini');
+  assert.equal(http.interrompida(), true);
+});
+
+test('trava impede duas simulações ao mesmo tempo e libera ao terminar', () => {
+  const dir = tmp();
+  const liberar = adquirirTrava({ dir });
+  assert.throws(() => adquirirTrava({ dir }), /SIM_OUTRA_SIMULACAO_EM_ANDAMENTO/);
+  liberar();
+  const deNovo = adquirirTrava({ dir });
+  deNovo();
+});
+
+test('trava abandonada por processo que já terminou é descartada', () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'simulacao.trava'), JSON.stringify({ pid: 999999999, inicio: '2026-11-28T00:00:00Z' }));
+  const liberar = adquirirTrava({ dir });
+  liberar();
+});
+
+test('lê os argumentos do comando', () => {
+  assert.deepEqual(lerArgumentos(['--tenant', 'noria', 'oi', 'preco']),
+    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false });
+  assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar']),
+    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true });
+  assert.throws(() => lerArgumentos(['oi']), /SIM_TENANT_OBRIGATORIO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'NORIA;rm']), /SIM_TENANT_INVALIDO/);
+});

@@ -1,0 +1,167 @@
+'use strict';
+// Núcleo do simulador por tenant (docs/operations/plano_simulador_por_tenant.md).
+// Chave do Gemini só no processo, teto de gasto, parada no 429, modo seco, rede fechada e uma simulação por vez.
+// Extraído dos simuladores da Joyeria e da Núbia (clients/*/simulador/simular_conversa.cjs), sem mudar as regras.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const TETOS_PADRAO = Object.freeze({ chamadas: 5, mensagens: 15, tokens: 80000 });
+const HOST_GEMINI = 'generativelanguage.googleapis.com';
+// Só a geração de conteúdo: listagem de modelos, upload de arquivos e afins ficam fora.
+const CAMINHO_GEMINI = /^\/v1(?:beta)?\/models\/[A-Za-z0-9._-]+:generateContent$/;
+
+class SimulacaoInterrompida extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'SimulacaoInterrompida';
+    this.code = code;
+  }
+}
+
+// Lê GEMINI_API_KEY do .env da raiz. O valor nunca é impresso nem devolvido em mensagem de erro.
+function lerChaveGemini({ arquivoEnv } = {}) {
+  const conteudo = fs.readFileSync(arquivoEnv, 'utf8');
+  const valor = (/^GEMINI_API_KEY=(.+)$/m.exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '');
+  if (!valor) throw new Error('GEMINI_API_KEY ausente no .env');
+  return valor;
+}
+
+function tetoPositivo(valor, padrao) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero > 0 ? Math.floor(numero) : padrao;
+}
+
+// Teto por execução. Para rodar mais, é preciso pedir explicitamente: SIM_MAX_CHAMADAS, SIM_MAX_MENSAGENS e SIM_MAX_TOKENS.
+function criarOrcamento({ env = process.env } = {}) {
+  const tetos = {
+    chamadas: tetoPositivo(env.SIM_MAX_CHAMADAS, TETOS_PADRAO.chamadas),
+    mensagens: tetoPositivo(env.SIM_MAX_MENSAGENS, TETOS_PADRAO.mensagens),
+    tokens: tetoPositivo(env.SIM_MAX_TOKENS, TETOS_PADRAO.tokens),
+  };
+  const uso = {};
+  let turnos = 0;
+  const chamadas = () => Object.values(uso).reduce((soma, u) => soma + u.chamadas, 0);
+  const tokens = () => Object.values(uso).reduce((soma, u) => soma + u.entrada + u.saida, 0);
+  return {
+    tetos,
+    registrarUso(modelo, metadata = {}) {
+      const acumulado = (uso[modelo] ||= { chamadas: 0, entrada: 0, saida: 0 });
+      acumulado.chamadas += 1;
+      acumulado.entrada += metadata.promptTokenCount || 0;
+      acumulado.saida += (metadata.candidatesTokenCount || 0) + (metadata.thoughtsTokenCount || 0);
+    },
+    registrarTurno() { turnos += 1; },
+    chamadas,
+    tokens,
+    turnos: () => turnos,
+    porModelo: () => JSON.parse(JSON.stringify(uso)),
+    podeChamar: () => chamadas() < tetos.chamadas,
+    // Um turno gasta várias chamadas (interpretação, redação, auditoria): não começa um que seria cortado no meio.
+    cabeTurno({ minimoChamadas = 3 } = {}) {
+      return turnos < tetos.mensagens && tokens() < tetos.tokens && tetos.chamadas - chamadas() >= minimoChamadas;
+    },
+    resumo() {
+      return { tetos, turnos, chamadas: chamadas(), tokens: tokens(), por_modelo: JSON.parse(JSON.stringify(uso)) };
+    },
+  };
+}
+
+function exigirUrlGemini(url) {
+  let alvo;
+  try { alvo = new URL(url); } catch { throw new Error('SIM_HOST_NAO_PERMITIDO'); }
+  if (alvo.protocol !== 'https:' || alvo.hostname !== HOST_GEMINI || !CAMINHO_GEMINI.test(alvo.pathname)) {
+    throw new Error('SIM_HOST_NAO_PERMITIDO:' + alvo.hostname + alvo.pathname);
+  }
+  return alvo;
+}
+
+// Substitui o httpJson do motor: só o generateContent do Gemini sai do processo.
+function criarClienteGemini({ chave, orcamento, env = process.env, fetchImpl = fetch, timeoutMs = 90000 }) {
+  const esconder = (texto) => String(texto || '').split(chave).join('[chave]');
+  // Depois do primeiro 429, nenhuma chamada sai: o motor captura erros do Gemini para cair em respostas de reserva e
+  // tentaria de novo, gastando numa chave que já está no limite.
+  let interrupcao = null;
+  async function httpJson(method, url, headers = {}, body) {
+    if (interrupcao) throw interrupcao;
+    const alvo = exigirUrlGemini(url);
+    // SIM_SECO=1: confere a montagem das fases sem gastar nenhuma chamada.
+    if (env.SIM_SECO === '1') throw new Error('SIM_SECO_SEM_GEMINI');
+    if (!orcamento.podeChamar()) throw new Error('SIM_TETO_DE_CHAMADAS_ATINGIDO:' + orcamento.tetos.chamadas);
+    const resposta = await fetchImpl(alvo.toString(), {
+      method, headers: { ...headers, 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+    });
+    const texto = await resposta.text();
+    if (resposta.status === 429) {
+      interrupcao = new SimulacaoInterrompida('SIM_GEMINI_429',
+        'Gemini respondeu 429 (limite de uso ou teto de gasto). A simulação parou; o atendimento dos clientes usa a mesma chave.');
+      throw interrupcao;
+    }
+    if (!resposta.ok) {
+      throw Object.assign(new Error('GEMINI_HTTP_' + resposta.status + ': ' + esconder(texto).slice(0, 200)), { statusCode: resposta.status });
+    }
+    const json = JSON.parse(texto);
+    const modelo = (/\/models\/([^:]+):/.exec(alvo.pathname) || [])[1] || '?';
+    orcamento.registrarUso(modelo, json.usageMetadata || {});
+    return json;
+  }
+  // O orquestrador confere depois de cada turno, porque o motor pode ter engolido o erro.
+  httpJson.interrompida = () => Boolean(interrupcao);
+  return httpJson;
+}
+
+function processoVivo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (erro) { return erro.code === 'EPERM'; }
+}
+
+// Uma simulação por vez, inclusive entre tenants: a chave do Gemini é a mesma do atendimento.
+function adquirirTrava({ dir }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const arquivo = path.join(dir, 'simulacao.trava');
+  const registro = JSON.stringify({ pid: process.pid, inicio: new Date().toISOString() });
+  try {
+    fs.writeFileSync(arquivo, registro, { flag: 'wx' });
+  } catch (erro) {
+    if (erro.code !== 'EEXIST') throw erro;
+    let atual = {};
+    try { atual = JSON.parse(fs.readFileSync(arquivo, 'utf8')); } catch { atual = {}; }
+    if (processoVivo(atual.pid)) {
+      throw new Error('SIM_OUTRA_SIMULACAO_EM_ANDAMENTO: processo ' + atual.pid + ' desde ' + (atual.inicio || '?'));
+    }
+    // Trava de um processo que já terminou: descarta e tenta de novo uma vez.
+    fs.rmSync(arquivo, { force: true });
+    fs.writeFileSync(arquivo, registro, { flag: 'wx' });
+  }
+  return function liberar() {
+    try {
+      const atual = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+      if (atual.pid === process.pid) fs.rmSync(arquivo, { force: true });
+    } catch { /* já liberada */ }
+  };
+}
+
+const SLUG_VALIDO = /^[a-z0-9_]{2,60}$/;
+
+function lerArgumentos(argv = process.argv.slice(2)) {
+  let tenant = null;
+  let cenariosArquivo = null;
+  let semAtualizar = false;
+  const nomes = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--tenant') tenant = argv[++i];
+    else if (arg.startsWith('--tenant=')) tenant = arg.slice('--tenant='.length);
+    else if (arg === '--cenarios') cenariosArquivo = argv[++i];
+    else if (arg.startsWith('--cenarios=')) cenariosArquivo = arg.slice('--cenarios='.length);
+    else if (arg === '--sem-atualizar') semAtualizar = true;
+    else if (!arg.startsWith('--')) nomes.push(arg);
+  }
+  if (!tenant) throw new Error('SIM_TENANT_OBRIGATORIO: use --tenant <slug>');
+  if (!SLUG_VALIDO.test(tenant)) throw new Error('SIM_TENANT_INVALIDO');
+  return { tenant, cenariosArquivo, nomes, semAtualizar };
+}
+
+module.exports = {
+  TETOS_PADRAO, SimulacaoInterrompida, lerChaveGemini, criarOrcamento, criarClienteGemini, exigirUrlGemini, adquirirTrava, lerArgumentos,
+};
