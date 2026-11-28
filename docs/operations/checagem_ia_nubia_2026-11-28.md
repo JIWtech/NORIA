@@ -45,6 +45,15 @@ Esses pontos são de configuração do tenant e ficam para o responsável decidi
 
 ## Publicação e rollback
 
-- Para valer em produção: publicar Motor e Núbia v2 com `scripts/publish_exports_by_id.cjs apply` (autorização necessária). A EXT nova é compatível com a configuração atual: sem `team_follow_up`, nada muda nos blocos.
+Publicado em 28/11 às 08:14 UTC (05:14 em Brasília), com autorização do responsável, por `scripts/publish_exports_by_id.cjs apply --only=... --expect=...`, a partir do `dev` em `6f566d9c`. Cada workflow foi conferido depois da ativação.
+
+| Workflow | Versão anterior | Versão publicada |
+| --- | --- | --- |
+| Motor `mlKNPv862H2g3Gap` | `3ed7e10e` | `c452ad23` |
+| Núbia v2 `6jSiEH2ugboYSack` | `7f410df9` | `878bba13` |
+
+Backups e recibos em `.local/deploy_backups/2026-11-28T08-14-09-780Z/`. Para reverter, reenvie o JSON de cada workflow por `PUT /workflows/<id>` e ative. Até o registro não houve tráfego: os primeiros turnos reais precisam ser conferidos.
+
+- A EXT nova é compatível com a configuração atual: sem `team_follow_up`, nada muda nos blocos.
 - Depois da publicação, a proposta 09 pode ser aplicada para o Jato no Bojo. A ordem importa pouco: com a EXT antiga, a chave é ignorada.
 - Rollback do código: reverter os commits deste incremento e republicar. Rollback do dado: `09_proposta_bojo_team_follow_up_rollback.sql`.
