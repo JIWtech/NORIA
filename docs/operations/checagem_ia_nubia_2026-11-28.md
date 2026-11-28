@@ -59,6 +59,8 @@ Revisão depois da publicação, com dois ajustes no CORE, publicados às 08:21 
 - A promoção da promessa de equipe vale só para os rótulos `fact`, `block` e `none`. Com rótulo de agenda, recibo, pagamento ou dado da cliente, a frase pode trazer outro conteúdo ("a equipe confirma sua vaga às 10:00") e segue reprovada.
 - A promessa promovida mantém os horários e valores do fato ou bloco citado. Fora do expediente, "a equipe continua amanhã a partir das 08:00", citando o horário de funcionamento, era reprovada por horário sem autoridade.
 
+**Proposta 09 aplicada** em 28/11, depois da publicação, com autorização do responsável. Antes: uma linha, sem a chave, md5 das configurações `c9a8d16f4020a4c5892b4e5586d5d7cd`. Depois: `team_follow_up = true` no bloco `bronze_jato_bojo`. Sem a chave, o md5 volta ao original, ou seja, nada mais mudou (revisão dos textos continua `nb-texts-v2`). Rollback: `09_proposta_bojo_team_follow_up_rollback.sql`.
+
 Efeito esperado da proposta 09: depois de receber o bloco do Jato no Bojo, a conversa fica com a equipe, e as próximas mensagens da cliente caem na trava humana até a equipe devolver a conversa à IA. Para reverter, reenvie o JSON de cada workflow por `PUT /workflows/<id>` e ative. Até o registro não houve tráfego: os primeiros turnos reais precisam ser conferidos.
 
 - A EXT nova é compatível com a configuração atual: sem `team_follow_up`, nada muda nos blocos.
