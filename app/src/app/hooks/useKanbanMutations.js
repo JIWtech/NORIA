@@ -116,7 +116,7 @@ export function useKanbanMutations({
           return {
             ...col,
             cards: sortKanbanCardsByConversationActivity([
-              placeKanbanCard(card, col.automationKey || targetColumnKey, optimisticTargetStageLabel), ...filteredCards,
+              placeKanbanCard(card, col.automationKey || targetColumnKey, optimisticTargetStageLabel, col.kanbanRoles), ...filteredCards,
             ]),
           };
         }

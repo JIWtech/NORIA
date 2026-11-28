@@ -11,8 +11,9 @@ const base = Date.now() - 60 * 60 * 1000;
 const iso = (minutes) => new Date(base + minutes * 60 * 1000).toISOString();
 const event = (overrides = {}) => ({ id: 'e1', tenant_slug: tenant, channel_type: 'whatsapp', external_conversation_id: chat, created_at: iso(0),
   stage: 'Conversas IA', handoff: false, direction: 'inbound', sender_type: 'contact', contact_name: 'João Victor Santos', avatar_url: AVATAR, ...overrides });
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
 const config = { columns: ['conversas_ia', 'aguardando_humano', 'com_humano', 'verificar_sinal', 'confirmar_agendamento', 'agendamentos', 'finalizadas', 'conversas_abandonadas']
-  .map((key, position) => ({ id: key, automation_key: key, name: key, position })) };
+  .map((key, position) => ({ id: key, automation_key: key, name: key, position })), appointmentOutcomeTracking: true };
 const appointment = (status) => mapAppointment({ id: 'appt-1', title: 'Design de sobrancelha', status, starts_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
   created_at: iso(1), updated_at: iso(1), channel_type: 'whatsapp', external_conversation_id: chat, contact_name: 'Louzania Santos' });
 const cardsOf = (columns) => columns.flatMap((column) => column.cards);

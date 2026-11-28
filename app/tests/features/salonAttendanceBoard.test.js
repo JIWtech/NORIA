@@ -15,8 +15,10 @@ const keys = [
   'conversas_abandonadas',
   'follow_ups',
 ];
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
 const config = {
   columns: keys.map((key, position) => ({ id: key, name: key, automation_key: key, position })),
+  appointmentOutcomeTracking: true,
 };
 const t = Date.now(),
   at = (h) => new Date(t + h * 3600000).toISOString();

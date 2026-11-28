@@ -71,12 +71,17 @@ export function buildStatus({ source, events, error, tenantSlug }) {
   };
 }
 
-export function buildEmptyClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads }) {
-  return { ...fallback, tenantId, source: 'supabase_empty', enabledChannels, conversations: [], kanbanColumns: eventsToKanban([], activeTenantSlug, appointments, kanbanConfig, followUpJobs, salesLeads, teamAgents), funnelStages: emptyFunnel(), status: buildStatus({ source: 'supabase_empty', events: [], tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents };
+// Opções do tenant que o Kanban usa, levadas junto da configuração do quadro (sem alterar o kanbanConfig guardado).
+function kanbanOptions(kanbanConfig, tenantSettings) {
+  return { ...(kanbanConfig || {}), appointmentOutcomeTracking: tenantSettings?.appointment_outcome_tracking === true };
+}
+
+export function buildEmptyClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings = null }) {
+  return { ...fallback, tenantId, source: 'supabase_empty', enabledChannels, conversations: [], kanbanColumns: eventsToKanban([], activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents), funnelStages: emptyFunnel(), status: buildStatus({ source: 'supabase_empty', events: [], tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents };
 }
 
 export function buildLoadedClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, userId, events, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings }) {
-  const kanbanColumns = eventsToKanban(events, activeTenantSlug, appointments, kanbanConfig, followUpJobs, salesLeads, teamAgents);
+  const kanbanColumns = eventsToKanban(events, activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents);
   const conversations = applyConversationReadState(eventsToConversations(events, activeTenantSlug, teamAgents, kanbanColumns), conversationReads, tenantId, userId);
   return { ...fallback, tenantId, source: 'supabase', enabledChannels, conversations, kanbanColumns, funnelStages: eventsToFunnel(events), status: buildStatus({ source: 'supabase', events, tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings, kanbanConfig };
 }

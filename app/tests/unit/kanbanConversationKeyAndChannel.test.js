@@ -77,7 +77,8 @@ test('C4: eventsToKanban casa agendamentos, propostas e salesLeads usando tenant
     created_at: '2026-11-20T10:00:00Z',
   };
 
-  const columns = eventsToKanban([event], 'ic_salon', [appointment], { columns: baseColumns });
+  // O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+  const columns = eventsToKanban([event], 'ic_salon', [appointment], { columns: baseColumns, appointmentOutcomeTracking: true });
   const confirmCol = columns.find((c) => c.id === 'confirmar_agendamento');
   assert.equal(confirmCol.cards.length, 1);
   assert.equal(confirmCol.cards[0].appointmentId, 'apt-1');

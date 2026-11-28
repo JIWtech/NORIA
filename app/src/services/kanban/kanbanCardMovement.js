@@ -3,6 +3,7 @@ import { normalizeChannel } from '../identity/conversationIdentity.js';
 import { GENESIS_SALES_STAGE_KEYS, isGenesisSalesTenant } from './commercialStages.js';
 import { getStageLabel } from './stageResolution.js';
 import { AI_KANBAN_COLUMNS, HUMAN_KANBAN_COLUMNS, kanbanMoveBlockReason } from './cardRouting.js';
+import { aiColumnKeys, humanColumnKeys } from './kanbanRoles.js';
 
 export function buildGenesisSalesMovePayload(leadId, stageKey, revision) {
   return {
@@ -138,10 +139,16 @@ async function moveKanbanCard(activeTenantSlug, card, targetColumnKey, agentName
   let sentByUser = agentName || null;
   let responseText = null;
 
-  const isWaitingHumanTarget = canonical === 'aguardando_humano';
-  const isHumanTarget = HUMAN_KANBAN_COLUMNS.has(canonical) || targetColObj?.ownerRole === 'human';
+  // Coluna de espera da equipe: a padrão ou a do mapa do quadro (papel human_waiting), que viaja na coluna.
+  const isWaitingHumanTarget = canonical === 'aguardando_humano'
+    || (targetColObj?.kanbanRoles?.human_waiting || []).includes(canonical);
+  // Coluna da equipe ou da IA pela chave padrão, pelo dono da coluna ou pelo mapa do quadro (que viaja na coluna).
+  const boardRoles = targetColObj?.kanbanRoles || {};
+  const isHumanTarget = HUMAN_KANBAN_COLUMNS.has(canonical) || targetColObj?.ownerRole === 'human'
+    || humanColumnKeys(boardRoles).has(canonical);
   const isFinalizadasTarget = canonical === 'finalizadas';
-  const isAiTarget = AI_KANBAN_COLUMNS.has(canonical) || targetColObj?.ownerRole === 'ai';
+  const isAiTarget = AI_KANBAN_COLUMNS.has(canonical) || targetColObj?.ownerRole === 'ai'
+    || aiColumnKeys(boardRoles).has(canonical);
 
   if (isFinalizadasTarget) {
     stage = 'Finalizada';

@@ -41,7 +41,9 @@ const plainClose = ev('e-close', '12:43:00', {
 const config = { columns: [
   ['conversas_ia', 'Conversas IA'], ['aguardando_humano', 'Aguardando humano'], ['com_humano', 'Em atendimento humano'],
   ['agendamentos', 'Agendamentos'], ['finalizadas', 'Finalizadas'], ['nao_compareceu', 'Não compareceu'],
-].map(([key, name], position) => ({ id: `${key}-uuid`, name, position, automation_key: key })) };
+].map(([key, name], position) => ({ id: `${key}-uuid`, name, position, automation_key: key })),
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+appointmentOutcomeTracking: true };
 
 const allCards = (columns) => columns.flatMap((column) => column.cards.map((card) => ({ ...card, columnKey: column.automationKey || column.id })));
 const cardsOfChat = (columns) => allCards(columns).filter((card) => card.externalConversationId === CHAT);

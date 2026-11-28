@@ -10,6 +10,15 @@ import { conversationPhoneFallback } from './contactPhones.js';
  * @param {Object} [context]
  * @returns {{ category: 'commercial'|'saved'|'customer', label: string }}
  */
+// Conversa ou evento de número comercial (fornecedor, telefone fixo, conta comercial): pela categoria já resolvida
+// ou pela supressão da IA gravada pelo CORE. Usado pelas abas de Conversas, Kanban e Dashboard.
+export function isCommercialContact(conversationOrEvent) {
+  if (!conversationOrEvent) return false;
+  return conversationOrEvent.contactCategory === 'commercial'
+    || conversationOrEvent.service === 'non_customer'
+    || conversationOrEvent.ai_provider === 'non_customer_suppression';
+}
+
 export function resolveContactCategory(conversationOrEvent = {}, context = {}) {
   const payload = conversationOrEvent.raw_payload || conversationOrEvent.raw || {};
 

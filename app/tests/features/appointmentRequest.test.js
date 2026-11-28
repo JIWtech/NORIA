@@ -23,7 +23,8 @@ const event = (overrides = {}) => ({
   sender_type: 'contact', message_text: 'Ok', created_at: '2026-11-10T14:00:00Z', stage: 'Em atendimento', service: 'geral', ...overrides,
 });
 const keys = ['conversas_ia', 'aguardando_humano', 'confirmar_agendamento', 'agendamentos', 'finalizadas'];
-const config = (withColumn = true) => ({ columns: keys.filter((key) => withColumn || key !== 'confirmar_agendamento').map((key, position) => ({ id: key, title: key, automationKey: key, position })) });
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+const config = (withColumn = true) => ({ columns: keys.filter((key) => withColumn || key !== 'confirmar_agendamento').map((key, position) => ({ id: key, title: key, automationKey: key, position })), appointmentOutcomeTracking: true });
 const columnOf = (columns) => columns.find((column) => column.cards.some((card) => card.externalConversationId === CHAT));
 const cardOf = (columns) => columnOf(columns)?.cards.find((card) => card.externalConversationId === CHAT);
 

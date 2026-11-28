@@ -89,7 +89,7 @@ export async function loadClientDataWithClient(supabase, fallback, activeTenantS
   }
 
   if (!data?.length) {
-    return { ...buildEmptyClientData({ fallback, tenantId: tenant.id, enabledChannels: tenantChannels, activeTenantSlug, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads }), resourceErrors };
+    return { ...buildEmptyClientData({ fallback, tenantId: tenant.id, enabledChannels: tenantChannels, activeTenantSlug, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings: uiSettings?.settings || null }), resourceErrors };
   }
 
   // Resolve only the contacts that can be displayed in the conversations already

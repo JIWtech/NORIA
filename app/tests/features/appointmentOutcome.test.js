@@ -24,7 +24,8 @@ const kanbanConfig = (withNoShow = true) => ({ columns: [
   { id: 'c4', name: 'Agendamentos', automation_key: 'agendamentos', position: 4 },
   { id: 'c5', name: 'Finalizadas', automation_key: 'finalizadas', position: 5 },
   ...(withNoShow ? [{ id: 'c6', name: 'Não compareceu', automation_key: 'nao_compareceu', position: 6 }] : []),
-] });
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+], appointmentOutcomeTracking: true });
 const event = (overrides = {}) => ({
   id: `e-${Math.random()}`, tenant_slug: 'ic_salon', channel_type: 'whatsapp', external_conversation_id: CHAT,
   external_message_id: `m-${Math.random()}`, direction: 'inbound', sender_type: 'contact', contact_name: 'Maria',

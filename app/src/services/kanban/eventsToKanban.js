@@ -20,20 +20,21 @@ import { emptyKanban, OFFICIAL_KANBAN_COLUMNS, canonicalKanbanKey, normalizeKey 
 import { GENESIS_SALES_STAGE_BY_KEY, GENESIS_SALES_STAGE_KEYS, isGenesisSalesTenant } from './commercialStages.js';
 import { findKanbanColumn, getStageLabel } from './stageResolution.js';
 import { sortKanbanCardsByConversationActivity } from './applyIncomingEvent.js';
+import {
+  aiColumnKeys, aiFallbackCandidates, boardRolesFromColumns, humanColumnKeys, readBoardKanbanRoles, unassignedColumnKeys, validateBoardRoles,
+} from './kanbanRoles.js';
 import { emptyFunnel, formatCurrency } from '../funnel/funnelHelpers.js';
 import { buildSalesLeadIndex as buildSalesLeadIndexWithHelpers, resolveSalesControlMode } from '../leads/leadDataReads.js';
-import { resolveContactCategory } from '../contacts/contactCategory.js';
+import { isCommercialContact, resolveContactCategory } from '../contacts/contactCategory.js';
 import { normalizeMedia } from '../media/mediaNormalization.js';
 import { mediaPreview } from '../media/mediaPresentation.js';
 import { formatConversationPreview } from '../../utils/audioUtils.js';
 import { technicalEventPresentation } from '../conversations/technicalEventPresentation.js';
 import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js';
 import {
-  AI_KANBAN_COLUMNS, HUMAN_KANBAN_COLUMNS, conversationKanbanCandidates, extractFollowUpStepKey, findKanbanDestination,
+  HUMAN_KANBAN_COLUMNS, conversationKanbanCandidates, extractFollowUpStepKey, findKanbanDestination,
   followUpCardReason, followUpStepLabel, humanKanbanStage, isKanbanAssignedToHuman, isKanbanClosed, isKanbanWaitingHuman, nextTeamReviewRequestedAt,
 } from './cardRouting.js';
-
-const HUMAN_HELD_COLUMNS = new Set(['aguardando_humano', 'com_humano', 'conversas_humanos']);
 
 export function eventsToKanban(
   events,
@@ -47,6 +48,12 @@ export function eventsToKanban(
   const resolvedActiveAgents = Array.isArray(teamAgents) ? teamAgents : [];
 
   const columns = buildKanbanColumns(kanbanConfig, tenantSlug);
+  // Grupos de colunas do quadro (IA, equipe, sem responsável): sem mapa, iguais às listas fixas de antes.
+  const boardRoles = boardRolesFromColumns(columns);
+  const aiFallback = aiFallbackCandidates(boardRoles);
+  const aiColumns = aiColumnKeys(boardRoles);
+  const humanColumns = humanColumnKeys(boardRoles);
+  const unassignedColumns = unassignedColumnKeys(boardRoles);
   const salesLeadsByConversation = buildSalesLeadIndexWithHelpers(
     isGenesisSalesTenant(tenantSlug) ? salesLeads : [],
     (channelType, externalId, fallbackId) => canonicalConversationKey(channelType, externalId, fallbackId, tenantSlug),
@@ -64,7 +71,10 @@ export function eventsToKanban(
   const latestFollowUpEventByChat = new Map();
   const appointmentsById = new Map(appointments.map((appointment) => [appointment.id, appointment]));
   const attendedConversations = new Set();
-  const isAttended = appointment => tenantSlug === 'ic_salon' && ['completed', 'done'].includes(appointment?.status);
+  // Agendamento como card próprio (comparecimento, pedido separado da conversa): opção do tenant
+  // settings.appointment_outcome_tracking, repassada pelo carregamento em kanbanConfig. Hoje só o I&C Salon a liga.
+  const independentAppointments = kanbanConfig?.appointmentOutcomeTracking === true;
+  const isAttended = appointment => independentAppointments && ['completed', 'done'].includes(appointment?.status);
   for (const appointment of appointments) {
     if (isAttended(appointment)) {
       const appointmentTenant = tenantSlug || appointment.raw?.tenant_slug || appointment.tenant_slug || '';
@@ -206,9 +216,9 @@ export function eventsToKanban(
       || payload.appointment_id || payload.appointment_creation?.appointment?.id || '';
     const eventAppointment = appointmentsById.get(eventAppointmentId);
     const attended = isAttended(eventAppointment);
-    // No Salon a reserva conhecida será vinculada por ID na montagem dos cartões abaixo.
+    // Com agendamento independente, a reserva conhecida será vinculada por ID na montagem dos cartões abaixo.
     // O evento histórico não deve projetar uma segunda cópia na conversa encerrada.
-    const projectEventAppointment = tenantSlug !== 'ic_salon' || !eventAppointment;
+    const projectEventAppointment = !independentAppointments || !eventAppointment;
     const relatedAppointmentId = projectEventAppointment ? eventAppointmentId : '';
     const relatedAppointment = projectEventAppointment ? eventAppointment : null;
     const latestCustomerInboundAt = latestInboundAtByChat.get(key) || null;
@@ -234,7 +244,7 @@ export function eventsToKanban(
     });
     const historicalConfirmation = targetCandidates[0] === 'agendamentos'
       && (attended || (!eventAppointmentId && attendedConversations.has(key) && !payload.kanban_transition));
-    const column = findKanbanDestination(columns, historicalConfirmation ? AI_KANBAN_COLUMNS : targetCandidates) || findKanbanDestination(columns, AI_KANBAN_COLUMNS) || columns[0];
+    const column = findKanbanDestination(columns, historicalConfirmation ? aiFallback : targetCandidates) || findKanbanDestination(columns, aiFallback) || columns[0];
     const target = column.automationKey || column.id;
     const isFollowUpCard = target === 'follow_ups' && waitingForFollowUp;
     const followUpStepKey = isFollowUpCard ? extractFollowUpStepKey(latestFollowUpEvent) : '';
@@ -246,7 +256,7 @@ export function eventsToKanban(
       || conversationState?.status === 'atendimento_humano'
       || normalizeStage(event.stage) === 'Atendimento humano'
       || isKanbanAssignedToHuman(event)
-      || HUMAN_KANBAN_COLUMNS.has(target));
+      || HUMAN_KANBAN_COLUMNS.has(target) || humanColumns.has(target));
     let aiReason = isHumanControlled ? '' : 'IA conduzindo a conversa';
     if (currentControlMode === 'none') aiReason = '';
     if (!isHumanControlled && target === 'follow_ups') {
@@ -287,7 +297,7 @@ export function eventsToKanban(
       || asObject(event.raw_payload)?.assignee_id
       || null);
 
-    const ownerMetadata = resolveConversationOwnerDetails(isClosedConv || ['aguardando_humano', 'conversas_abandonadas'].includes(target) ? { currentControlMode: 'none' } : {
+    const ownerMetadata = resolveConversationOwnerDetails(isClosedConv || unassignedColumns.has(target) ? { currentControlMode: 'none' } : {
       explicitOwner: chatExplicitOwner,
       explicitOwnerId: chatExplicitOwnerId,
       currentControlMode,
@@ -308,7 +318,7 @@ export function eventsToKanban(
     });
 
     // Contatos comerciais / não-clientes não devem poluir o funil de vendas do Kanban
-    if (contactCategory.category === 'commercial' || event.service === 'non_customer' || event.ai_provider === 'non_customer_suppression') {
+    if (contactCategory.category === 'commercial' || isCommercialContact(event)) {
       continue;
     }
 
@@ -476,7 +486,7 @@ export function eventsToKanban(
       const appointment = latestAppointmentsByConversation.get(key);
       // Pedido aberto fica na coluna mesmo com mensagem nova, salvo se a conversa estiver com humano.
       const openRequest = appointment.status === 'pending_confirmation';
-      const heldByHuman = openRequest && HUMAN_HELD_COLUMNS.has(matchingEvent.column.automationKey || matchingEvent.column.id);
+      const heldByHuman = openRequest && humanColumns.has(matchingEvent.column.automationKey || matchingEvent.column.id);
       if (targetColumn && appointment.status === 'no_show') {
         if (matchingEvent.column === targetColumn && closeEventsByChat.get(key)?.raw_payload?.appointment_id === appointment.id) {
           matchingEvent.column.cards = matchingEvent.column.cards.filter(card => card.id !== matchingEvent.card.id);
@@ -487,16 +497,16 @@ export function eventsToKanban(
       // Agendamento confirmado e futuro também puxa o card que só está com a IA (ex.: "Obrigada" depois da confirmação).
       const upcomingConfirmed = appointment.status === 'confirmed'
         && Date.parse(appointment.startsAt || '') > Date.now()
-        && AI_KANBAN_COLUMNS.has(matchingEvent.column.automationKey || matchingEvent.column.id);
+        && aiColumns.has(matchingEvent.column.automationKey || matchingEvent.column.id);
       const actionable = openRequest || upcomingConfirmed || appointmentCard.actionType === 'confirm_signal';
       // Atendimento finalizado depois do pedido: a conversa (finalizada ou já em outra sessão) segue o próprio caminho no
       // quadro e o pedido fica sozinho na coluna dele, sem herdar nem esconder o estado da conversa.
       const closeEvent = closeEventsByChat.get(key);
-      const requestCreatedAt = tenantSlug === 'ic_salon' && (appointment.raw?.created_at || appointment.createdAt);
+      const requestCreatedAt = independentAppointments && (appointment.raw?.created_at || appointment.createdAt);
       const closedAfterRequest = Boolean(closeEvent)
         && Date.parse(closeEvent.created_at) > Date.parse(requestCreatedAt || appointmentTimestamp(appointment) || appointment.createdAt || 0);
-      const closedSalonConversation = tenantSlug === 'ic_salon' && matchingEvent.card.isClosed;
-      if (targetColumn && (closedAfterRequest || closedSalonConversation) && !heldByHuman) {
+      const closedIndependentConversation = independentAppointments && matchingEvent.card.isClosed;
+      if (targetColumn && (closedAfterRequest || closedIndependentConversation) && !heldByHuman) {
         targetColumn.cards.push(detachedAppointmentCard(appointmentCard, matchingEvent.card, targetColumn));
         continue;
       }
@@ -817,6 +827,12 @@ function buildKanbanColumns(kanbanConfig, tenantSlug = '') {
       seen.add(uniqueKey);
       return true;
     });
+  // Mapa papel → coluna do quadro do tenant, validado contra as colunas e o dono de cada uma. Só entra nas colunas
+  // quando sobra alguma entrada válida, para que o quadro sem mapa fique exatamente como antes.
+  const boardRoles = validateBoardRoles(readBoardKanbanRoles(kanbanConfig?.board), columns);
+  if (Object.keys(boardRoles).length) {
+    for (const column of columns) column.kanbanRoles = boardRoles;
+  }
   return orderKanbanColumnsForTenant(columns, tenantSlug);
 }
 

@@ -21,7 +21,8 @@ const cancelled = (proposal, overrides = {}) => mapAppointment({
 const inbound = { id: 'e-1', tenant_slug: 'ic_salon', channel_type: 'whatsapp', external_conversation_id: CHAT, contact_name: 'Ana', direction: 'inbound',
   sender_type: 'contact', message_text: 'Oi', created_at: hoursAgo(1), stage: 'Em atendimento', service: 'geral' };
 const keys = ['conversas_ia', 'aguardando_humano', 'confirmar_agendamento', 'agendamentos', 'finalizadas'];
-const config = { columns: keys.map((key, position) => ({ id: key, title: key, automationKey: key, position })) };
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+const config = { columns: keys.map((key, position) => ({ id: key, title: key, automationKey: key, position })), appointmentOutcomeTracking: true };
 const cardOf = (columns) => columns.flatMap((column) => column.cards).find((card) => card.externalConversationId === CHAT);
 
 test('proposta enviada: o cartão da conversa mostra que aguarda resposta, mesmo com o pedido cancelado', () => {

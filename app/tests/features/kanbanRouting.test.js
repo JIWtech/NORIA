@@ -19,7 +19,9 @@ const event = (overrides = {}) => ({
 const config = { columns: [
   'conversas_ia', 'aguardando_humano', 'com_humano', 'verificar_sinal', 'confirmar_agendamento',
   'agendamentos', 'nao_compareceu', 'finalizadas', 'conversas_abandonadas', 'produtos_apresentados', 'triagem',
-].map((key, position) => ({ id: key, automation_key: key, name: key, position })) };
+].map((key, position) => ({ id: key, automation_key: key, name: key, position })),
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
+appointmentOutcomeTracking: true };
 const load = (events, appointments = []) => eventsToKanban(events, tenant, appointments, config);
 const location = (columns) => columns.find((column) => column.cards.length)?.automationKey;
 const appointment = (status) => mapAppointment({

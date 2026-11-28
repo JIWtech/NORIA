@@ -1,14 +1,11 @@
 import { asObject } from '../../utils/asObject.js';
 import { normalizeStage } from '../conversations/conversationPresentation.js';
-import { isExplicitAiOwnershipTransition } from '../conversations/ownershipEvidence.js';
-import { technicalEventPresentation } from '../conversations/technicalEventPresentation.js';
-import { canonicalKanbanKey, normalizeKey } from './kanbanHelpers.js';
+import { canonicalKanbanKey } from './kanbanHelpers.js';
 import { findKanbanColumn } from './stageResolution.js';
+import { boardRolesFromColumns, candidatesForRole, detectKanbanRole, isClosedEvent } from './kanbanRoles.js';
 
 export const HUMAN_KANBAN_COLUMNS = new Set(['aguardando_humano', 'com_humano', 'conversas_humanos', 'sales_human']);
 export const AI_KANBAN_COLUMNS = new Set(['conversas_ia', 'novas_conversas', 'conversas_andamento']);
-const PAYMENT_COLUMNS = ['verificar_sinal', 'aguardando_humano'];
-const OPERATIONAL_COLUMNS = new Set(['confirmar_agendamento', 'agendamentos', 'nao_compareceu', 'follow_ups']);
 
 export function followUpStepLabel(stepKey) {
   const key = String(stepKey || '').trim().toLowerCase();
@@ -39,11 +36,7 @@ export function nextTeamReviewRequestedAt(previous, event) {
 }
 
 export function isKanbanClosed(event) {
-  return event?.service === 'conversation_closed'
-    || event?.ai_provider === 'conversation_closed'
-    || event?.delivery_status === 'closed'
-    || asObject(event?.raw_payload).event_type === 'conversation_closed'
-    || (canonicalKanbanKey(event?.stage) !== 'sales_closed' && normalizeStage(event?.stage) === 'Finalizado');
+  return isClosedEvent(event);
 }
 
 export function isKanbanAssignedToHuman(event) {
@@ -68,12 +61,6 @@ export function humanKanbanStage(event) {
   return '';
 }
 
-function humanCandidates(stage) {
-  return stage === 'aguardando_humano'
-    ? ['aguardando_humano', 'com_humano', 'conversas_humanos']
-    : [stage, 'com_humano', 'conversas_humanos', 'aguardando_humano'];
-}
-
 export function findKanbanDestination(columns, candidates) {
   for (const candidate of candidates) {
     const column = findKanbanColumn(columns, candidate);
@@ -82,42 +69,10 @@ export function findKanbanDestination(columns, candidates) {
   return null;
 }
 
-export function conversationKanbanCandidates(event, { humanStage, isFirstContact, direction, paymentResolved, columns, live = false, waitingForFollowUp = false, resumedFromFollowUp = false } = {}) {
-  const payload = asObject(event?.raw_payload);
-  const stage = normalizeStage(event?.stage);
-  const key = canonicalKanbanKey(event?.stage);
-  if (isKanbanClosed(event)) {
-    return payload.close_reason === 'no_show'
-      ? ['nao_compareceu', 'finalizadas', 'conversas_andamento']
-      : ['finalizadas', 'conversas_andamento'];
-  }
-  const paymentEvent = key === 'verificar_sinal' || stage === 'Sinal informado' || event?.service === 'pagamento_sinal'
-    || event?.ai_provider === 'payment_signal' || Boolean(payload.payment_signal);
-  if (paymentEvent && !paymentResolved) return PAYMENT_COLUMNS;
-  if (isExplicitAiOwnershipTransition(event)) return ['conversas_ia', 'conversas_andamento', 'novas_conversas'];
-  if (humanStage) return humanCandidates(humanStage);
-  if (technicalEventPresentation(event)) return ['aguardando_humano', 'conversas_humanos', 'com_humano'];
-  if (stage === 'Venda concluida') return ['finalizadas', 'conversas_andamento'];
-  if (stage === 'Agendamento confirmado') return ['agendamentos'];
-  if (waitingForFollowUp && findKanbanColumn(columns, 'follow_ups')) return ['follow_ups'];
-  const createdAt = Date.parse(event?.created_at || '');
-  const configuredHours = Number(payload.kanban_abandoned_after_hours);
-  const idleHours = Number.isFinite(configuredHours) && configuredHours > 0 ? configuredHours : 24;
-  if (!live && ['inbound', 'outbound'].includes(direction) && (!key || AI_KANBAN_COLUMNS.has(key))
-    && findKanbanColumn(columns, 'conversas_abandonadas') && Date.now() - createdAt > idleHours * 3600000) {
-    return ['conversas_abandonadas'];
-  }
-  if (normalizeKey(event?.stage) === 'conversas_andamento') return ['conversas_andamento', 'conversas_ia'];
-  if (key && !paymentEvent && !OPERATIONAL_COLUMNS.has(key)) {
-    if (live) return key === 'conversas_andamento' ? [] : [key];
-    if (key !== 'conversas_andamento') return [key, 'conversas_ia', 'conversas_andamento', 'novas_conversas'];
-  }
-  if (live) {
-    return resumedFromFollowUp ? ['conversas_ia', 'conversas_andamento', 'novas_conversas'] : [];
-  }
-  return isFirstContact && direction !== 'outbound'
-    ? ['conversas_ia', 'novas_conversas', 'conversas_andamento']
-    : ['conversas_ia', 'conversas_andamento', 'novas_conversas'];
+// Candidatos de coluna para um evento: o papel vem do evento e a coluna do mapa do quadro (boardRoles).
+// Sem mapa, o resultado é o mesmo do roteamento anterior (ver kanbanRoles.js).
+export function conversationKanbanCandidates(event, context = {}) {
+  return candidatesForRole(detectKanbanRole(event, context), context.boardRoles || boardRolesFromColumns(context.columns));
 }
 
 export function kanbanMoveBlockReason(card, target) {

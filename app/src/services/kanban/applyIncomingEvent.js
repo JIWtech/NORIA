@@ -18,8 +18,8 @@ import { findKanbanColumn } from './stageResolution.js';
 import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js';
 import { GENESIS_SALES_STAGE_KEYS, isGenesisSalesTenant } from './commercialStages.js';
 import { canonicalKanbanKey } from './kanbanHelpers.js';
+import { aiColumnKeys, boardRolesFromColumns, candidatesForRole, unassignedColumnKeys } from './kanbanRoles.js';
 import {
-  AI_KANBAN_COLUMNS,
   conversationKanbanCandidates,
   extractFollowUpStepKey,
   findKanbanDestination,
@@ -56,7 +56,7 @@ function resolveEventTargetColumn(event, columns, card, humanStage, isGenesis, {
   }));
   // Igual à carga completa: agendamento confirmado e futuro segura o card enquanto a conversa só iria para a IA.
   if (!humanStage && hasUpcomingConfirmedAppointment(card)
-    && AI_KANBAN_COLUMNS.has(destination?.automationKey || destination?.id)) {
+    && aiColumnKeys(boardRolesFromColumns(columns)).has(destination?.automationKey || destination?.id)) {
     return findKanbanColumn(columns, 'agendamentos') || destination;
   }
   return destination;
@@ -199,9 +199,11 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
     latestCustomerInboundAt: nextLatestInboundAt,
   });
 
+  // Mapa do quadro, que viaja nas colunas: sem mapa, os grupos abaixo são as listas fixas de antes.
+  const boardRoles = boardRolesFromColumns(columns);
   const targetCol = isNewerControl
     ? resolveEventTargetColumn(event, columns, matchedCard, humanStage, isGenesis, { waitingForFollowUp: nextWaitingForFollowUp, wasFollowUp })
-      || ((reopens || resumesFromInactivity || (wasFollowUp && !nextWaitingForFollowUp && !isHandoff && !isCloseEvent)) && findKanbanDestination(columns, ['conversas_ia', 'conversas_andamento', 'novas_conversas']))
+      || ((reopens || resumesFromInactivity || (wasFollowUp && !nextWaitingForFollowUp && !isHandoff && !isCloseEvent)) && findKanbanDestination(columns, candidatesForRole({ role: 'ai_resumed' }, boardRoles)))
     : null;
   const targetKey = targetCol?.automationKey || targetCol?.id;
   const closes = isNewerControl && (isClosedKanbanColumn(targetKey) || isCloseEvent);
@@ -215,7 +217,7 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
     nextOwner = 'Sem responsável';
     nextOwnerId = null;
     nextOwnerKind = 'none';
-  } else if (isNewerControl && ['aguardando_humano', 'conversas_abandonadas'].includes(targetKey)) {
+  } else if (isNewerControl && unassignedColumnKeys(boardRoles).has(targetKey)) {
     nextOwner = 'Sem responsável';
     nextOwnerId = null;
     nextOwnerKind = 'none';

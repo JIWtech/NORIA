@@ -4,7 +4,7 @@
 // um evento. Por isso o movimento é reconhecido pela identidade da conversa (canal + contato), além do
 // id: assim o card atualizado do servidor substitui a cópia guardada no arrasto, em vez de somar a ela.
 import { canonicalConversationKey } from '../identity/conversationIdentity.js';
-import { AI_KANBAN_COLUMNS } from './cardRouting.js';
+import { aiColumnKeys, unassignedColumnKeys } from './kanbanRoles.js';
 import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js';
 
 // Cards de follow-up dividem o contato com a conversa, mas são outro item do quadro: não entram na identidade.
@@ -25,7 +25,8 @@ function targetsColumn(move, column) {
     || Boolean(move.targetColObj && (move.targetColObj.id === column.id || move.targetColObj.automationKey === colKey));
 }
 
-export function placeKanbanCard(card, columnKey, stageLabel) {
+// boardRoles: mapa do quadro (column.kanbanRoles). Sem mapa, valem as colunas fixas de antes.
+export function placeKanbanCard(card, columnKey, stageLabel, boardRoles = {}) {
   const movedCard = {
     ...card,
     stage: stageLabel,
@@ -34,10 +35,10 @@ export function placeKanbanCard(card, columnKey, stageLabel) {
   if (isClosedKanbanColumn(columnKey)) {
     return { ...movedCard, isClosed: true, owner: 'Sem responsável', ownerKind: 'none', ownerId: null, aiReason: closedColumnReason(columnKey) };
   }
-  if (columnKey === 'aguardando_humano' || columnKey === 'conversas_abandonadas') {
+  if (unassignedColumnKeys(boardRoles).has(columnKey)) {
     return { ...movedCard, owner: 'Sem responsável', ownerKind: 'none', ownerId: null, aiReason: '' };
   }
-  if (AI_KANBAN_COLUMNS.has(columnKey)) {
+  if (aiColumnKeys(boardRoles).has(columnKey)) {
     return { ...movedCard, owner: 'Assistente IA', ownerKind: 'ai', ownerId: null, aiReason: '', needsReview: false };
   }
   return movedCard;
@@ -45,7 +46,7 @@ export function placeKanbanCard(card, columnKey, stageLabel) {
 
 function placedCard(card, move, column) {
   return {
-    ...placeKanbanCard(card, column.automationKey || move.targetColumnKey, move.targetStageLabel),
+    ...placeKanbanCard(card, column.automationKey || move.targetColumnKey, move.targetStageLabel, column.kanbanRoles),
     ...(move.kind === 'confirmed' ? { salesRevision: move.salesRevision || card.salesRevision || move.card?.salesRevision } : {}),
   };
 }

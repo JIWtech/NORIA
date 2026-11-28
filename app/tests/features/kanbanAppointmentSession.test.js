@@ -13,8 +13,9 @@ const iso = (minutes) => new Date(base + minutes * 60 * 1000).toISOString();
 const event = (id, minutes, overrides = {}) => ({ id, tenant_slug: tenant, channel_type: 'whatsapp', external_conversation_id: chat, created_at: iso(minutes),
   stage: 'Conversas IA', handoff: false, direction: 'inbound', sender_type: 'contact', contact_name: 'João Victor Santos', message_text: 'oi', ...overrides });
 const closeEvent = (minutes) => event('close', minutes, { direction: 'outbound', sender_type: 'system', service: 'conversation_closed', stage: 'Finalizado', message_text: 'Atendimento encerrado pela interface' });
+// O Salon tem settings.appointment_outcome_tracking ligado em produção; o carregamento repassa a opção ao Kanban.
 const config = { columns: ['conversas_ia', 'aguardando_humano', 'com_humano', 'verificar_sinal', 'confirmar_agendamento', 'agendamentos', 'finalizadas', 'conversas_abandonadas']
-  .map((key, position) => ({ id: key, automation_key: key, name: key, position })) };
+  .map((key, position) => ({ id: key, automation_key: key, name: key, position })), appointmentOutcomeTracking: true };
 const appointment = (status = 'pending_confirmation') => mapAppointment({ id: 'appt-1', title: 'Design de sobrancelha', status, starts_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
   created_at: iso(10), updated_at: iso(10), channel_type: 'whatsapp', external_conversation_id: chat, contact_name: 'Louzania Santos', metadata: { services: ['Design de sobrancelha'] } });
 const columnOf = (columns, predicate) => columns.find((column) => column.cards.some(predicate))?.automationKey;
