@@ -1,5 +1,6 @@
 import { isConversationClosed } from '../conversations/conversationLifecycle.js';
 import { visibleAgentName } from '../agents/agentNames.js';
+import { isCommercialContact } from '../contacts/contactCategory.js';
 
 export function isConversationWaitingForFollowUp(conv = {}) {
   const status = String(conv.status || '').toLowerCase();
@@ -82,6 +83,10 @@ export function matchesResponsibleFilter(conversation = {}, filter = 'todos') {
 
 export function matchesConversationTab(conversation, tab = 'ativas') {
   if (!conversation) return false;
+  // Número comercial fica só na aba Comerciais (aberto ou encerrado), fora das abas de atendimento.
+  const commercial = isCommercialContact(conversation);
+  if (tab === 'comerciais') return commercial;
+  if (commercial) return false;
   const closed = isConversationClosed(conversation);
 
   if (tab === 'encerradas') {
@@ -129,14 +134,19 @@ export function sortConversationsForTab(conversations = [], tab = 'ativas') {
 
 export function getConversationTabCounts(conversations = []) {
   if (!Array.isArray(conversations)) {
-    return { ativas: 0, naoLidas: 0, encerradas: 0, followUp: 0, activeCount: 0, unreadCount: 0, closedCount: 0, followUpCount: 0 };
+    return { ativas: 0, naoLidas: 0, encerradas: 0, followUp: 0, comerciais: 0, activeCount: 0, unreadCount: 0, closedCount: 0, followUpCount: 0, commercialCount: 0 };
   }
   let ativas = 0;
   let naoLidas = 0;
   let followUp = 0;
   let encerradas = 0;
+  let comerciais = 0;
 
   for (const c of conversations) {
+    if (isCommercialContact(c)) {
+      comerciais += 1;
+      continue;
+    }
     if (isConversationClosed(c)) {
       encerradas += 1;
       continue;
@@ -160,6 +170,8 @@ export function getConversationTabCounts(conversations = []) {
     unreadCount: naoLidas,
     closedCount: encerradas,
     followUpCount: followUp,
+    comerciais,
+    commercialCount: comerciais,
   };
 }
 

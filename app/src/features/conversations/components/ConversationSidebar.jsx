@@ -12,7 +12,7 @@ import { formatConversationPreview } from '../../../utils/audioUtils.js';
 import { windowItems, CONVERSATIONS_PAGE } from '../../../utils/renderWindow.js';
 export function ConversationSidebar({
   activeCount = 0, activeTab, agentsList, allowedChannels, availableStages, channelCounts, channelFilter,
-  closedCount, filteredConversations, followUpCount, isSecondaryFilterActive, kanbanColumns,
+  closedCount, commercialCount = 0, filteredConversations, followUpCount, isSecondaryFilterActive, kanbanColumns,
   kanbanCardsByConversationKey,
   onCloseSearch, onOpenSearch, onSearchKeyDown, onSelectConversation, query, ready, responsibleFilter, searchInputRef,
   searchOpen, selected, setActiveTab, setChannelFilter, setQuery, setResponsibleFilter,
@@ -348,6 +348,21 @@ export function ConversationSidebar({
           <span>Follow-up</span>
           {ready && <span className="tab-badge follow-up">{followUpCount}</span>}
         </button>
+        {/* Números comerciais (fornecedor, fixo, conta comercial): fora das abas de atendimento, mas acessíveis.
+            A aba só aparece quando há algum, para não ocupar espaço nos demais tenants. */}
+        {(commercialCount > 0 || activeTab === 'comerciais') && (
+          <button
+            role="tab"
+            aria-selected={activeTab === 'comerciais'}
+            aria-label={`Números comerciais, ${commercialCount}`}
+            className={`chip ${activeTab === 'comerciais' ? 'active' : ''}`}
+            type="button"
+            onClick={() => setActiveTab('comerciais')}
+          >
+            <span>Comerciais</span>
+            <span className="tab-badge closed">{commercialCount}</span>
+          </button>
+        )}
       </div>
 
       {isSecondaryFilterActive && (

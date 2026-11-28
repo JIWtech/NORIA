@@ -50,6 +50,9 @@ test('conversation filters: preserve tab, count, and sorting contracts through t
     unreadCount: 1,
     closedCount: 1,
     followUpCount: 1,
+    // Aba Comerciais (28/11): números comerciais têm contagem própria, fora das abas de atendimento.
+    comerciais: 0,
+    commercialCount: 0,
   });
   assert.deepEqual(sortConversationsForTab([sameTimeA, sameTimeB], 'ativas').map(({ id }) => id), ['same-a', 'same-b']);
   assert.deepEqual(sortConversationsForTab([followUp, { ...active, waitingSince: '2026-10-06T11:00:00.000Z' }], 'follow_up').map(({ id }) => id), ['follow-up', 'active']);

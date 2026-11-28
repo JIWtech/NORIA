@@ -2,6 +2,7 @@ import React from 'react';
 import { DashboardMetrics } from './DashboardMetrics';
 import { RecentConversationsTable } from './RecentConversationsTable';
 import { PeakActivitySection } from './PeakActivitySection';
+import { isCommercialContact } from '../../../services/contacts/contactCategory.js';
 
 export function Dashboard({
   conversations = [],
@@ -16,12 +17,7 @@ export function Dashboard({
 }) {
   // Números comerciais/fixos e não-clientes são excluídos das métricas e da tabela do Dashboard
   const customerConversations = React.useMemo(() => {
-    return (conversations || []).filter((c) => {
-      const isCommercial = c.contactCategory === 'commercial' ||
-        c.service === 'non_customer' ||
-        c.ai_provider === 'non_customer_suppression';
-      return !isCommercial;
-    });
+    return (conversations || []).filter((c) => !isCommercialContact(c));
   }, [conversations]);
 
   return (

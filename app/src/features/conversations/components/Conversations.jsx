@@ -91,6 +91,7 @@ const LATEST_MESSAGES_THRESHOLD = 120;
 const FULL_HISTORY_CACHE_LIMIT = 30;
 // Compartilhado com a limpeza do ciclo de autenticação.
 import { fullHistoryCache, tenantCacheEpoch } from '../../../services/tenants/tenantScopedCaches.js';
+import { isCommercialContact } from '../../../services/contacts/contactCategory.js';
 
 function rememberFullHistory(historyKey, messages) {
   if (fullHistoryCache.has(historyKey)) fullHistoryCache.delete(historyKey);
@@ -312,7 +313,7 @@ export function Conversations({
     return counts;
   }, [conversations]);
 
-  const { activeCount, unreadCount, closedCount, followUpCount } = useMemo(() => {
+  const { activeCount, unreadCount, closedCount, followUpCount, commercialCount } = useMemo(() => {
     return getConversationTabCounts(conversations);
   }, [conversations]);
 
@@ -788,7 +789,9 @@ export function Conversations({
     setResponsibleFilter('todos');
     setStageFilter('todas');
     setChannelFilter('todos');
-    if (isConversationClosed(conversation)) {
+    if (isCommercialContact(conversation)) {
+      setActiveTab('comerciais');
+    } else if (isConversationClosed(conversation)) {
       setActiveTab('encerradas');
     } else if (conversation.waitingForFollowUp) {
       setActiveTab('follow_up');
@@ -911,6 +914,7 @@ export function Conversations({
         channelCounts={channelCounts}
         channelFilter={channelFilter}
         closedCount={closedCount}
+        commercialCount={commercialCount}
         filteredConversations={filteredConversations}
         followUpCount={followUpCount}
         isSecondaryFilterActive={isSecondaryFilterActive}
