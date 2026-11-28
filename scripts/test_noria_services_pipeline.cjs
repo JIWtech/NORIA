@@ -537,6 +537,12 @@ test('auditoria: promessa de atendimento da equipe vale quando o handoff foi exe
   assert.ok(run([{ ...promise, polarity: 'denies' }], true).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'));
   // Valor sem autoridade dentro da promessa continua reprovado.
   assert.ok(run([{ ...promise, text: 'nossa equipe confirma o valor de R$ 200,00 com você' }], true).failures.includes('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY'));
+  // Fora do expediente: o horário de retorno citado no fato referenciado continua sustentado depois da promoção.
+  const hours = { decision: { facts: [{ fact_id: 'business_hours.summary', value: 'segunda a sábado, das 08:00 às 18:00' }], approved_blocks: [] },
+    execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: true } }, proof: null, semantic: { slots: {} }, blocks: [] };
+  const back = { text: 'a equipe continua seu atendimento amanhã a partir das 08:00', category: 'handoff', support: 'fact', reference: 'business_hours.summary', quote: 'das 08:00 às 18:00', polarity: 'affirms' };
+  assert.equal(verify({ assertions: [back], covers_entire_reply: true }, hours).status, 'approved');
+  assert.ok(verify({ assertions: [{ ...back, text: 'a equipe te chama amanhã às 07:00' }], covers_entire_reply: true }, hours).failures.includes('AUDIT_ASSERTED_TIME_NOT_IN_AUTHORITY'));
   // Rótulo de agenda, reserva, pagamento ou dado da cliente indica conteúdo de outra natureza: não é promovido.
   for (const support of ['availability', 'reservation_receipt', 'payment_forward', 'customer_provided', 'attached_block']) {
     assert.ok(run([{ ...promise, text: 'a equipe confirma sua vaga às 10:00', support, reference: '10:00' }], true).failures.includes('AUDIT_UNSUPPORTED_ASSERTION:handoff'), support);

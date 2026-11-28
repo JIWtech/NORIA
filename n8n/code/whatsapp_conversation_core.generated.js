@@ -94,8 +94,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_11_28',
-  built_at: '2026-11-28T08:18:30.769Z',
-  core_sha256: 'c1d1e18cb95d8a18ded4f0275eb289c1de0fdc959a2f168c0dc6d0f2b7dc015a',
+  built_at: '2026-11-28T08:20:47.314Z',
+  core_sha256: '90a6d42cc353dfc2cdf122d7acbdca54dd95c2839297d3604ae43a1c0172d64d',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -6352,7 +6352,7 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
     // Só os rótulos fact, block e none: agenda, recibo, pagamento ou dado da cliente indicam conteúdo de outra natureza.
     const item = reported && reported.category === 'handoff' && reported.polarity !== 'denies'
       && ['fact', 'block', 'none'].includes(reported.support) && execution.handoff?.executed === true
-      ? { ...reported, support: 'handoff_execution', reference: '', quote: '' } : reported;
+      ? { ...reported, support: 'handoff_execution', quote: '', cited_support: reported.support } : reported;
     const start = failures.length;
     try {
     if (!item || !SERVICES_ASSERTION_CATEGORIES.includes(item.category) || !SERVICES_SUPPORT_KINDS.includes(item.support) || typeof item.reference !== 'string'
@@ -6384,11 +6384,13 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
       const authorityText = item.support === 'fact' ? norm(factValue.get(ref)) : (blockText.get(ref) || '');
       if (!servicesAssertionSharesAuthorityTerms(item.text, authorityText, norm)) failures.push('AUDIT_ASSERTION_NOT_GROUNDED:' + item.category);
     }
-    const blockAmounts = item.support === 'block' ? new Set(amountsIn(blocks.find(block => block.key === ref)?.text || '')) : new Set();
+    // Promessa de equipe promovida: o fato ou bloco que o auditor citou ainda sustenta valores e horários (ex.: retorno às 08:00).
+    const citedSupport = item.cited_support || item.support;
+    const blockAmounts = citedSupport === 'block' ? new Set(amountsIn(blocks.find(block => block.key === ref)?.text || '')) : new Set();
     if (amountsIn(item.text).some(amount => !knownAmounts.has(amount) && !blockAmounts.has(amount))) failures.push('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY');
     // Horário que está no próprio fato ou bloco citado (ex.: horário de funcionamento "08:00 às 18:00") é sustentado por ele.
-    const authorityTimes = item.support === 'fact' ? timesIn(factValue.get(item.reference))
-      : item.support === 'block' ? timesIn(blocks.find(block => block.key === item.reference)?.text) : new Set();
+    const authorityTimes = citedSupport === 'fact' ? timesIn(factValue.get(item.reference))
+      : citedSupport === 'block' ? timesIn(blocks.find(block => block.key === item.reference)?.text) : new Set();
     for (const time of timesIn(item.text)) {
       if (!timeAllowed(item, time) && !authorityTimes.has(time)) failures.push('AUDIT_ASSERTED_TIME_NOT_IN_AUTHORITY');
     }
