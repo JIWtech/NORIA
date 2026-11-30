@@ -392,6 +392,65 @@ async function main(helpers) {
     return { provider: 'evolution_api', raw: body, messageId: body?.key?.id || body?.message?.key?.id || body?.id || '' };
   }
 
+  // Anexo do painel (manual_reply no WhatsApp): o arquivo já está no Storage; aqui só validamos o contrato, assinamos uma URL
+  // curta com a service role e enviamos pela Evolution. A URL assinada nunca é gravada no evento.
+  const ATTACHMENT_CATEGORIES = ['image', 'video', 'audio', 'document'];
+  const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+  const SIGNED_URL_REMOVED = '[url-assinada-removida]';
+
+  function validateAttachment(raw, tenantSlug) {
+    const a = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+    if (!a) throw new Error('Anexo invalido');
+    const storagePath = String(a.storage_path || '');
+    if (a.bucket !== 'channel-media') throw new Error('Anexo invalido: bucket nao permitido');
+    const prefix = tenantSlug + '/outbound/';
+    const fileKey = storagePath.slice(prefix.length);
+    if (storagePath.includes('..') || !storagePath.startsWith(prefix) || !/^[A-Za-z0-9._-]+$/.test(fileKey)) {
+      throw new Error('Anexo invalido: caminho nao pertence a esta empresa');
+    }
+    if (!Number.isInteger(a.size) || a.size < 1 || a.size > ATTACHMENT_MAX_BYTES) throw new Error('Anexo invalido: tamanho maximo de 10 MB');
+    if (!ATTACHMENT_CATEGORIES.includes(a.category)) throw new Error('Anexo invalido: tipo de arquivo nao suportado');
+    const mimeType = String(a.mime_type || '').trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(\s*;\s*[A-Za-z0-9_.-]+=("[^"]*"|[^\s;"]+))*$/.test(mimeType)) {
+      throw new Error('Anexo invalido: tipo MIME invalido');
+    }
+    const fileName = String(a.file_name || fileKey).replace(/[\r\n\\/]/g, '_').slice(0, 200);
+    return { bucket: a.bucket, storagePath, fileName, mimeType, size: a.size, category: a.category };
+  }
+
+  async function signAttachmentUrl(attachment) {
+    const { supabaseUrl } = supabaseConfig();
+    let signed = null;
+    try {
+      signed = await httpJson('POST',
+        supabaseUrl + '/storage/v1/object/sign/' + attachment.bucket + '/' + attachment.storagePath.split('/').map(encodeURIComponent).join('/'),
+        serviceHeaders(), { expiresIn: 900 });
+    } catch (error) { signed = null; }
+    const relative = String(signed?.signedURL || signed?.signedUrl || '');
+    if (!relative) throw new Error('Anexo não encontrado');
+    return /^https?:\/\//i.test(relative) ? relative : supabaseUrl + '/storage/v1' + (relative.startsWith('/') ? '' : '/') + relative;
+  }
+
+  async function sendWhatsAppMedia(config, recipientId, attachment, mediaUrl, caption) {
+    if (!config.baseUrl || !config.apiKey || !config.instance) {
+      throw new Error('Credenciais Evolution especificas do tenant nao configuradas');
+    }
+    const number = String(recipientId).replace(/@s\.whatsapp\.net$/, '');
+    const isAudio = attachment.category === 'audio';
+    const body = await httpJson(
+      'POST',
+      config.baseUrl.replace(/\/$/, '') + (isAudio ? '/message/sendWhatsAppAudio/' : '/message/sendMedia/') + encodeURIComponent(config.instance),
+      { 'Content-Type': 'application/json', apikey: config.apiKey },
+      isAudio
+        ? { number, audio: mediaUrl }
+        : { number, mediatype: attachment.category, mimetype: attachment.mimeType, caption, media: mediaUrl, fileName: attachment.fileName },
+    );
+    if (!body || body.error) throw new Error(body?.message || body?.error || 'Falha ao enviar anexo no WhatsApp');
+    // A Evolution pode devolver a URL enviada; ela é temporária e assinada, então não vai para o evento.
+    const raw = JSON.parse(JSON.stringify(body).split(mediaUrl).join(SIGNED_URL_REMOVED).replace(/https?:\/\/[^"\s\\]*\/object\/sign\/[^"\s\\]*/g, SIGNED_URL_REMOVED));
+    return { provider: 'evolution_api', raw, messageId: body?.key?.id || body?.message?.key?.id || body?.id || '' };
+  }
+
   const command = required(input.command, 'command');
   const tenantSlug = required(input.tenant_slug, 'tenant_slug').toLowerCase();
   const payload = input.payload || {};
@@ -425,13 +484,16 @@ async function main(helpers) {
 
   const channelType = required(payload.channel_type, 'payload.channel_type').toLowerCase();
   const externalConversationId = required(payload.external_conversation_id, 'payload.external_conversation_id');
+  const hasAttachment = payload.attachment !== undefined && payload.attachment !== null;
+  if (hasAttachment && (command !== 'manual_reply' || channelType !== 'whatsapp')) throw new Error('Envio de anexo disponível apenas no WhatsApp');
+  const attachment = hasAttachment ? validateAttachment(payload.attachment, tenantSlug) : null;
   const messageText = command === 'close_conversation'
     ? String(payload.message_text || 'Atendimento encerrado').trim()
     : command === 'assign_conversation'
       ? String(payload.message_text || 'Conversa atribuida').trim()
       : ['confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation', 'invite_appointment_reschedule'].includes(command)
         ? String(payload.message_text || '').trim()
-    : required(payload.message_text, 'payload.message_text');
+    : attachment ? String(payload.message_text || '').trim() : required(payload.message_text, 'payload.message_text');
   const token = tokenFor(tenantSlug, channelType);
   const evolution = channelType === 'whatsapp' ? evolutionFor(tenantSlug) : null;
   const commandId = payload.command_id || tenantSlug + ':' + channelType + ':' + externalConversationId + ':' + Date.now();
@@ -954,11 +1016,13 @@ async function main(helpers) {
     return { ok: true, command, tenant_slug: tenantSlug, channel_type: normalizedChannel, command_id: commandId, external_message_id: event.external_message_id, saved };
   }
 
-  const sent = normalizedChannel === 'telegram'
-    ? await sendTelegram(token, externalConversationId, messageText)
-    : normalizedChannel === 'whatsapp'
-      ? await sendWhatsApp(evolution, externalConversationId, messageText)
-      : await sendInstagram(token, externalConversationId, messageText);
+  const sent = attachment
+    ? await sendWhatsAppMedia(evolution, externalConversationId, attachment, await signAttachmentUrl(attachment), messageText)
+    : normalizedChannel === 'telegram'
+      ? await sendTelegram(token, externalConversationId, messageText)
+      : normalizedChannel === 'whatsapp'
+        ? await sendWhatsApp(evolution, externalConversationId, messageText)
+        : await sendInstagram(token, externalConversationId, messageText);
 
   const event = {
     tenant_id: tenant.id,
@@ -970,7 +1034,7 @@ async function main(helpers) {
     // A resposta manual passa por magia_record_turn_control_event, que aceita só 'human' ou 'system'.
     sender_type: command === 'manual_reply' ? 'human' : 'agent',
     contact_name: payload.contact_name || 'Contato',
-    message_text: messageText,
+    message_text: attachment ? (messageText || '[' + attachment.category + ']') : messageText,
     service: payload.service || (command === 'broadcast_send' ? 'broadcast' : 'manual_reply'),
     stage: payload.stage || (command === 'broadcast_send' ? 'Disparo' : 'Atendimento humano'),
     handoff: command === 'manual_reply',
@@ -978,7 +1042,14 @@ async function main(helpers) {
     sent_by_user: payload.sent_by_user || user.email || 'Operador Mag.IA',
     delivery_status: 'sent',
     command_id: commandId,
-    raw_payload: { command, payload: { ...payload, message_text: undefined }, sent },
+    raw_payload: {
+      command,
+      payload: { ...payload, message_text: undefined },
+      sent,
+      ...(attachment ? { media: { kind: attachment.category, category: attachment.category, status: 'stored', verified: true, bucket: attachment.bucket,
+        storagePath: attachment.storagePath, fileName: attachment.fileName, mimeType: attachment.mimeType, size: attachment.size,
+        caption: messageText, origin: 'manual_reply' } } : {}),
+    },
   };
 
   const saved = await insertEvent(event);

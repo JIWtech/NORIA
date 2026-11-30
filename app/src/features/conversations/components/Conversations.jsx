@@ -46,6 +46,8 @@ import {
 } from '../../../dataService.js';
 import { loadConversationFullHistory } from '../../../services/conversations/conversationHistoryReads.js';
 import { mergeMediaDescriptors } from '../../../services/media/mediaNormalization.js';
+import { buildManualReplyCommands, uploadOutboundAttachment, validateOutboundAttachment } from '../../../services/media/outboundAttachment.js';
+import { getAuthClient } from '../../../services/auth/authService.js';
 import {
   ContactAvatar,
   ContactAvatarBadge,
@@ -835,14 +837,10 @@ export function Conversations({
     const text = draft.trim();
     if (!selected || (!text && !attachment) || sending) return;
 
-    if (attachment) {
-      setSendError('O envio de anexos ainda não está disponível por aqui. Envie o arquivo pelo WhatsApp da empresa.');
-      return;
-    }
-
     setSending(true);
     setSendError('');
     const activeOperator = validOwnerAgent?.name || (agentsList?.length === 1 ? agentsList[0]?.name : null) || 'Operador NORIA';
+    let attachmentPending = Boolean(attachment);
     try {
       const payload = {
         channel_type: selected.channelType || selected.channel.toLowerCase(),
@@ -852,7 +850,25 @@ export function Conversations({
         sent_by_user: activeOperator,
       };
 
-      await sendN8nCommand('manual_reply', payload, tenantSlug);
+      let outboundAttachment = null;
+      if (attachment) {
+        const invalid = validateOutboundAttachment(attachment, payload.channel_type);
+        if (invalid) {
+          setSendError(invalid);
+          return;
+        }
+        outboundAttachment = await uploadOutboundAttachment(getAuthClient(), tenantSlug, attachment);
+      }
+
+      const { message_text: _ignored, ...base } = payload;
+      for (const command of buildManualReplyCommands({ base, text, attachment: outboundAttachment })) {
+        await sendN8nCommand('manual_reply', command, tenantSlug);
+        // Anexo entregue sai da tela: se o texto seguinte (áudio + texto) falhar, a nova tentativa não reenvia o arquivo.
+        if (command.attachment) {
+          handleRemoveAttachment();
+          attachmentPending = false;
+        }
+      }
       setDraft('');
       handleRemoveAttachment();
       if (composerInputRef.current) {
@@ -860,7 +876,7 @@ export function Conversations({
       }
       await onSent?.({ showLoading: false });
     } catch (error) {
-      setSendError(userFacingError(error, 'Não foi possível enviar a resposta.'));
+      setSendError(userFacingError(error, attachmentPending ? 'Não foi possível enviar o anexo.' : 'Não foi possível enviar a resposta.'));
     } finally {
       setSending(false);
     }
