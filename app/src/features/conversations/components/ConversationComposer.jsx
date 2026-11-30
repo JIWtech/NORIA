@@ -211,9 +211,9 @@ export function ConversationComposer({
                 ref={attachBtnRef}
                 type="button"
                 className={`composer-icon-btn ${showAttachMenu ? 'active' : ''}`}
-                disabled
-                title="Anexar arquivo — em breve"
-                aria-label="Anexar arquivo — em breve"
+                onClick={() => setShowAttachMenu?.((prev) => !prev)}
+                title="Anexar arquivo"
+                aria-label="Anexar arquivo"
               >
                 <Paperclip size={18} />
               </button>
@@ -254,9 +254,9 @@ export function ConversationComposer({
               <button
                 type="button"
                 className="composer-icon-btn mic-btn"
-                disabled
-                title="Gravar áudio — em breve"
-                aria-label="Gravar áudio — em breve"
+                onClick={startAudioRecording}
+                title="Gravar áudio"
+                aria-label="Gravar áudio"
               >
                 <Mic size={18} />
               </button>
