@@ -224,7 +224,9 @@ for (const [label, file] of Object.entries(ENGINES)) {
   });
 
   test(`[${label}] contexto de data informa o dia da semana`, () => {
-    const build = new Function('tenantTimeZone', topFunction(code, 'buildDateContext') + ';return buildDateContext')(() => 'America/Sao_Paulo');
+    // O Salon calcula o cumprimento da hora local numa função própria (localGreeting); as outras fontes não têm.
+    const greeting = /\nfunction localGreeting\(/.test(code) ? topFunction(code, 'localGreeting') + ';' : '';
+    const build = new Function('tenantTimeZone', greeting + topFunction(code, 'buildDateContext') + ';return buildDateContext')(() => 'America/Sao_Paulo');
     const ctx = build({});
     const expected = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long' }).format(new Date());
     assert.equal(ctx.todayWeekday, expected);

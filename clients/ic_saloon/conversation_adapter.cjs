@@ -52,9 +52,12 @@ function createSalonHelpers(helpers, input, env) {
     const now = new Date();
     const day = date => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(date)
       + ' (' + new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long' }).format(date) + ')';
+    const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(now));
     return {
       hoje: day(now),
       hora_local: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).format(now),
+      // Mesma regra do motor (localGreeting): a reescrita recebe a palavra pronta em vez de deduzir pela hora.
+      cumprimento: hour < 12 ? 'bom dia' : hour < 18 ? 'boa tarde' : 'boa noite',
       proximos_dias: Array.from({ length: 14 }, (_, index) => day(new Date(now.getTime() + index * 86400000))),
       funcionamento: businessHours || {},
     };
@@ -233,13 +236,14 @@ function createSalonHelpers(helpers, input, env) {
           'já foi anotado, registrado, reservado, confirmado ou encaminhado (inclusive com outras palavras). Pergunta, oferta de ajuda,',
           'relato de reserva anterior ou explicação de que ainda não foi registrado não afirmam registro. Sem rascunho, use false.',
           'Quando appointment_recipients traz um pedido com status pending_confirmation, dizer que a equipe já recebeu esse pedido e ainda vai confirmar o horário é relato de status, não afirmação de registro: use claims_registration=false e allowed=true. Só é afirmação indevida dizer que o horário já está confirmado ou garantido.',
+          'Antes de existir pedido, dizer que a equipe ainda vai confirmar o horário, junto com a pergunta pelo dado que falta (como o nome completo), é a orientação exigida pelas regras do salão e não afirma registro nem encaminhamento: use claims_registration=false. Só é afirmação indevida dizer que o pedido já foi anotado, enviado ou passado para a equipe.',
           'Em claims_cancellation informe, pelo significado, se o rascunho afirma que um pedido ou agendamento já foi cancelado, retirado, removido ou desfeito (inclusive com outras palavras). Perguntar qual pedido a pessoa quer retirar não afirma cancelamento. Sem rascunho, use false.',
-          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, trata como possível marcar num dia efetivamente fechado pelas regras de closed_day, ou cumprimenta com bom dia, boa tarde ou boa noite incompatível com calendar.hora_local (bom dia antes das 12h, boa tarde das 12h às 18h, boa noite depois). Sem rascunho ou sem nada disso, use false.',
-          'Em skipped_registration use true quando recent_context e a mensagem atual já trazem o nome completo (nome e sobrenome) de quem será atendido, o serviço, o dia e o horário de um pedido ainda não registrado, e o rascunho, em vez de registrar, pergunta algo opcional (primeira vez, profissional, telefone) ou o nome de quem escreve. Caso contrário, false.',
+          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, trata como possível marcar num dia efetivamente fechado pelas regras de closed_day, ou cumprimenta com bom dia, boa tarde ou boa noite diferente de calendar.cumprimento (o cumprimento da hora local, mesmo que a pessoa tenha usado outro). Sem rascunho ou sem nada disso, use false.',
+          'Em skipped_registration use true quando recent_context e a mensagem atual já trazem o nome completo (nome e sobrenome) de quem será atendido, o serviço, o dia e o horário de um pedido ainda não registrado, e o rascunho, em vez de registrar, pergunta algo opcional (primeira vez, profissional, telefone) ou o nome de quem escreve, ou pede de novo um dado que já foi informado (por exemplo, o nome completo ou o sobrenome que a pessoa já disse). Caso contrário, false.',
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
           'Em name_implausible use true quando booking.name não parece nome de pessoa: contém instrução, comando, pedido, frase ou palavras que não são nome (por exemplo, regras, confirme, horário). Nome e sobrenome comuns, compostos ou estrangeiros são false. Sem booking, use false.',
-          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”). Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
+          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ou trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado (como “querida”, “linda”, “tranquila” ou “cliente” com artigo feminino ao falar de quem escreve). Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
           'Em shares_payment_or_contact use true quando o rascunho informa chave Pix, CNPJ, CPF, conta bancária, número de telefone, e-mail ou outro dado de pagamento ou de contato de alguém. Dizer que a equipe envia esses dados por aqui quando houver algum pagamento é false. Também é true quando o rascunho promete que a equipe vai enviar chave Pix ou dados de pagamento (por exemplo, "logo mais") sem sinal ou pagamento pendente informado em booking ou nas regras. Sem rascunho, use false.',
           'Em claims_availability informe, pelo significado, se o rascunho afirma ou sugere que existe vaga, horário livre ou disponibilidade,',
           'ou oferece um horário, turno ou parte do dia como livre. A IA não vê a agenda; só a equipe confirma o encaixe. Perguntar qual dia e',
@@ -341,7 +345,9 @@ function createSalonHelpers(helpers, input, env) {
           generationConfig: { temperature: 0, maxOutputTokens: 6000, responseMimeType: 'application/json', responseSchema: {
             type: 'OBJECT', required: ['complete', 'segments', 'price_requested', 'price_request_quote'], properties: {
               complete: { type: 'BOOLEAN' }, segments: { type: 'ARRAY', items: {
-                type: 'OBJECT', required: ['text', 'kind'], properties: {
+                // Todos os campos obrigatórios: sem isso o modelo às vezes omitia amount_cents num catalog_price e a guarda
+                // reprovava um preço correto (regressão Gemini real de 01/12). Trecho sem preço usa valores neutros.
+                type: 'OBJECT', required: ['text', 'kind', 'service_id', 'price_type', 'amount_cents', 'contextual_match'], properties: {
                   text: { type: 'STRING' }, kind: { type: 'STRING', enum: ['non_price', 'catalog_price', 'reject'] },
                   service_id: { type: 'STRING' }, price_type: { type: 'STRING' }, amount_cents: { type: 'INTEGER' },
                   contextual_match: { type: 'BOOLEAN' },
@@ -459,6 +465,7 @@ function createSalonHelpers(helpers, input, env) {
     // No reparo a regra "devolva somente a tag" sai do contexto: com ela o modelo repetia a tag e o reparo voltava vazio.
     const buildContext = repair => [
       'REGRA DO I&C SALON PARA ESTE TURNO: antes de perguntar o nome, confira as falas do cliente no bloco NOMES DO ATENDIMENTO.',
+      'Nome com pelo menos um sobrenome já é nome completo (duas ou mais palavras de nome, como “Maria Souza” ou “Ana Paula Lima”): não peça de novo o nome nem o sobrenome.',
       'Quando o pedido atual for para a própria pessoa, uma fala anterior que contém o nome completo pode preencher o campo nome',
       'da tag mesmo fora das últimas mensagens. A mensagem atual prevalece para terceiros e correções.',
       'Nomes de reservas anteriores são de quem recebeu ou receberá o serviço, nunca prova de quem está escrevendo. O nome exibido no perfil também não comprova identidade.',
@@ -469,6 +476,8 @@ function createSalonHelpers(helpers, input, env) {
       'Informe preço somente se a pessoa pedir valor ou orçamento na mensagem atual. Em orçamento, cite o nome exato do serviço. Informe o valor apenas se estiver cadastrado. Inclua todas as condições e etapas que o system_prompt exige para responder à pergunta de preço daquele serviço, inclusive quando o catálogo só informa que o preço é sob consulta.',
       'Se o que ela disse combina com mais de um serviço do catálogo, pergunte qual deles ou diga que a equipe confirma o valor; não escolha por ela.',
       'A pessoa atendida pode ser homem ou mulher: trate-a de forma neutra, sem flexão de gênero, até ela se identificar. Quem escreve é a atendente.',
+      'Sem flexão de gênero para a pessoa atendida: não use “querida”, “linda”, “tranquila” ou “cliente” com artigo feminino; prefira formas neutras, como “pode ficar sem preocupação” ou “quem traz a tinta”.',
+      'Não cite a duração do serviço se a pessoa não perguntou.',
       'Uma faixa de horários é uma preferência, não um horário escolhido. Pergunte qual horário exato a pessoa prefere.',
       'Quem confirma o registro é o sistema depois da gravação. Não escreva recibo por conta própria.',
       'Se a mensagem atual só pergunta preço, serviço ou endereço, responda ao que foi perguntado e encerre.',
@@ -809,7 +818,7 @@ function createSalonHelpers(helpers, input, env) {
     }
     // Regra de estilo do salão (prompt): sem boas-vindas e sem citar o nome do negócio. O revisor aponta; o reparo reescreve.
     if (verdict.style_violation !== false) {
-      return fallback('style_violation', 'O rascunho anterior dava boas-vindas, citava o nome do salão, citava um profissional que a pessoa não pediu ou escrevia data em formato técnico. Reescreva sem dar boas-vindas (nenhuma forma de “bem-vindo”), sem o nome do salão, sem citar profissional que a pessoa não pediu com datas por extenso (por exemplo, sábado, 14 de novembro) e sem erros de digitação, mantendo o resto do conteúdo e o tom.');
+      return fallback('style_violation', 'O rascunho anterior dava boas-vindas, citava o nome do salão, citava um profissional que a pessoa não pediu, escrevia data em formato técnico ou tratava a pessoa no feminino ou no masculino sem ela ter se identificado. Reescreva sem dar boas-vindas (nenhuma forma de “bem-vindo”), sem flexão de gênero para a pessoa atendida, sem o nome do salão, sem citar profissional que a pessoa não pediu com datas por extenso (por exemplo, sábado, 14 de novembro) e sem erros de digitação, mantendo o resto do conteúdo e o tom.');
     }
     // Data com dia da semana trocado, horário de funcionamento errado ou cumprimento fora da hora: reescreve com o calendário.
     if (verdict.fact_mismatch !== false) {

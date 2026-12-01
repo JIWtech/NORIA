@@ -273,16 +273,32 @@ function tenantTimeZone(context = {}) {
   ).trim() || 'America/Sao_Paulo';
 }
 
-function buildDateContext(context = {}) {
+// Cumprimento da hora local, na mesma regra que o revisor confere (bom dia antes das 12h, boa tarde das 12h às 18h, boa noite depois).
+function localGreeting(timeZone, now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
+  return hour < 12 ? 'bom dia' : hour < 18 ? 'boa tarde' : 'boa noite';
+}
+
+function buildDateContext(context = {}, now = new Date()) {
   const timeZone = tenantTimeZone(context);
-  const now = new Date();
   const date = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const weekday = new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long' });
   const tomorrowAt = new Date(now.getTime() + 86400000);
+  // Calendário pronto: o modelo erra ao calcular o dia da semana sozinho (ex.: "sexta" virou o sábado seguinte).
+  const nextDays = Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(now.getTime() + index * 86400000);
+    return date.format(day) + ' (' + weekday.format(day) + ')';
+  });
+  // Mesmo com a lista o modelo errava o dia ("sábado" virou domingo): mapa direto do dia da semana para a próxima data.
+  const weekdayDates = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(now.getTime() + (index + 1) * 86400000);
+    return weekday.format(day) + ' = ' + date.format(day);
+  });
   return {
     timeZone, today: date.format(now), tomorrow: date.format(tomorrowAt),
     todayWeekday: weekday.format(now), tomorrowWeekday: weekday.format(tomorrowAt),
     currentTime: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(now),
+    greeting: localGreeting(timeZone, now), nextDays, weekdayDates,
     generatedAt: now.toISOString()
   };
 }
@@ -2335,6 +2351,9 @@ DATA/HORA OFICIAL
 - Hoje: ${dateContext.today}${dateContext.todayWeekday ? ' (' + dateContext.todayWeekday + ')' : ''}
 - Amanha: ${dateContext.tomorrow}${dateContext.tomorrowWeekday ? ' (' + dateContext.tomorrowWeekday + ')' : ''}
 - Horario atual: ${dateContext.currentTime}
+- Cumprimento correto agora: ${dateContext.greeting}. Sempre que a resposta tiver bom dia, boa tarde ou boa noite, use este, mesmo que a pessoa tenha usado outro.
+- Proximos dias (data ISO e dia da semana): ${dateContext.nextDays.join('; ')}.
+- Data de cada dia da semana dito sem data (proxima ocorrencia a partir de amanha; copie a data exata): ${dateContext.weekdayDates.join('; ')}. Se for o dia de hoje e o horario ainda nao passou, use a data de hoje.
 - Expediente da equipe: ${atendimentoHours.configured ? (atendimentoHours.is_open ? 'ABERTO' : 'FECHADO') : 'NÃO CONFIGURADO'}.
 - Próxima abertura confirmada: ${atendimentoHours.next_opening?.formatted || 'não disponível'}.
 - Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente. Nunca sugira que responderá agora. Sem horário configurado, não prometa disponibilidade imediata.
