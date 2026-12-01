@@ -43,11 +43,13 @@ function lerCenarios(arquivo) {
   return cenarios;
 }
 
+// quem: "cliente", "empresa" (resposta da IA) ou "sistema" (registro interno na conversa, ex.: aviso à especialista).
 function inserirHistorico(sessao, chatId, historico) {
   for (const [quem, texto, horas] of historico) {
     sessao.banco.inserir('channel_events', { id: 'antigo-' + Math.random().toString(36).slice(2), tenant_id: sessao.tenant.id, tenant_slug: sessao.tenant.slug,
       channel_type: 'whatsapp', external_conversation_id: chatId, direction: quem === 'cliente' ? 'inbound' : 'outbound',
-      sender_type: quem === 'cliente' ? 'contact' : 'assistant', message_text: texto, created_at: new Date(Date.now() - horas * 3600000).toISOString() });
+      sender_type: quem === 'cliente' ? 'contact' : quem === 'sistema' ? 'system' : 'assistant', message_text: texto,
+      created_at: new Date(Date.now() - horas * 3600000).toISOString() });
   }
 }
 

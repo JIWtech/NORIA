@@ -18,6 +18,26 @@
     ],
     "turnos": ["Quanto custa a Essence de 2mm?", "Tem foto dela?"]
   },
+  "foto_depois_do_preco": {
+    "historico": [
+      ["cliente", "Estou procurando alianças de noivado", 0.06],
+      ["empresa", "Que alegria participar desse momento especial de vocês. Você prefere um estilo mais clássico, moderno, delicado ou marcante?", 0.059],
+      ["cliente", "E a Essence de 3mm, quanto custa?", 0.03],
+      ["empresa", "O par da Aliança Blend Essence 3 mm custa R$ 1.396,00. Uma especialista vai entrar em contato para ajudar vocês.", 0.029],
+      ["sistema", "Especialista avisado(a) por WhatsApp.", 0.028]
+    ],
+    "turnos": ["Tem foto dela?"]
+  },
+  "entrega_macae": {
+    "historico": [
+      ["cliente", "Quanto custa a Essence de 2mm?", 0.06],
+      ["empresa", "O par da Aliança Blend Essence 2 mm custa R$ 980,00. Uma especialista vai entrar em contato para ajudar vocês.", 0.059],
+      ["sistema", "Especialista avisado(a) por WhatsApp.", 0.058],
+      ["cliente", "Como faço para saber minha numeração?", 0.03],
+      ["empresa", "Para saber a numeração com precisão, teremos o maior prazer em receber vocês em nosso showroom com horário marcado para tirar as medidas.", 0.029]
+    ],
+    "turnos": ["Vocês entregam em Macaé?"]
+  },
   "conversa_10": ["Oi!", "Estou procurando alianças de noivado", "Gosto das mais finas e discretas", "Quanto custa a Essence de 2mm?",
     "E a de 3mm?", "Tem foto dela?", "Vocês parcelam?", "Como faço para saber minha numeração?", "Vocês entregam em Macaé?",
     "Quero fechar a Essence de 3mm, como faço?"],
