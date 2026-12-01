@@ -116,7 +116,8 @@ const routerSlice = (from, to) => {
 const appointmentRequestHelpers = routerSlice('  function renderAppointmentRequest(', '  async function confirmAppointment(');
 const appointmentRequestCommands = routerSlice("  if (command === 'notify_appointment_cancellation') {", "  if (command === 'confirm_payment_signal') {");
 const assignConversationStart = "  if (command === 'assign_conversation') {";
-const assignConversationEnd = "  const sent = normalizedChannel === 'telegram'";
+// O envio do manual_reply passou a escolher primeiro o anexo (ea8fe36d); o fim do bloco é o início desse envio.
+const assignConversationEnd = '  const sent = attachment';
 const assignConversationCommand = routerSlice(assignConversationStart, assignConversationEnd);
 function projectAppointmentRequestCommands(code) {
   const marked = new RegExp(APPOINTMENT_REQUEST_BEGIN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[\\s\\S]*?' + APPOINTMENT_REQUEST_END + '\n\n', 'g');
