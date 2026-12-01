@@ -417,6 +417,53 @@ test('finalização revisa afirmação prematura antes de tentar enviar fotos', 
   assert.equal(result.retail_execution.media.status, 'stopped_unknown');
 });
 
+// Especialista (28/11): a frase aprovada não é mais colada ao fim da resposta. A IA recebe o compromisso e escreve com as
+// próprias palavras, no tom do tenant; a frase aprovada só entra no fim como rede de segurança, se a revisão não a mencionar.
+test('conferência da especialista: menção exigida com aviso, promessa recusada sem aviso', () => {
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
+  const audit = (text, specialistNotice, teamHandoff = false) => retailAuditReply(text, [], { specialistNotice, teamHandoff });
+  assert.deepEqual(audit('O par sai por um ótimo valor.', true), ['SPECIALIST_CONTACT_MISSING']);
+  assert.deepEqual(audit('Uma especialista da nossa equipe vai falar com você em seguida para cuidar dos detalhes.', true), []);
+  assert.deepEqual(audit('Nossa especialista vai entrar em contato com você.', false), ['SPECIALIST_CLAIM_WITHOUT_NOTICE']);
+  assert.deepEqual(audit('Vou chamar uma especialista para te ajudar.', false), ['SPECIALIST_CLAIM_WITHOUT_NOTICE']);
+  assert.deepEqual(audit('A linha blend é feita com tecnologia especial.', false), []);
+  // Com passagem à equipe, falar em especialista não é promessa falsa.
+  assert.deepEqual(audit('Uma especialista vai continuar seu atendimento.', false, true), []);
+  // Sem informação sobre o aviso (outros usos da conferência), nada muda.
+  assert.deepEqual(audit('Nossa especialista vai entrar em contato com você.', undefined), []);
+});
+
+test('redação recebe o compromisso da especialista, não a ordem de deixar o sistema colar a frase', async () => {
+  const h = finalizeHarness({ actions: { ...present, ...notifyAction },
+    replies: ['Essa é uma das opções mais procuradas, R$ 980,00 o par.\nUma especialista vai falar com você para cuidar dos detalhes.'] });
+  await h.run();
+  const input = h.log.composeInputs[0];
+  assert.equal(input.specialist_line_will_be_appended, undefined);
+  assert.deepEqual(input.specialist_contact, { required: true, approved_meaning: 'Uma frase aprovada.' });
+  assert.ok(h.log.composeRules[0].some(rule => /specialist_contact/.test(rule) && /suas palavras/.test(rule)));
+  assert.equal(h.log.composeInputs.length, 1, 'menção natural passa na primeira redação');
+  assert.doesNotMatch(h.log.delivered, /Uma frase aprovada/, 'a frase aprovada não é colada');
+  assert.match(h.log.delivered, /especialista vai falar com você/);
+});
+
+test('rede de segurança: se a revisão ainda não mencionar a especialista, a frase aprovada vai ao fim', async () => {
+  const h = finalizeHarness({ actions: { ...present, ...notifyAction }, replies: ['Segue o modelo, R$ 980,00 o par.'] });
+  const result = await h.run();
+  assert.equal(h.log.composeInputs.length, 2, 'uma revisão');
+  assert.equal(h.log.delivered, 'Segue o modelo, R$ 980,00 o par.\n\nUma frase aprovada.');
+  assert.equal(h.log.events[0].raw_payload.retail_pipeline.specialist_line_fallback, true);
+  assert.equal(result.retail_execution.notice.status, 'sent');
+});
+
+test('sem aviso nesta sessão, promessa de especialista é revisada e não vai ao cliente', async () => {
+  const h = finalizeHarness({ actions: { ...present, ...notifyAction }, notified: true,
+    replies: ['R$ 980,00 o par. Nossa especialista vai entrar em contato.', 'R$ 980,00 o par. Quer que eu te mostre as larguras?'] });
+  await h.run();
+  assert.equal(h.log.composeInputs.length, 2);
+  assert.equal(h.log.composeInputs[0].specialist_contact, null);
+  assert.equal(h.log.delivered, 'R$ 980,00 o par. Quer que eu te mostre as larguras?');
+});
+
 test('redação com falha passageira volta para a fila sem gravar nem enviar; falha definitiva vira contingência', async () => {
   const transient = finalizeHarness({ actions: present, composeError: 'GEMINI_RATE_LIMIT' });
   await assert.rejects(transient.run(), /GEMINI_RATE_LIMIT/);

@@ -6889,11 +6889,21 @@ function retailAuditHint(code) {
     PRICE_NOT_AUTHORIZED: 'use só os preços de product_facts, exatamente como estão; não repita nem cite nenhum valor que o cliente escreveu (anúncio, desconto, concorrente) e não informe preço de item que não está em product_facts',
     URL_NOT_ALLOWED: 'não escreva endereços de site',
     PHONE_NOT_ALLOWED: 'não escreva números de telefone',
+    SPECIALIST_CONTACT_MISSING: 'diga com naturalidade, dentro da resposta, que uma especialista vai entrar em contato (specialist_contact)',
+    SPECIALIST_CLAIM_WITHOUT_NOTICE: 'não diga que uma especialista vai entrar em contato nem ofereça chamar uma especialista',
   }[code] || code;
 }
 
-function retailAuditReply(reply, items, { linkAppended = true, photosSent = true, photosPlanned = false, teamHandoff = true, photosAlready = false } = {}) {
+function retailAuditReply(reply, items, { linkAppended = true, photosSent = true, photosPlanned = false, teamHandoff = true, photosAlready = false,
+  specialistNotice } = {}) {
   const failures = [];
+  // Especialista: com aviso reservado neste turno, a resposta precisa dizer que ela vai entrar em contato; sem aviso (e sem
+  // passagem à equipe), não pode prometer. Sem a informação (specialistNotice indefinido), a conferência não se aplica.
+  const mentionsSpecialist = /\bespecialista\b/i.test(String(reply || ''));
+  const promisesSpecialist = /\bespecialista\b[^.!?\n]{0,60}\b(?:entrar|entra|entrará|vai\s+(?:te\s+|lhe\s+)?(?:chamar|contatar|atender|falar|responder|retornar)|retorna|chama)\b/i.test(String(reply || ''))
+    || /\b(?:chamar|acionar|avisar|encaminhar|passar)\b[^.!?\n]{0,30}\bespecialista\b/i.test(String(reply || ''));
+  if (specialistNotice === true && !mentionsSpecialist) failures.push('SPECIALIST_CONTACT_MISSING');
+  if (specialistNotice === false && !teamHandoff && promisesSpecialist) failures.push('SPECIALIST_CLAIM_WITHOUT_NOTICE');
   // Anunciar que a equipe assume sem que a conversa tenha sido passada à equipe engana o cliente.
   if (!teamHandoff && /\b(continuar|seguir|assumir)\b[^.!?]{0,30}\b(atendimento|por aqui)\b/i.test(String(reply || ''))) failures.push('TEAM_CLAIM_WITHOUT_HANDOFF');
   // Ortografia (verificação técnica, não semântica): palavras comuns escritas sem o acento obrigatório.
@@ -6971,7 +6981,10 @@ async function retailComposeReply(context, { decision, allowed, items, media, si
     // Por que a foto pedida não sai: vários produtos ao mesmo tempo ou produto sem foto aprovada.
     photos_not_available: !media && ['NO_SINGLE_PRODUCT_IN_FOCUS', 'NO_APPROVED_IMAGES'].includes(decision.actions?.send_product_media?.reason)
       ? decision.actions.send_product_media.reason : null,
-    site_link_will_be_appended: Boolean(siteLinkItem), specialist_line_will_be_appended: Boolean(customerLine), team_handoff: Boolean(handoff),
+    site_link_will_be_appended: Boolean(siteLinkItem), team_handoff: Boolean(handoff),
+    // Aviso à especialista reservado neste turno: a IA diz isso com as próprias palavras; approved_meaning é o sentido aprovado
+    // pelo tenant (settings), não um texto para colar.
+    specialist_contact: customerLine ? { required: true, approved_meaning: customerLine } : null,
     reason_codes: decision.reason_codes || [],
     business_hours: ((hours) => ({ configured: hours.configured, is_open: hours.is_open }))(tenantBusinessHoursStatus(context)),
   }, { type: 'OBJECT', properties: { reply: str }, required: ['reply'] }, [
@@ -6981,7 +6994,7 @@ async function retailComposeReply(context, { decision, allowed, items, media, si
     'Fatos de produto só de product_facts: nome, modelo, linha, medida e preço exatamente como estão (price). Não crie nome de produto nem atribua a um item dados de outro.',
     'Ausência de um produto, categoria ou serviço nos dados não prova que o negócio não o tenha: nunca afirme que não tem; diga que vai verificar.',
     'Não escreva links nem números de telefone. Link: só existe quando site_link_will_be_appended for verdadeiro (o sistema anexa); se for falso, não mencione link. Fotos: só mencione envio se photos_being_sent existir; elas chegam logo depois desta mensagem, então não diga que já foram enviadas (com photos_already_in_conversation, já estão na conversa; com photos_not_available NO_SINGLE_PRODUCT_IN_FOCUS, pergunte de qual produto quer ver a foto primeiro; com NO_APPROVED_IMAGES, diga que vai verificar a foto); com shared_note, deixe claro que a foto mostra o modelo e diga a medida do item.',
-    'Especialista: se specialist_line_will_be_appended for verdadeiro, não anuncie nem ofereça contato de especialista (o sistema acrescenta a frase aprovada). Equipe: só diga que alguém vai continuar o atendimento se team_handoff for verdadeiro, sem citar nome.',
+    'Especialista: se specialist_contact existir, diga com suas palavras, dentro da resposta e no mesmo tom das instruções do negócio, que uma especialista vai entrar em contato (approved_meaning é o sentido aprovado; não copie se não soar natural). Se specialist_contact for null, não anuncie nem ofereça contato de especialista. Equipe: só diga que alguém vai continuar o atendimento se team_handoff for verdadeiro, sem citar nome.',
     ...(revisionNote ? [revisionNote] : []),
   ]);
   return { reply: cleanReplyText(String(generated.value?.reply || '')), model: generated.model, usage: generated.usage };
@@ -7135,7 +7148,8 @@ async function runRetailTurnFinalize(context, pipeline, history, event, control)
   if (!await commit()) return { ok: true, skipped: true, reason: 'superseded' };
   const settings = settingsFor(context);
   const execution = { media: { status: 'not_requested' }, notice: { status: 'not_requested' }, handoff: { executed: false } };
-  let items = [], text = '', composed = null, audit = [], compositionError = null, customerLine = null, recipient = null, alreadyNotified = false, mediaPlan = null;
+  let items = [], text = '', composed = null, audit = [], compositionError = null, customerLine = null, recipient = null, alreadyNotified = false, mediaPlan = null,
+    specialistLineFallback = false;
   try {
     if (decision.status !== 'ok') throw new Error('RETAIL_DECISION_REFUSED');
     items = await retailLoadItems(context, [...allowed.present_item_ids, ...(allowed.media?.items || []).map(entry => entry.item_id),
@@ -7159,7 +7173,7 @@ async function runRetailTurnFinalize(context, pipeline, history, event, control)
       media: mediaForText, siteLinkItem, customerLine, handoff: Boolean(allowed.handoff), history, revisionNote: note });
     composed = await compose('');
     const promises = { linkAppended: Boolean(siteLinkItem), photosSent: false, photosPlanned: Boolean(mediaForText), teamHandoff: Boolean(allowed.handoff),
-      photosAlready: !mediaForText && decision.actions?.send_product_media?.reason === 'ALREADY_SENT_IN_SESSION' };
+      photosAlready: !mediaForText && decision.actions?.send_product_media?.reason === 'ALREADY_SENT_IN_SESSION', specialistNotice: Boolean(customerLine) };
     audit = retailAuditReply(composed.reply, items.filter(item => allowed.present_item_ids.includes(item.id)), promises);
     if (audit.length) {
       composed = await compose('Revise: a versão anterior falhou na conferência. Corrija: '
@@ -7168,9 +7182,13 @@ async function runRetailTurnFinalize(context, pipeline, history, event, control)
       // Acentuação e afirmação de ausência são refeitas uma vez; persistindo só elas, a resposta segue (verificação
       // por padrão de texto pode errar, e não deve derrubar o atendimento).
       audit = audit.filter(code => !['ACCENT_MISSING', 'UNAVAILABILITY_CLAIM'].includes(code));
+      // Rede de segurança: se só faltou mencionar a especialista, a frase aprovada vai ao fim (como antes), em vez de passar
+      // a cliente à equipe por causa disso.
+      if (audit.length === 1 && audit[0] === 'SPECIALIST_CONTACT_MISSING') { audit = []; specialistLineFallback = true; }
       if (audit.length) throw new Error('RETAIL_AUDIT_FAILED:' + audit.join(','));
     }
-    text = [composed.reply, siteLinkItem ? siteLinkItem.site_url : '', customerLine || ''].filter(Boolean).join('\n\n');
+    // A frase da especialista só é anexada na rede de segurança; normalmente a própria resposta já a diz, no tom do tenant.
+    text = [composed.reply, siteLinkItem ? siteLinkItem.site_url : '', specialistLineFallback ? customerLine : ''].filter(Boolean).join('\n\n');
   } catch (error) {
     // Pressão do provedor na redação (limite, timeout, servidor): nada foi gravado nem enviado ainda, então a fila tenta de
     // novo com o backoff do tenant em vez de passar a cliente para a equipe. Orçamento esgotado ainda vai à revisão.
@@ -7190,6 +7208,7 @@ async function runRetailTurnFinalize(context, pipeline, history, event, control)
     contract: pipeline.contract, decision_contract: decision.contract, decision_provenance: decision.provenance, decision_status: decision.status,
     request_id: identity.request_id, session_id: identity.session_id, turn_token: identity.turn_token,
     reason_codes: decision.reason_codes || [], evidence_used: decision.evidence_used || [], audit, composition_error: compositionError,
+    specialist_line_fallback: specialistLineFallback,
     semantic_failure: inputJson.semantic_failure || null,
     authorized: { present_item_ids: allowed.present_item_ids, media: allowed.media, site_link: allowed.site_link,
       notify: allowed.notify ? { reason: allowed.notify.reason, reasons: allowed.notify.reasons } : null, handoff: allowed.handoff } } };
