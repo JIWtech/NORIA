@@ -94,8 +94,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_01',
-  built_at: '2026-12-01T15:02:02.595Z',
-  core_sha256: '88e033622437d927a141e8b997c7e5b8a2b80b21f3e3c94af36fec2a94bc9579',
+  built_at: '2026-12-01T15:02:42.817Z',
+  core_sha256: 'f16ba2d5e33848343262488cfd6f83c56f826cf70e3cc367a4069b70239c9087',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -6898,6 +6898,7 @@ function retailAuditHint(code) {
     UNAVAILABILITY_CLAIM: 'não afirme que o negócio não tem, não vende ou não trabalha com algo; diga que vai verificar',
     LINK_CLAIM_WITHOUT_LINK: 'não mencione link',
     PHOTO_CLAIM_WITHOUT_PHOTO: 'não diga que está enviando fotos',
+    PHOTO_CLAIM_ALREADY_SENT: 'as fotos chegam logo depois desta mensagem: fale delas no futuro (“vou te enviar”) ou no gerúndio (“estou enviando”), nunca como já enviadas, “segue”, “aqui estão” ou “acima”',
     EMPTY_REPLY: 'escreva uma resposta',
     PRICE_NOT_AUTHORIZED: 'use só os preços de product_facts, exatamente como estão; não repita nem cite nenhum valor que o cliente escreveu (anúncio, desconto, concorrente) e não informe preço de item que não está em product_facts',
     URL_NOT_ALLOWED: 'não escreva endereços de site',
@@ -6946,14 +6947,26 @@ function retailAuditReply(reply, items, { linkAppended = true, photosSent = true
       const cut = sentence.lastIndexOf(',');
       return cut > 0 ? sentence.slice(0, cut) : '';
     }).filter(Boolean);
+    // Com fotos planejadas, elas saem logo depois desta mensagem: anunciar no futuro ("vou te enviar"), no gerúndio ("estou
+    // enviando") ou como chegada iminente ("chegam agora", "vão chegar", "abaixo", "a seguir") é verdade e passa. Continua
+    // barrado o que dá o envio por concluído: passado ("enviei", "que enviei"), "segue(m)", "aqui estão", "acima", "já estão".
+    const upcoming = [
+      /\b(?:vou|vamos|irei)\s+(?:(?:te|lhe|lhes)\s+)?(?:enviar|mandar|encaminhar|mostrar)\b/gi,
+      /\b(?:estou|estamos)\s+(?:(?:te|lhe|lhes)\s+)?(?:enviando|mandando|encaminhando|mostrando)\b/gi,
+      /\b(?:v[aã]o|vai)\s+(?:logo\s+|agora\s+|agora mesmo\s+)?(?:chegar|aparecer|em seguida|na sequ[eê]ncia|abaixo)\b/gi,
+      /\b(?:chegam|chegando)\b/gi,
+    ];
+    const pointingDone = new RegExp('\\b' + noun + '\\s+(?:logo\\s+)?acima\\b', 'i');
     const promised = statements.some(sentence => {
       if (negated.test(sentence) || customerSends.test(sentence)) return false;
       if (photosAlready && alreadyHere.test(sentence)) return false;
-      const checked = photosPlanned ? sentence.replace(/\b(?:vou|vamos|irei)\s+(?:(?:te|lhe|lhes)\s+)?(?:enviar|mandar|encaminhar|mostrar)\b/gi, '') : sentence;
-      return sendThenNoun.test(checked) || nounThenSend.test(checked) || pointing.test(checked)
+      if (photosPlanned && alreadyHere.test(sentence)) return true;
+      const checked = photosPlanned ? upcoming.reduce((text, pattern) => text.replace(pattern, ''), sentence) : sentence;
+      return sendThenNoun.test(checked) || nounThenSend.test(checked) || (photosPlanned ? pointingDone : pointing).test(checked)
         || (!photosAlready && demonstrative.test(checked));
     });
-    if (promised) failures.push('PHOTO_CLAIM_WITHOUT_PHOTO');
+    // Código próprio quando as fotos vão sair: a revisão precisa só corrigir o tempo verbal, não deixar de falar delas.
+    if (promised) failures.push(photosPlanned ? 'PHOTO_CLAIM_ALREADY_SENT' : 'PHOTO_CLAIM_WITHOUT_PHOTO');
   }
   const text = String(reply || '');
   if (!text.trim()) failures.push('EMPTY_REPLY');
@@ -7006,7 +7019,7 @@ async function retailComposeReply(context, { decision, allowed, items, media, si
     'previous_contact_hours_ago é há quantas horas foi a mensagem anterior desta conversa (null no primeiro contato). Se for 12 ou mais e as mensagens atuais não retomarem um assunto anterior (por exemplo, só uma saudação), trate como uma retomada do contato: cumprimente e pergunte como pode ajudar, sem responder nem retomar por conta própria pedidos ou pendências antigas de recent_conversation.',
     'Fatos de produto só de product_facts: nome, modelo, linha, medida e preço exatamente como estão (price). Não crie nome de produto nem atribua a um item dados de outro.',
     'Ausência de um produto, categoria ou serviço nos dados não prova que o negócio não o tenha: nunca afirme que não tem; diga que vai verificar.',
-    'Não escreva links nem números de telefone. Link: só existe quando site_link_will_be_appended for verdadeiro (o sistema anexa); se for falso, não mencione link. Fotos: só mencione envio se photos_being_sent existir; elas chegam logo depois desta mensagem, então não diga que já foram enviadas (com photos_already_in_conversation, já estão na conversa; com photos_not_available NO_SINGLE_PRODUCT_IN_FOCUS, pergunte de qual produto quer ver a foto primeiro; com NO_APPROVED_IMAGES, diga que vai verificar a foto); com shared_note, deixe claro que a foto mostra o modelo e diga a medida do item.',
+    'Não escreva links nem números de telefone. Link: só existe quando site_link_will_be_appended for verdadeiro (o sistema anexa); se for falso, não mencione link. Fotos: só mencione envio se photos_being_sent existir; elas chegam logo depois desta mensagem, então anuncie no futuro (“vou te enviar”) ou no gerúndio (“estou enviando”), nunca “segue”, “aqui estão”, “acima” nem “que enviei” (com photos_already_in_conversation, já estão na conversa; com photos_not_available NO_SINGLE_PRODUCT_IN_FOCUS, pergunte de qual produto quer ver a foto primeiro; com NO_APPROVED_IMAGES, diga que vai verificar a foto); com shared_note, deixe claro que a foto mostra o modelo e diga a medida do item.',
     'Especialista: se specialist_contact existir, diga com suas palavras, dentro da resposta e no mesmo tom das instruções do negócio, que uma especialista vai entrar em contato (approved_meaning é o sentido aprovado; não copie se não soar natural). Se specialist_contact for null, não anuncie nem ofereça contato de especialista. Equipe: só diga que alguém vai continuar o atendimento se team_handoff for verdadeiro, sem citar nome.',
     ...(revisionNote ? [revisionNote] : []),
   ]);

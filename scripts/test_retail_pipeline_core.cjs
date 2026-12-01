@@ -404,8 +404,40 @@ test('plano de fotos permite promessa futura, mas não afirma envio concluído',
   const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
   const audit = text => retailAuditReply(text, [], { photosSent: false, photosPlanned: true });
   for (const text of ['Enviei a foto.', 'Mandei as fotos.', 'Segue a foto.', 'Já encaminhei as fotos.', 'Aqui estão as fotos.'])
-    assert.ok(audit(text).includes('PHOTO_CLAIM_WITHOUT_PHOTO'), text);
+    assert.deepEqual(audit(text), ['PHOTO_CLAIM_ALREADY_SENT'], text);
   assert.deepEqual(audit('Vou enviar as fotos.'), []);
+});
+
+// Simulador Joyeria com Gemini real (01/12): com fotos aprovadas e planejadas, a redação anunciava o envio no gerúndio ou como
+// chegada iminente, a conferência reprovava as duas versões e a cliente ia para a equipe numa simples pergunta de preço.
+test('plano de fotos: gerúndio e chegada iminente passam; passado, "seguem" e "acima" continuam barrados (frases reais)', () => {
+  const { retailAuditReply, retailAuditHint } = loadCore(['retailAuditReply', 'retailAuditHint'], {}, { withRegion: false });
+  const audit = text => retailAuditReply(text, [], { photosSent: false, photosPlanned: true });
+  for (const text of [
+    'O par da Aliança Blend Essence 2 mm custa R$ 980,00. Estou enviando fotos para você conhecer melhor o modelo.',
+    'A Aliança Blend Essence 2 mm custa R$ 980,00 o par. As fotos que chegam para você agora mostram exatamente esse modelo delicado.',
+    'As fotos da Essence vão chegar em seguida para você ver a delicadeza.',
+    'Veja nas fotos abaixo o acabamento polido da peça.',
+    'Estamos te enviando as imagens da Prisma de 6 mm.',
+  ]) assert.deepEqual(audit(text).filter(code => code.startsWith('PHOTO')), [], text);
+  for (const text of [
+    'A Aliança Blend Essence 2 mm custa R$ 980,00 o par. As fotos que enviei mostram exatamente esse modelo delicado e sofisticado.',
+    'O par custa R$ 980,00. As imagens que seguem mostram os detalhes deste modelo.',
+    'As fotos acima mostram a Essence.',
+    'As fotos já estão aí na conversa.',
+  ]) assert.deepEqual(audit(text).filter(code => code.startsWith('PHOTO')), ['PHOTO_CLAIM_ALREADY_SENT'], text);
+  // A dica de revisão orienta o tempo verbal certo, sem proibir falar do envio (antes: "não diga que está enviando fotos").
+  assert.match(retailAuditHint('PHOTO_CLAIM_ALREADY_SENT'), /chegam logo depois desta mensagem/);
+  assert.match(retailAuditHint('PHOTO_CLAIM_ALREADY_SENT'), /estou enviando/);
+  // Sem fotos planejadas, nada muda: anunciar envio continua barrado com o código antigo.
+  assert.deepEqual(retailAuditReply('Estou enviando as fotos.', [], { photosSent: false }), ['PHOTO_CLAIM_WITHOUT_PHOTO']);
+});
+
+test('redação: com fotos saindo, a instrução pede futuro ou gerúndio e proíbe "segue", "aqui estão", "acima" e passado', () => {
+  const start = coreCode.indexOf("'Não escreva links nem números de telefone.");
+  const line = coreCode.slice(start, coreCode.indexOf('\n', start));
+  assert.match(line, /anuncie no futuro \(“vou te enviar”\) ou no gerúndio \(“estou enviando”\)/);
+  assert.match(line, /nunca “segue”, “aqui estão”, “acima” nem “que enviei”/);
 });
 
 test('finalização revisa afirmação prematura antes de tentar enviar fotos', async () => {
