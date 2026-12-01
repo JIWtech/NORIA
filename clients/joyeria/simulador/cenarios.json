@@ -42,6 +42,16 @@
     "E a de 3mm?", "Tem foto dela?", "Vocês parcelam?", "Como faço para saber minha numeração?", "Vocês entregam em Macaé?",
     "Quero fechar a Essence de 3mm, como faço?"],
   "visita": ["Vocês atendem em casa?", "Moro em Macaé"],
+  "showroom_horario": ["Quero ir no showroom tirar a medida das alianças. Posso ir amanhã às 15h?"],
+  "showroom_sabado": ["Vocês abrem sábado? Queria passar aí pra ver as alianças"],
+  "showroom_so_endereco": ["Onde fica o showroom de vocês?"],
+  "showroom_aceite": {
+    "historico": [
+      ["cliente", "Não sei a numeração da gente", 0.05],
+      ["empresa", "Sem problema, isso é muito comum. Nós tiramos a medida do casal no showroom, com horário marcado. Quer que eu veja os horários disponíveis?", 0.049]
+    ],
+    "turnos": ["Quero sim, pode ser quarta de manhã?"]
+  },
   "fotos": ["Me manda foto da Prisma de 6mm"],
   "semijoia": ["Vocês têm pingente de coração? Queria dar de presente", "Gostei, quanto custa?"],
   "retomada": {

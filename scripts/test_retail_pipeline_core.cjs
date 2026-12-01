@@ -538,6 +538,15 @@ test('redação de varejo: contexto sem registros internos e regras de responder
   assert.match(rules, /não repita fatos que o negócio já informou em recent_conversation \(como o preço\)/);
 });
 
+// Simulação Joyeria (01/12): com a visita ao showroom passando para a equipe, a resposta não dizia isso e ainda terminava com
+// "Quer que eu veja a disponibilidade?", que a IA (já pausada) não responderia.
+test('redação de varejo: com team_handoff, diz que a equipe continua e não termina com pergunta que a IA não vai responder', () => {
+  const start = coreCode.indexOf('async function retailComposeReply(');
+  const body = coreCode.slice(start, coreCode.indexOf('\n}\n', start));
+  assert.match(body, /Se team_handoff for verdadeiro, a conversa passa para a equipe: diga com naturalidade, na própria resposta, que a equipe continua o atendimento por aqui/);
+  assert.match(body, /não termine com pergunta ou oferta que dependa de você/);
+});
+
 test('redação de serviços usa o mesmo contexto sem registros internos', () => {
   const compose = coreCode.slice(coreCode.indexOf("'Tarefa: redigir a resposta final ao cliente em portugues do Brasil") - 4000,
     coreCode.indexOf("'Tarefa: redigir a resposta final ao cliente em portugues do Brasil"));

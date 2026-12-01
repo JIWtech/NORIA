@@ -135,6 +135,7 @@ function validateSemantic(raw) {
     decision: { value: decision.value, evidence_ids: evidence(decision, 'CUSTOMER_DECISION', errors, { required: decision.value === 'decided' }) },
     interest: flag('commercial_interest'), photos: flag('wants_photos', { item_ids: uniq(asStrings(isObj(raw.wants_photos) ? raw.wants_photos.item_ids : []).filter(itemId => UUID.test(itemId))) }), human: flag('human'), exchange: flag('exchange'),
     home_visit: { ...flag('home_visit'), locality_known: typeof homeVisit.locality === 'string' && homeVisit.locality.trim() !== '' },
+    showroom_visit: flag('showroom_visit'),
     topic_change: conversation.topic_change === true, requires_clarification: conversation.requires_clarification === true,
     ambiguous: raw.primary_intent === 'ambiguous' || (Array.isArray(raw.ambiguities) && raw.ambiguities.length > 0),
   };
@@ -190,8 +191,8 @@ decision.products = items.map(item => ({ item_id: item.id, item_code: item.item_
   material_class: item.material_class }));
 for (const p of v.products) if (byId.has(p.item_id)) decision.evidence_used.push(...p.evidence_ids);
 
-// 1. Atendimento humano genérico: pedido explícito, troca, reclamação ou visita domiciliar com localidade informada.
-//    Visita sem localidade: a IA pergunta antes de encaminhar (decisão do tenant: coletar localidade e necessidade).
+// 1. Atendimento humano genérico: pedido explícito, troca, reclamação, visita domiciliar com localidade informada ou visita ao showroom.
+//    Visita domiciliar sem localidade: a IA pergunta antes de encaminhar (decisão do tenant: coletar localidade e necessidade).
 if (v.human.on || v.primary_intent === 'complaint') {
   A.handoff = { required: true, reason: v.human.on ? 'HUMAN_REQUESTED' : 'COMPLAINT' };
   decision.evidence_used.push(...v.human.evidence_ids);
@@ -203,6 +204,9 @@ if (v.human.on || v.primary_intent === 'complaint') {
     A.handoff = { required: true, reason: 'HOME_VISIT_REQUEST' };
     decision.evidence_used.push(...v.home_visit.evidence_ids);
   } else decision.reason_codes.push('HOME_VISIT_LOCALITY_MISSING');
+} else if (v.showroom_visit.on) {
+  A.handoff = { required: true, reason: 'SHOWROOM_VISIT_REQUEST' };
+  decision.evidence_used.push(...v.showroom_visit.evidence_ids);
 }
 
 // Interpretação incerta não dispara efeito externo: a IA esclarece antes de avisar, enviar fotos ou link.

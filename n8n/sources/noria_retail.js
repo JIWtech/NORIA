@@ -36,6 +36,7 @@ const RETAIL_SEMANTIC_RULES = [
   'wants_photos: só verdadeiro quando o cliente pede para ver ou receber foto. Perguntar sobre uma foto já enviada não é pedido de nova foto. wants_photos.item_ids: só os item_id de catalog de que o cliente pediu foto ("foto da X"); cite os itens que ele nomeou ou indicou, não os que apareceram só na conversa. Vazio quando o pedido não indica produto ("manda foto").',
   'complaint só para reclamação de pedido, entrega, defeito ou atendimento. Citar preço visto em anúncio, site ou Instagram, ou pedir desconto, não é reclamação.',
   'exchange: pedido de troca. home_visit: só quando o cliente quer atendimento na casa dele (agendar ida ao showroom ou à loja não é home_visit); preencha locality só se o cliente disse a cidade ou bairro.',
+  'showroom_visit: verdadeiro quando o cliente quer ir ao showroom/escritório ou marcar uma visita presencial (ex.: "posso ir amanhã às 15h?", "quero passar aí para ver", "quero agendar para medir", ou aceita um convite para ver horários disponíveis). Perguntar só endereço, horário de funcionamento ou se abre sábado, sem querer ir, é false. Atendimento na casa do cliente continua sendo home_visit, não showroom_visit.',
   'Marque requires_clarification ou ambiguities quando não for possível saber a que produto ou pedido o cliente se refere. Na dúvida, prefira confidence low.',
 ];
 
@@ -54,12 +55,12 @@ function retailSemanticSchema(vocabulary, itemIds) {
       material_requested: { type: 'OBJECT', properties: { value: enumOf(vocabulary.materials), evidence_ids: ids }, required: ['value', 'evidence_ids'] },
       customer_decision: { type: 'OBJECT', properties: { value: enumOf(vocabulary.decisions), evidence_ids: ids }, required: ['value', 'evidence_ids'] },
       commercial_interest: flag('present'), wants_photos: flag('requested', { item_ids: { type: 'ARRAY', items: itemId } }), human: flag('requested'), exchange: flag('requested'),
-      home_visit: flag('requested', { locality: str }),
+      home_visit: flag('requested', { locality: str }), showroom_visit: flag('requested'),
       conversation: { type: 'OBJECT', properties: { topic_change: bool, requires_clarification: bool }, required: ['topic_change', 'requires_clarification'] },
       ambiguities: { type: 'ARRAY', items: { type: 'OBJECT', properties: { kind: str }, required: ['kind'] } },
     },
     required: ['primary_intent', 'confidence', 'evidence_ids', 'products', 'material_requested', 'customer_decision', 'commercial_interest',
-      'wants_photos', 'human', 'exchange', 'home_visit', 'conversation', 'ambiguities'],
+      'wants_photos', 'human', 'exchange', 'home_visit', 'showroom_visit', 'conversation', 'ambiguities'],
   };
 }
 

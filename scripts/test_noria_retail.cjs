@@ -20,9 +20,11 @@ test('esquema semântico usa o vocabulário declarado e restringe item_id aos ca
   assert.deepEqual(schema.properties.primary_intent.enum, VOCAB.intents);
   assert.deepEqual(schema.properties.products.items.properties.item_id.enum, [id(1), id(2)]);
   assert.deepEqual(schema.properties.material_requested.properties.value.enum, VOCAB.materials);
-  assert.ok(schema.required.includes('commercial_interest') && schema.required.includes('home_visit'));
+  assert.ok(schema.required.includes('commercial_interest') && schema.required.includes('home_visit') && schema.required.includes('showroom_visit'));
+  assert.equal(schema.properties.showroom_visit.properties.requested.type, 'BOOLEAN');
+  assert.deepEqual(schema.properties.showroom_visit.required, ['requested', 'evidence_ids']);
   // Campos que a EXT lê precisam existir no esquema com o nome exato.
-  for (const field of ['commercial_interest', 'wants_photos', 'human', 'exchange', 'home_visit', 'customer_decision', 'material_requested', 'conversation', 'ambiguities']) {
+  for (const field of ['commercial_interest', 'wants_photos', 'human', 'exchange', 'home_visit', 'showroom_visit', 'customer_decision', 'material_requested', 'conversation', 'ambiguities']) {
     assert.ok(extCode.includes("'" + field + "'") || extCode.includes('raw.' + field), 'EXT não lê ' + field);
   }
 });

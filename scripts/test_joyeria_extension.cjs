@@ -254,6 +254,29 @@ test('visita domiciliar só encaminha com localidade; sem ela, a IA pergunta', a
   assert.deepEqual(com.d.actions.handoff, { required: true, reason: 'HOME_VISIT_REQUEST' });
 });
 
+test('visita ao showroom encaminha para a equipe; campo ausente mantém compatibilidade; prioridades preservadas', async () => {
+  const showroom = await run({ semantic: { primary_intent: 'store_info', showroom_visit: { requested: true, evidence_ids: ['m0'] } } });
+  assert.equal(showroom.d.status, 'ok');
+  assert.deepEqual(showroom.d.actions.handoff, { required: true, reason: 'SHOWROOM_VISIT_REQUEST' });
+  assert.ok(showroom.d.evidence_used.includes('m0'));
+  assert.equal(showroom.d.actions.notify_specialist.required, false);
+  assert.equal(showroom.d.actions.send_site_link.allowed, false);
+
+  // Sem o campo showroom_visit na entrada (motor antigo): não falha e não dispara handoff.
+  const semCampo = await run({ semantic: { primary_intent: 'store_info' } });
+  assert.equal(semCampo.d.status, 'ok');
+  assert.equal(semCampo.d.actions.handoff.required, false);
+
+  // Prioridade: home_visit com localidade continua HOME_VISIT_REQUEST mesmo com showroom_visit.
+  const home = await run({ semantic: { primary_intent: 'home_visit_request',
+    home_visit: { requested: true, locality: 'Macaé', evidence_ids: ['m1'] }, showroom_visit: on() } });
+  assert.deepEqual(home.d.actions.handoff, { required: true, reason: 'HOME_VISIT_REQUEST' });
+
+  // Prioridade: pedido de humano continua HUMAN_REQUESTED mesmo com showroom_visit.
+  const humano = await run({ semantic: { primary_intent: 'human_request', human: on(), showroom_visit: on() } });
+  assert.deepEqual(humano.d.actions.handoff, { required: true, reason: 'HUMAN_REQUESTED' });
+});
+
 test('política desligada ou ausente não autoriza aviso, fotos nem link (falha fechada)', async () => {
   const { d } = await run({ cfg: settings({ retail_policy: {} }),
     semantic: { primary_intent: 'purchase_intent', products: [ref(BLEND, 'interested')], commercial_interest: on(), wants_photos: on() } });
