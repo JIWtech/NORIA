@@ -141,7 +141,7 @@ function finalizeHarness({ actions = {}, status = 'ok', settings = {}, notified 
       return { key: { id: 'P' + log.provider.length } };
     },
   };
-  const core = loadCore(['retailTenantPath', 'retailLoadItems', 'retailFormatPrice', 'retailAuditReply', 'retailAuditHint', 'retailComposeReply', 'retailPreviousContactHours', 'retailInsertEvent', 'retailCanContinue',
+  const core = loadCore(['retailTenantPath', 'retailLoadItems', 'retailFormatPrice', 'retailAuditReply', 'retailAuditHint', 'retailComposeReply', 'retailPreviousContactHours', 'conversationForModel', 'retailInsertEvent', 'retailCanContinue',
     'retailEvolution', 'retailSendProductMedia', 'retailPlanProductMedia', 'retailLoadMediaState', 'retailNoticeAlreadyReserved', 'retailSendSpecialistNotice', 'runRetailTurnFinalize', 'salesMediaHttpsLocation'], globals);
   const pipeline = { contract: 'noria_turn_pipeline_v1', contract_version: '1.0', decision_contract: 'dec_r', decision_provenance: 'prov_r' };
   return { run: () => core.runRetailTurnFinalize({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {}), log };
@@ -348,7 +348,7 @@ test('redação recebe há quantas horas foi o contato anterior e a regra de ret
   const calls = [];
   const now = Date.now();
   const at = hours => new Date(now - hours * 3600000).toISOString();
-  const { retailComposeReply } = loadCore(['retailComposeReply', 'retailFormatPrice', 'servicesHasRecentBusiness', 'retailPreviousContactHours'], {
+  const { retailComposeReply } = loadCore(['retailComposeReply', 'retailFormatPrice', 'servicesHasRecentBusiness', 'retailPreviousContactHours', 'conversationForModel'], {
     turn: { messages: [{ event_id: 'm9', text: 'Olá', received_at: at(0) }] },
     audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), cleanReplyText: text => text,
     servicesGeminiJson: async (context, label, input, schema, rules) => { calls.push({ input, rules }); return { value: { reply: 'Olá!' }, model: 'm', usage: {} }; },
@@ -505,4 +505,42 @@ test('redação com falha passageira volta para a fila sem gravar nem enviar; fa
   await definitive.run();
   assert.equal(definitive.log.delivered, 'CONTINGENCIA');
   assert.equal(definitive.log.events[0].handoff, true);
+});
+
+// Simulação Joyeria com o Gemini real (01/12): "Vocês entregam em Macaé?" foi respondida com o showroom e "Tem foto dela?"
+// repetiu o preço. A redação recebia registros internos ("Especialista avisado(a) por WhatsApp.") como fala da loja e não
+// tinha regra para responder primeiro à mensagem atual nem para não repetir fatos já dados.
+test('redação de varejo: contexto sem registros internos e regras de responder a mensagem atual sem repetir fatos', async () => {
+  const calls = [];
+  const { retailComposeReply } = loadCore(['retailComposeReply', 'retailFormatPrice', 'servicesHasRecentBusiness', 'retailPreviousContactHours', 'conversationForModel'], {
+    turn: { messages: [{ event_id: 'm9', text: 'Vocês entregam em Macaé?', received_at: new Date().toISOString() }] },
+    audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), cleanReplyText: text => text,
+    servicesGeminiJson: async (context, label, input, schema, rules) => { calls.push({ input, rules }); return { value: { reply: 'Sim.' }, model: 'm', usage: {} }; },
+  }, { withRegion: false });
+  const history = [
+    { direction: 'inbound', sender_type: 'contact', message_text: 'Quanto custa a Essence de 2mm?' },
+    { direction: 'outbound', sender_type: 'assistant', message_text: 'O par custa R$ 980,00.' },
+    { direction: 'outbound', sender_type: 'system', message_text: 'Especialista avisado(a) por WhatsApp.', ai_provider: 'retail_specialist_notice' },
+    { direction: 'outbound', sender_type: 'human', message_text: 'Oi, aqui é a Joyce.' },
+    { direction: 'inbound', sender_type: 'contact', message_text: 'Oi', ai_provider: 'buffer' },
+  ];
+  await retailComposeReply({}, { decision: { actions: {}, reason_codes: [] }, allowed: { present_item_ids: [] }, items: [], media: null,
+    siteLinkItem: null, customerLine: null, handoff: null, history });
+  assert.deepEqual(calls[0].input.recent_conversation, [
+    { from: 'customer', text: 'Quanto custa a Essence de 2mm?' },
+    { from: 'business', text: 'O par custa R$ 980,00.' },
+    { from: 'business', text: 'Oi, aqui é a Joyce.' },
+  ], 'registro interno e buffer fora; resposta da equipe continua');
+  const rules = calls[0].rules.join('\n');
+  assert.match(rules, /Responda primeiro, de forma direta, a cada pergunta de customer_messages/);
+  assert.match(rules, /recent_conversation é só contexto/);
+  assert.match(rules, /product_facts são fatos disponíveis, não conteúdo obrigatório/);
+  assert.match(rules, /não repita fatos que o negócio já informou em recent_conversation \(como o preço\)/);
+});
+
+test('redação de serviços usa o mesmo contexto sem registros internos', () => {
+  const compose = coreCode.slice(coreCode.indexOf("'Tarefa: redigir a resposta final ao cliente em portugues do Brasil") - 4000,
+    coreCode.indexOf("'Tarefa: redigir a resposta final ao cliente em portugues do Brasil"));
+  assert.match(compose, /recent_conversation: conversationForModel\(history\)/);
+  assert.equal((coreCode.match(/recent_conversation: history\.filter\(row => row\.message_text && row\.ai_provider !== 'buffer'\)/g) || []).length, 0);
 });

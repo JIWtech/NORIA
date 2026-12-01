@@ -94,8 +94,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_01',
-  built_at: '2026-12-01T15:02:42.817Z',
-  core_sha256: 'f16ba2d5e33848343262488cfd6f83c56f826cf70e3cc367a4069b70239c9087',
+  built_at: '2026-12-01T15:21:09.162Z',
+  core_sha256: '30bf2086b35e5bdae614574f8894c5551249386ba351dad9ff619113edab733f',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -6182,6 +6182,13 @@ function servicesHasRecentBusiness(history) {
   return history.some(row => row.direction === 'outbound' && row.message_text && row.ai_provider !== 'buffer');
 }
 
+// Conversa para o modelo redigir: só falas reais (cliente, IA e equipe), as 10 mais recentes. Registros internos
+// (sender_type system, ex.: "Especialista avisado(a) por WhatsApp.") não foram ditos à cliente e confundiam a redação.
+function conversationForModel(history) {
+  return history.filter(row => row.message_text && row.ai_provider !== 'buffer' && row.sender_type !== 'system').slice(-10)
+    .map(row => ({ from: row.direction === 'inbound' ? 'customer' : 'business', text: audioHistoryText(row) }));
+}
+
 // A redação às vezes copia, palavra por palavra, o texto INTEIRO de um bloco aprovado para dentro de reply, em vez de informar
 // a chave em block_keys (regra do compositor: "o texto literal será anexado pelo sistema"). Comparação técnica de texto, sem
 // interpretar significado: a cópia integral de um bloco autorizado nesta decisão sai da prosa e o bloco é anexado pela chave,
@@ -6472,7 +6479,7 @@ async function servicesComposeReply(context, decision, execution, blocks, proof,
     ad_context: inputJson.ad_context || null,
     // opening=true quando ainda não há mensagem da empresa nesta conversa (primeira resposta do atendimento); false caso contrário.
     opening: !servicesHasRecentBusiness(history),
-    recent_conversation: history.filter(row => row.message_text && row.ai_provider !== 'buffer').slice(-10).map(row => ({ from: row.direction === 'inbound' ? 'customer' : 'business', text: audioHistoryText(row) })),
+    recent_conversation: conversationForModel(history),
     interpreted: { primary_intent: semantic.primary_intent, secondary_intents: semantic.secondary_intents,
       proven_in_session: { customer_name: semantic.slots?.customer_name || '', date: semantic.slots?.date || '', time: semantic.slots?.time || '', unit_id: semantic.slots?.unit_id || '' } },
     decision: { services: decision.services, ambiguous_references: decision.ambiguous_references || [], facts: decision.facts, actions, follow_up: decision.follow_up, reason_codes: decision.reason_codes, reservation_state: decision.reservation_state },
@@ -6998,7 +7005,7 @@ async function retailComposeReply(context, { decision, allowed, items, media, si
   const generated = await servicesGeminiJson(context, 'retail_compose_reply', {
     customer_messages: turn.messages.map(item => ({ id: item.event_id, text: item.text })),
     opening: !servicesHasRecentBusiness(history),
-    recent_conversation: history.filter(row => row.message_text && row.ai_provider !== 'buffer').slice(-10).map(row => ({ from: row.direction === 'inbound' ? 'customer' : 'business', text: audioHistoryText(row) })),
+    recent_conversation: conversationForModel(history),
     previous_contact_hours_ago: retailPreviousContactHours(history, turn.messages),
     product_facts: facts,
     photos_being_sent: media ? { count: media.send.length, shared_note: media.send.find(entry => entry.shared_note)?.shared_note || null,
@@ -7016,6 +7023,8 @@ async function retailComposeReply(context, { decision, allowed, items, media, si
   }, { type: 'OBJECT', properties: { reply: str }, required: ['reply'] }, [
     // Só contrato e integridade dos fatos (genérico para qualquer tenant). Tom, tamanho e condução ficam no prompt do tenant.
     'Tarefa: redigir a resposta ao cliente seguindo as instruções do negócio acima, coerente com recent_conversation.',
+    'Responda primeiro, de forma direta, a cada pergunta de customer_messages (as mensagens atuais). recent_conversation é só contexto: não responda de novo perguntas antigas nem repita a resposta anterior.',
+    'product_facts são fatos disponíveis, não conteúdo obrigatório: use só os que respondem às mensagens atuais e não repita fatos que o negócio já informou em recent_conversation (como o preço), salvo se a pessoa pedir de novo.',
     'previous_contact_hours_ago é há quantas horas foi a mensagem anterior desta conversa (null no primeiro contato). Se for 12 ou mais e as mensagens atuais não retomarem um assunto anterior (por exemplo, só uma saudação), trate como uma retomada do contato: cumprimente e pergunte como pode ajudar, sem responder nem retomar por conta própria pedidos ou pendências antigas de recent_conversation.',
     'Fatos de produto só de product_facts: nome, modelo, linha, medida e preço exatamente como estão (price). Não crie nome de produto nem atribua a um item dados de outro.',
     'Ausência de um produto, categoria ou serviço nos dados não prova que o negócio não o tenha: nunca afirme que não tem; diga que vai verificar.',
