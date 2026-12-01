@@ -6,6 +6,21 @@
   "cuidados": ["Como eu limpo minha aliança blend? Comprei com vocês ano passado"],
   "troca": ["Comprei uma aliança com vocês e ficou apertada, preciso trocar"],
   "humano": ["Quero falar com uma pessoa, por favor"],
+  "essence_preco": ["Quanto custa a Essence de 2mm?"],
+  "essence_preco_contexto": {
+    "historico": [
+      ["cliente", "Oi!", 0.05],
+      ["empresa", "Olá! Será um prazer atender você na JOYERÍA. Como posso ajudar você hoje?", 0.049],
+      ["cliente", "Estou procurando alianças de noivado", 0.04],
+      ["empresa", "Que alegria participar desse momento especial de vocês. As alianças blend são perfeitas para o noivado, pois têm garantia vitalícia e podem ser usadas em qualquer atividade sem precisar tirar do dedo.", 0.039],
+      ["cliente", "Gosto das mais finas e discretas", 0.03],
+      ["empresa", "Essa é uma das opções mais procuradas pelos casais. Para noivado, você prefere um modelo clássico, anatômico ou com algum detalhe?", 0.029]
+    ],
+    "turnos": ["Quanto custa a Essence de 2mm?", "Tem foto dela?"]
+  },
+  "conversa_10": ["Oi!", "Estou procurando alianças de noivado", "Gosto das mais finas e discretas", "Quanto custa a Essence de 2mm?",
+    "E a de 3mm?", "Tem foto dela?", "Vocês parcelam?", "Como faço para saber minha numeração?", "Vocês entregam em Macaé?",
+    "Quero fechar a Essence de 3mm, como faço?"],
   "visita": ["Vocês atendem em casa?", "Moro em Macaé"],
   "fotos": ["Me manda foto da Prisma de 6mm"],
   "semijoia": ["Vocês têm pingente de coração? Queria dar de presente", "Gostei, quanto custa?"],

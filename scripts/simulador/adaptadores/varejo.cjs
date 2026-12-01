@@ -23,8 +23,9 @@ async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
   if (preparado.noria_terminal) return { preparado, sink, enviados: [] };
   const decidido = (await sessao.ext(arquivoExt)(preparado)).json;
   const antes = sessao.enviados.length;
+  const chamadasAntes = sessao.chamadas.length;
   const resultado = await sessao.motor(decidido, turno, sink, fases).runRetailTurnFinalize(context, pipeline, historico, { raw_payload: {} }, { lockedByHuman: false });
-  return { preparado, decidido, resultado, sink, enviados: sessao.enviados.slice(antes) };
+  return { preparado, decidido, resultado, sink, enviados: sessao.enviados.slice(antes), chamadas: sessao.chamadas.slice(chamadasAntes) };
 }
 
 function relatorio(textos, r, sessao) {
@@ -51,6 +52,9 @@ function relatorio(textos, r, sessao) {
   linhas.push('  [execução] fotos=' + (execucao?.media?.status || '-') + ' aviso=' + (execucao?.notice?.status || '-') + ' handoff=' + execucao?.handoff?.executed
     + (evento.ai_error ? ' | erro: ' + evento.ai_error : ''));
   if (execucao?.media?.skipped?.length) linhas.push('  [fotos não enviadas] ' + execucao.media.skipped.join(', '));
+  const auditoria = evento.raw_payload?.retail_pipeline?.audit;
+  if (auditoria?.length) linhas.push('  [conferência] ' + auditoria.join(','));
+  if (process.env.SIM_DETALHE === '1') for (const [i, c] of (r.chamadas || []).entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c.modelo + ' | fim=' + c.fim + ' | ' + c.texto.slice(0, 400));
   return linhas;
 }
 

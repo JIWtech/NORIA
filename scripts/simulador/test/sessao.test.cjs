@@ -33,3 +33,17 @@ test('Evolution fica simulada e o resto vai para o cliente do Gemini', async () 
   assert.equal(typeof turnoDoMotor.retailEvolution, 'function');
   assert.deepEqual(pedidos, []);
 });
+
+// Simulador Joyeria (01/12): uma linha nova por turno fazia a leitura da fila (limit=1) devolver o token do 1º turno, e o
+// motor parava fotos e aviso com stopped_control_changed a partir do 3º turno. Em produção há uma linha por conversa.
+test('a fila do turno tem uma linha por conversa, com o token do turno atual', async () => {
+  const sessao = criarSessao({ raiz, copia: copia(), geminiHttp: async () => { throw new Error('sem rede'); } });
+  const chat = '5500900000@s.whatsapp.net';
+  sessao.novoTurno(chat, ['oi']);
+  const { turno } = sessao.novoTurno(chat, ['tem foto?']);
+  sessao.novoTurno('5500900001@s.whatsapp.net', ['outra conversa']);
+  const linhas = await sessao.banco.get(ORIGEM_SUPABASE + '/rest/v1/conversation_turn_queue?select=phase,token&tenant_id=eq.' + TENANT
+    + '&channel_type=eq.whatsapp&chat_id=eq.' + encodeURIComponent(chat) + '&limit=1');
+  assert.equal(sessao.banco.tabelas.conversation_turn_queue.filter((linha) => linha.chat_id === chat).length, 1);
+  assert.equal(linhas[0].token, turno.token);
+});

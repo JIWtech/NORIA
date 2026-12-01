@@ -40,6 +40,7 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
   const instancia = instanciaDaCopia(copia);
   if (!instancia) throw new Error('SIM_TENANT_SEM_CANAL_WHATSAPP_ATIVO');
   const enviados = [];
+  const chamadas = [];
   const motorFonte = carregarFonteDoMotor({ raiz });
 
   const envDoMotor = (nome, padrao = '') => {
@@ -57,7 +58,12 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
       enviados.push({ tipo: url.includes('sendMedia') ? 'foto' : 'texto', para: body?.number, corpo: body });
       return { key: { id: 'SIM' + enviados.length } };
     }
-    return geminiHttp(method, url, headers, body, options);
+    const resposta = await geminiHttp(method, url, headers, body, options);
+    // Texto de cada resposta do Gemini (sem a chave), para o relatório com SIM_DETALHE=1 mostrar rascunhos reprovados.
+    const candidato = resposta?.candidates?.[0];
+    chamadas.push({ modelo: (/\/models\/([^:]+):/.exec(url) || [])[1] || '?', fim: candidato?.finishReason,
+      texto: (candidato?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').replace(/\s+/g, ' ') });
+    return resposta;
   }
 
   const historico = (chatId, excluir = new Set()) => banco.tabelas.channel_events
@@ -74,6 +80,9 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
     });
     const token = crypto.randomUUID();
     const turno = { claimed: true, contract: 'noria_turn_lifecycle_v1', tenant_slug: tenant.slug, instance: instancia, token, boundary_id: 'initial', messages: mensagens };
+    // Uma linha por conversa, como em produção: o turno novo substitui o anterior (o motor confere o token atual na fila).
+    const fila = banco.tabelas.conversation_turn_queue || [];
+    banco.tabelas.conversation_turn_queue = fila.filter((linha) => !(linha.tenant_id === tenant.id && linha.chat_id === chatId));
     banco.inserir('conversation_turn_queue', { tenant_id: tenant.id, channel_type: 'whatsapp', chat_id: chatId, phase: 'sending', token,
       lease_until: new Date(Date.now() + 120000).toISOString(), claimed: mensagens.map((m) => ({ event_id: m.event_id })) });
     return { turno, mensagens, ultimoEvento: mensagens.at(-1).event_id, atuais: new Set(mensagens.map((m) => m.event_id)) };
@@ -115,7 +124,7 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
   const roteador = criarExecutorExt({ codigo: carregarCodigoExt({ raiz, arquivo: 'n8n/sources/noria_router.js' }), ler: lerParaExt, env: envDaExt });
 
   return {
-    tenant, instancia, banco, enviados, copia, novoTurno, historico, motor, ext, raiz, gemini: geminiHttp,
+    tenant, instancia, banco, enviados, chamadas, copia, novoTurno, historico, motor, ext, raiz, gemini: geminiHttp,
     // Roteador real: decide a rota (serviços, varejo, genérico, vendas) e a EXT, como em produção.
     rotear: async (chatId) => (await roteador({ tenant_slug: tenant.slug, tenant_id: tenant.id, instance: instancia, remoteJid: chatId })).json,
     settings: () => (copia.tabelas.tenant_settings || [])[0]?.settings || {},
