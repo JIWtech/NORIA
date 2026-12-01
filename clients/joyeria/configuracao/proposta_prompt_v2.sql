@@ -1,3 +1,7 @@
+-- DESATUALIZADA (01/12/2026): NÃO APLICAR. O prompt no ar foi trocado em 30/11 fora do git e já não é a v1
+-- (md5 no ar 0099a6674cfe257c40011aa16126c7ab, salvo em clients/joyeria/prompts/system_prompt_no_ar_2026-11-30.txt).
+-- A v2 abaixo parte da v1 antiga e traria de volta fatos superados (20x, Av. Pelinca). Refazer a v2 sobre o prompt no ar.
+-- A trava de md5 abaixo também recusa a troca.
 -- PROPOSTA: não aplicar sem autorização do responsável.
 -- Rollback: proposta_prompt_v2_rollback.sql.
 -- Troca o system_prompt da JOYERÍA de v1 (clients/joyeria/prompts/system_prompt_v1.txt) para v2 (system_prompt_v2.txt):

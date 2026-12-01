@@ -5360,7 +5360,7 @@ const RETAIL_SEMANTIC_RULES = [
   'Use model e width_mm de cada item de catalog para casar o pedido do cliente; não cite item de outro modelo ou medida. Se vários itens correspondem igualmente (variações com o mesmo nome), cite todos.',
   'material_requested: material que o próprio cliente pediu, segundo o vocabulário de materiais. Sem pedido de material, use none.',
   'human: só verdadeiro quando o cliente pede expressamente para falar com uma pessoa, atendente ou humano. Não é pedido de humano: querer fechar a compra, perguntar "como faço o pedido" ou checar se há alguém respondendo ("tem alguém aí?", "oi??").',
-  'wants_photos: só verdadeiro quando o cliente pede para ver ou receber foto. Perguntar sobre uma foto já enviada não é pedido de nova foto.',
+  'wants_photos: só verdadeiro quando o cliente pede para ver ou receber foto. Perguntar sobre uma foto já enviada não é pedido de nova foto. wants_photos.item_ids: só os item_id de catalog de que o cliente pediu foto ("foto da X"); cite os itens que ele nomeou ou indicou, não os que apareceram só na conversa. Vazio quando o pedido não indica produto ("manda foto").',
   'complaint só para reclamação de pedido, entrega, defeito ou atendimento. Citar preço visto em anúncio, site ou Instagram, ou pedir desconto, não é reclamação.',
   'exchange: pedido de troca. home_visit: só quando o cliente quer atendimento na casa dele (agendar ida ao showroom ou à loja não é home_visit); preencha locality só se o cliente disse a cidade ou bairro.',
   'Marque requires_clarification ou ambiguities quando não for possível saber a que produto ou pedido o cliente se refere. Na dúvida, prefira confidence low.',
@@ -5380,7 +5380,7 @@ function retailSemanticSchema(vocabulary, itemIds) {
       products: { type: 'ARRAY', items: { type: 'OBJECT', properties: { item_id: itemId, role: enumOf(vocabulary.roles), evidence_ids: ids }, required: ['item_id', 'role', 'evidence_ids'] } },
       material_requested: { type: 'OBJECT', properties: { value: enumOf(vocabulary.materials), evidence_ids: ids }, required: ['value', 'evidence_ids'] },
       customer_decision: { type: 'OBJECT', properties: { value: enumOf(vocabulary.decisions), evidence_ids: ids }, required: ['value', 'evidence_ids'] },
-      commercial_interest: flag('present'), wants_photos: flag('requested'), human: flag('requested'), exchange: flag('requested'),
+      commercial_interest: flag('present'), wants_photos: flag('requested', { item_ids: { type: 'ARRAY', items: itemId } }), human: flag('requested'), exchange: flag('requested'),
       home_visit: flag('requested', { locality: str }),
       conversation: { type: 'OBJECT', properties: { topic_change: bool, requires_clarification: bool }, required: ['topic_change', 'requires_clarification'] },
       ambiguities: { type: 'ARRAY', items: { type: 'OBJECT', properties: { kind: str }, required: ['kind'] } },
@@ -5550,7 +5550,18 @@ function retailResolveProducts(semantic, shortlist) {
     const itemId = byKey.get(String(product?.item_id || ''));
     if (itemId) products.push({ ...product, item_id: itemId });
   }
-  return { ...semantic, products, discarded_products: semantic.products.length - products.length };
+  const out = { ...semantic, products, discarded_products: semantic.products.length - products.length };
+  // Alvos do pedido de foto passam pela mesma resolução: código/id fora do recorte é descartado, nunca inventado.
+  // Sem o campo, o contrato continua o de antes.
+  if (retailIsObj(semantic.wants_photos) && Array.isArray(semantic.wants_photos.item_ids)) {
+    const photoIds = [];
+    for (const key of semantic.wants_photos.item_ids) {
+      const itemId = byKey.get(String(key || ''));
+      if (itemId && !photoIds.includes(itemId)) photoIds.push(itemId);
+    }
+    out.wants_photos = { ...semantic.wants_photos, item_ids: photoIds };
+  }
+  return out;
 }
 
 // Estado das fotos nesta sessão, a partir das reservas e resultados gravados em channel_events.

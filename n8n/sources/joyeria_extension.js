@@ -133,7 +133,7 @@ function validateSemantic(raw) {
     primary_intent: raw.primary_intent, confidence: raw.confidence, evidence_ids: evidenceIds, products,
     material: { value: material.value, evidence_ids: evidence(material, 'MATERIAL', errors, { required: !['none', undefined].includes(material.value) }) },
     decision: { value: decision.value, evidence_ids: evidence(decision, 'CUSTOMER_DECISION', errors, { required: decision.value === 'decided' }) },
-    interest: flag('commercial_interest'), photos: flag('wants_photos'), human: flag('human'), exchange: flag('exchange'),
+    interest: flag('commercial_interest'), photos: flag('wants_photos', { item_ids: uniq(asStrings(isObj(raw.wants_photos) ? raw.wants_photos.item_ids : []).filter(itemId => UUID.test(itemId))) }), human: flag('human'), exchange: flag('exchange'),
     home_visit: { ...flag('home_visit'), locality_known: typeof homeVisit.locality === 'string' && homeVisit.locality.trim() !== '' },
     topic_change: conversation.topic_change === true, requires_clarification: conversation.requires_clarification === true,
     ambiguous: raw.primary_intent === 'ambiguous' || (Array.isArray(raw.ambiguities) && raw.ambiguities.length > 0),
@@ -271,7 +271,13 @@ const alreadySent = new Set(asStrings(input.retail_context?.media_sent_item_ids)
 const firstPresentation = focus && !alreadySent.has(focus.id) && ['product_inquiry', 'price_inquiry', 'purchase_intent'].includes(v.primary_intent);
 // Pedido explícito de fotos de vários produtos: vão fotos de cada um (até o limite por turno, ao menos uma por produto).
 // Sem pedido, só o item em foco tem foto automática. Foto já enviada nesta sessão não é reenviada, nem a pedido.
-const targets = focus ? [focus] : v.photos.on && presentable.length > 1 ? presentable : [];
+// Alvos explícitos (wants_photos.item_ids, já resolvidos pelo CORE e validados aqui contra os itens apresentáveis do turno):
+// só eles recebem foto, na ordem do cliente; se todos já foram enviados, nenhum outro item abre foto. Sem alvos, regra acima.
+const explicitTargets = v.photos.on ? v.photos.item_ids.map(itemId => presentable.find(item => item.id === itemId)).filter(Boolean) : [];
+// O cliente indicou de quais produtos quer foto, mas nenhum está entre os apresentáveis: falha fechado (nada de foto de outro
+// produto; a redação diz que vai verificar a foto).
+const explicitUnavailable = v.photos.on && v.photos.item_ids.length > 0 && !explicitTargets.length;
+const targets = explicitUnavailable ? [] : explicitTargets.length ? explicitTargets : focus ? [focus] : v.photos.on && presentable.length > 1 ? presentable : [];
 const pendingTargets = targets.filter(item => !alreadySent.has(item.id)).slice(0, Math.max(maxPhotos, 1));
 if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && !uncertain && (v.photos.on || firstPresentation)) {
   const perItem = Math.max(1, Math.floor(maxPhotos / pendingTargets.length));
@@ -290,6 +296,7 @@ if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && !uncertain 
     decision.evidence_used.push(...v.photos.evidence_ids);
   } else A.send_product_media.reason = 'NO_APPROVED_IMAGES';
 } else if (targets.length && !pendingTargets.length) A.send_product_media.reason = 'ALREADY_SENT_IN_SESSION';
+else if (explicitUnavailable) A.send_product_media.reason = 'NO_APPROVED_IMAGES';
 else if (v.photos.on) A.send_product_media.reason = uncertain ? 'CLARIFICATION_REQUIRED' : focus ? 'PHOTOS_DISABLED_OR_HANDOFF' : 'NO_SINGLE_PRODUCT_IN_FOCUS';
 
 // 5. Link do site: cliente orientado pela IA, sem critério de especialista nem handoff, com um item em foco e link cadastrado.
