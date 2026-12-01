@@ -21,7 +21,21 @@ test('filtra como o PostgREST nos operadores que o motor usa', () => {
   assert.deepEqual(ids('due_at=is.null'), ['c']);
   assert.deepEqual(ids('n=gt.1&order=n.desc'), ['a', 'c']);
   assert.deepEqual(ids('order=n.asc&limit=2'), ['b', 'c']);
-  assert.deepEqual(ids('tenant_id=eq.t1&select=id,status&or=(x.eq.1)'), ['a', 'b'], 'select e or não filtram');
+  assert.deepEqual(ids('tenant_id=eq.t1&select=id,status'), ['a', 'b'], 'select não filtra');
+});
+
+test('or e and combinam condições como o PostgREST (verificação de controle humano do varejo)', () => {
+  const eventos = [
+    { id: 'ia', service: 'retail_pipeline', sender_type: 'assistant', created_at: '2026-11-28T10:01:00Z' },
+    { id: 'atribuida', service: 'conversation_assigned', sender_type: 'system', created_at: '2026-11-28T10:02:00Z' },
+    { id: 'humano', service: 'manual_reply', sender_type: 'human', created_at: '2026-11-28T10:03:00Z' },
+    { id: 'antigo', service: 'conversation_assigned', sender_type: 'system', created_at: '2026-11-28T09:00:00Z' },
+  ];
+  const ids = (consulta) => filtrarLinhas(eventos, ORIGEM + '/rest/v1/channel_events?' + consulta).map((l) => l.id);
+  assert.deepEqual(ids('created_at=gt.2026-11-28T10:00:00Z&or=(service.eq.conversation_assigned,sender_type.eq.human)'), ['atribuida', 'humano']);
+  assert.deepEqual(ids('or=(service.in.(manual_reply,retail_pipeline),id.eq.antigo)'), ['ia', 'humano', 'antigo']);
+  assert.deepEqual(ids('and=(service.eq.conversation_assigned,created_at.lt.2026-11-28T10:00:00Z)'), ['antigo']);
+  assert.deepEqual(ids('or=(sender_type.eq.human,and(service.eq.conversation_assigned,created_at.gt.2026-11-28T10:00:00Z))'), ['atribuida', 'humano']);
 });
 
 test('grava eventos só em memória e devolve como o PostgREST', async () => {

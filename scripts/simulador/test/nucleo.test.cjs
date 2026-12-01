@@ -117,9 +117,9 @@ test('trava abandonada por processo que já terminou é descartada', () => {
 
 test('lê os argumentos do comando', () => {
   assert.deepEqual(lerArgumentos(['--tenant', 'noria', 'oi', 'preco']),
-    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false });
-  assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar']),
-    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true });
+    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null });
+  assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar', '--salvar', '--prompt', 'p.txt']),
+    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true, salvar: true, prompt: 'p.txt' });
   assert.throws(() => lerArgumentos(['oi']), /SIM_TENANT_OBRIGATORIO/);
   assert.throws(() => lerArgumentos(['--tenant', 'NORIA;rm']), /SIM_TENANT_INVALIDO/);
 });

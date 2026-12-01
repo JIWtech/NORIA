@@ -55,7 +55,8 @@ async function atualizarCopia({ slug, supabaseUrl, chaveServico, tabelas, dir = 
     if (!TABELAS_PERMITIDAS.has(tabela)) throw new Error('SIM_TABELA_NAO_PERMITIDA:' + tabela);
   }
   const tenants = await lerProducao({ supabaseUrl, chaveServico, fetchImpl, tabela: 'tenants',
-    parametros: { select: 'id,slug,status', slug: 'eq.' + slug, limit: '2' } });
+    // name entra no prompt do motor ("Empresa: ..."); sem ele a simulação diverge de produção.
+    parametros: { select: 'id,slug,status,name', slug: 'eq.' + slug, limit: '2' } });
   if (!Array.isArray(tenants) || tenants.length !== 1 || tenants[0].slug !== slug) throw new Error('SIM_TENANT_NAO_ENCONTRADO:' + slug);
   const tenant = tenants[0];
   if (tenant.status !== 'active') throw new Error('SIM_TENANT_INATIVO:' + slug);
@@ -70,7 +71,7 @@ async function atualizarCopia({ slug, supabaseUrl, chaveServico, tabelas, dir = 
   }
 
   const copia = {
-    contrato: 'noria_simulador_copia_v1', slug, tenant_id: tenant.id, tenant: { id: tenant.id, slug: tenant.slug, status: tenant.status },
+    contrato: 'noria_simulador_copia_v1', slug, tenant_id: tenant.id, tenant: { id: tenant.id, slug: tenant.slug, status: tenant.status, name: tenant.name ?? null },
     atualizado_em: agora().toISOString(), tabelas: copiadas,
   };
   const destino = path.join(dir, slug);

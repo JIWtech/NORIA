@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+'use strict';
+// Simulação de conversa de um tenant com o motor real, a EXT real e o Gemini de verdade, sem WhatsApp e sem gravar nada.
+// Plano: docs/operations/plano_simulador_por_tenant.md.
+//
+// Uso:
+//   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar]
+//
+// Antes de simular, atualiza a cópia local do que está no ar (só GET, filtrado pelo tenant) em %USERPROFILE%\.noria-simulador.
+// Teto por execução: SIM_MAX_CHAMADAS (5), SIM_MAX_MENSAGENS (15), SIM_MAX_TOKENS (80000); para no primeiro 429.
+// SIM_SECO=1 confere a montagem sem nenhuma chamada ao Gemini. Uma simulação por vez (a chave é a mesma do atendimento).
+//
+// Cenários (clients/<slug>/simulador/cenarios.json): { "nome": [turno, ...] }, em que cada turno é uma mensagem ("oi") ou
+// um lote de mensagens enviadas juntas (["oi", "tem vaga?"]). Opcional: { "nome": { "historico": [["cliente"|"empresa",
+// "texto", horas_atras], ...], "turnos": [...] } } para conversas que retomam um contato antigo.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida } = require('./lib/nucleo.cjs');
+const { atualizarCopia, carregarCopia, diretorioPadrao } = require('./lib/fonte_dados.cjs');
+const { criarSessao } = require('./lib/sessao.cjs');
+const TENANTS = require('./tenants.cjs');
+
+const raiz = path.join(__dirname, '../..');
+// O Salon fica por último: a cópia junta o select de cada adaptador e o dele (tenant_settings com todas as colunas) prevalece.
+const ADAPTADORES = [require('./adaptadores/servicos.cjs'), require('./adaptadores/varejo.cjs'), require('./adaptadores/salon.cjs')];
+
+function valorDoEnv(conteudo, nome) {
+  return (new RegExp('^' + nome + '=(.+)$', 'm').exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '');
+}
+
+function lerCenarios(arquivo) {
+  const dados = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  const cenarios = {};
+  for (const [nome, valor] of Object.entries(dados || {})) {
+    const turnos = Array.isArray(valor) ? valor : valor?.turnos;
+    const historico = Array.isArray(valor) ? [] : (valor?.historico || []);
+    const valido = Array.isArray(turnos) && turnos.length > 0
+      && turnos.every((t) => typeof t === 'string' || (Array.isArray(t) && t.length > 0 && t.every((m) => typeof m === 'string')));
+    if (!valido) throw new Error('SIM_CENARIO_INVALIDO:' + nome + ' (use { "nome": ["mensagem", ["lote", "de mensagens"]] })');
+    cenarios[nome] = { turnos: turnos.map((t) => (Array.isArray(t) ? t : [t])), historico };
+  }
+  return cenarios;
+}
+
+function inserirHistorico(sessao, chatId, historico) {
+  for (const [quem, texto, horas] of historico) {
+    sessao.banco.inserir('channel_events', { id: 'antigo-' + Math.random().toString(36).slice(2), tenant_id: sessao.tenant.id, tenant_slug: sessao.tenant.slug,
+      channel_type: 'whatsapp', external_conversation_id: chatId, direction: quem === 'cliente' ? 'inbound' : 'outbound',
+      sender_type: quem === 'cliente' ? 'contact' : 'assistant', message_text: texto, created_at: new Date(Date.now() - horas * 3600000).toISOString() });
+  }
+}
+
+async function principal() {
+  const args = lerArgumentos();
+  const tenant = TENANTS[args.tenant];
+  if (!tenant) throw new Error('SIM_TENANT_SEM_SIMULADOR:' + args.tenant + ' (disponíveis: ' + Object.keys(TENANTS).join(', ') + ')');
+  const saida = [];
+  const escrever = (linha = '') => { console.log(linha); saida.push(linha); };
+  const dir = diretorioPadrao();
+  const liberar = adquirirTrava({ dir });
+  const orcamento = criarOrcamento();
+  let sessao = null;
+  try {
+    const arquivoEnv = path.join(raiz, '.env');
+    const conteudoEnv = fs.readFileSync(arquivoEnv, 'utf8');
+    if (!args.semAtualizar) {
+      const supabaseUrl = valorDoEnv(conteudoEnv, 'SUPABASE_URL');
+      const chaveServico = valorDoEnv(conteudoEnv, 'SUPABASE_SERVICE_ROLE_KEY');
+      if (!supabaseUrl || !chaveServico) throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente no .env (ou use --sem-atualizar)');
+      const tabelas = Object.assign({}, ...ADAPTADORES.map((a) => a.TABELAS_DA_COPIA));
+      await atualizarCopia({ slug: args.tenant, supabaseUrl, chaveServico, tabelas, dir });
+    }
+    const copia = carregarCopia({ slug: args.tenant, dir });
+    // --prompt: testa um system_prompt candidato só em memória, sem mudar a cópia nem produção.
+    let avisoPrompt = '';
+    if (args.prompt) {
+      const settings = copia.tabelas.tenant_settings?.[0]?.settings;
+      if (!settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
+      settings.system_prompt = fs.readFileSync(path.resolve(args.prompt), 'utf8').replace(/\r\n/g, '\n').trim();
+      avisoPrompt = ' | PROMPT CANDIDATO: ' + path.basename(args.prompt);
+    }
+    const geminiHttp = criarClienteGemini({ chave: lerChaveGemini({ arquivoEnv }), orcamento });
+    sessao = criarSessao({ raiz, copia, geminiHttp, gravaveis: ADAPTADORES.flatMap((a) => a.GRAVAVEIS || []) });
+
+    const pasta = tenant.pasta || args.tenant;
+    const arquivoCenarios = args.cenariosArquivo ? path.resolve(args.cenariosArquivo) : path.join(raiz, 'clients', pasta, 'simulador', 'cenarios.json');
+    const todos = lerCenarios(arquivoCenarios);
+    const nomes = args.nomes.length ? args.nomes : Object.keys(todos);
+    const desconhecidos = nomes.filter((nome) => !todos[nome]);
+    if (desconhecidos.length) throw new Error('SIM_CENARIO_DESCONHECIDO:' + desconhecidos.join(','));
+
+    escrever('Simulação ' + args.tenant + ' | cópia de ' + copia.atualizado_em + ' (' + copia.idade_minutos + ' min)' + avisoPrompt
+      + (process.env.SIM_SECO === '1' ? ' | MODO SECO, sem Gemini' : ''));
+    escrever('Teto: ' + orcamento.tetos.chamadas + ' chamadas, ' + orcamento.tetos.mensagens + ' turnos, ' + orcamento.tetos.tokens + ' tokens. Cenários: ' + nomes.join(', '));
+
+    for (const [i, nome] of nomes.entries()) {
+      const chatId = '5500' + String(90000000 + i) + '@s.whatsapp.net';
+      const cenario = todos[nome];
+      inserirHistorico(sessao, chatId, cenario.historico);
+      escrever('\n==================== ' + nome + ' ====================');
+      if (cenario.historico.length) escrever('  [histórico anterior] ' + cenario.historico.length + ' mensagens');
+      for (const textos of cenario.turnos) {
+        const rota = await sessao.rotear(chatId);
+        const adaptador = ADAPTADORES.find((a) => (a.aceita ? a.aceita(rota) : a.rotas.includes(rota.noria_pipeline)));
+        if (!adaptador) throw new Error('SIM_ROTA_SEM_ADAPTADOR:' + (rota.noria_pipeline || rota.noria_router) + ' (ainda não simulada)');
+        const seco = process.env.SIM_SECO === '1';
+        if (!seco && !orcamento.cabeTurno({ minimoChamadas: adaptador.minimoChamadasPorTurno })) {
+          escrever('\n[TETO DE GASTO] ' + JSON.stringify(orcamento.resumo()) + '. Cenários e turnos restantes não foram rodados.');
+          return { saida, orcamento, sessao };
+        }
+        orcamento.registrarTurno();
+        try {
+          const resultado = await adaptador.rodarTurno({ sessao, rota, arquivoExt: tenant.ext, chatId, textos });
+          for (const linha of adaptador.relatorio(textos, resultado, sessao)) escrever(linha);
+        } catch (erro) {
+          if (erro instanceof SimulacaoInterrompida) throw erro;
+          escrever('CLIENTE: ' + textos.join(' | '));
+          escrever('  [ERRO] ' + String(erro?.stack || erro).slice(0, 700));
+        }
+        if (geminiHttp.interrompida()) throw new SimulacaoInterrompida('SIM_GEMINI_429', 'Gemini respondeu 429 durante o turno.');
+      }
+    }
+    return { saida, orcamento, sessao };
+  } finally {
+    liberar();
+    // Gravações e funções do banco que o motor tentou e o simulador bloqueou (nada chegou a produção).
+    const bloqueadas = [...new Set(sessao ? sessao.banco.bloqueadas() : [])];
+    const resumo = orcamento.resumo();
+    escrever('\n==================== gasto ====================');
+    for (const [modelo, uso] of Object.entries(resumo.por_modelo)) escrever(modelo + ': ' + uso.chamadas + ' chamadas, entrada ' + uso.entrada + ', saída (inclui raciocínio) ' + uso.saida);
+    escrever('Total: ' + resumo.chamadas + ' chamadas, ' + resumo.tokens + ' tokens, ' + resumo.turnos + ' turnos.');
+    if (bloqueadas.length) escrever('[bloqueadas] ' + bloqueadas.join(', '));
+    if (args.salvar) {
+      const destino = path.join(raiz, 'clients', TENANTS[args.tenant]?.pasta || args.tenant, 'simulador', 'relatorios');
+      fs.mkdirSync(destino, { recursive: true });
+      fs.writeFileSync(path.join(destino, new Date().toISOString().replace(/[:.]/g, '-') + '.txt'), saida.join('\n'));
+    }
+  }
+}
+
+if (require.main === module) {
+  principal().catch((erro) => {
+    if (erro instanceof SimulacaoInterrompida) { console.log('\n[SIMULAÇÃO INTERROMPIDA] ' + erro.message); process.exit(2); }
+    console.error('[ERRO] ' + (erro?.message || erro));
+    process.exit(1);
+  });
+}
+
+module.exports = { lerCenarios, principal };

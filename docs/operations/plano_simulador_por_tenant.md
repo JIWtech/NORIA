@@ -66,9 +66,36 @@ O adaptador escolhe o motor pela `conversation_capability` e pela rota do tenant
   - `scripts/simulador/lib/banco_memoria.cjs`: Supabase em memória com filtros do PostgREST (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `is`, `order`, `limit`). Grava eventos só em memória e bloqueia e registra RPCs e edições sem tratamento do adaptador.
   - `scripts/simulador/lib/fonte_dados.cjs`: atualiza a cópia local do tenant (só GET, tabelas permitidas, filtrada pelo tenant, recusa linha de outro tenant, sem campos de credencial, troca atômica do arquivo), carrega a cópia com a idade e serve leituras dela, só com o filtro do próprio tenant.
 - **Diferença em relação aos simuladores atuais:** o 429 vira um erro próprio (`SimulacaoInterrompida`) em vez de `process.exit`. O comando único vai tratar o erro e mostrar o gasto.
-- **Para a etapa 2:**
-  - Ao carregar o motor, apontar `SUPABASE_URL` para o endereço simulado.
-  - O filtro em memória ignora `or=(...)`, como o simulador atual da Núbia; conferir se alguma leitura do motor depende disso.
+- **Etapa 2 (28/11, local, sem commit; falta a rodada real):**
+  - **Comando único:** `scripts/simulador/simular_tenant.cjs --tenant <slug>`. Atualiza a cópia, roda o **roteador real** (`n8n/sources/noria_router.js`) sobre a cópia a cada turno e escolhe o adaptador pela rota decidida: `services_v1` → serviços, `retail_v1` → varejo.
+  - **Módulos novos:** `lib/motor.cjs` (carregador comum do motor e da EXT) e `lib/sessao.cjs` (globais do nó, Evolution simulada, turno na fila em memória). Adaptadores em `adaptadores/servicos.cjs` e `adaptadores/varejo.cjs`. A EXT de cada tenant está em `tenants.cjs`, como o gerador liga cada rota à EXT.
+  - **Cenários:** `clients/clinica_nubia_oficial/simulador/cenarios.json` e `clients/joyeria/simulador/cenarios.json`, tirados dos simuladores antigos. Cada turno é uma mensagem ou um lote, com histórico opcional.
+  - **Modo seco:** os 5 cenários da Núbia e 4 turnos da Joyeria rodaram sem nenhuma chamada ao Gemini. Na Núbia, o resultado foi idêntico ao do simulador antigo.
+  - **Testes:** 28 de 28.
+  - **Diferenças em relação aos antigos:**
+    - a Joyeria usa o que está no ar (configuração e catálogo da cópia), não os arquivos de proposta do repositório;
+    - o motor entra inteiro, menos o que o simulador substitui;
+    - a fila do turno fica em memória, em vez de uma função substituída.
+  - **Rodada real (28/11, com autorização):** a IA respondeu normalmente nos dois tenants.
+    - **Núbia, `preco_generico`:** entendeu o pedido de preço com confiança alta; a EXT aprovou o bloco de catálogo; a resposta trouxe o menu com os preços reais, sem transferência. 3 chamadas, cerca de 9,9 mil tokens. Rodei duas vezes por engano (para ler o fim do relatório), então o gasto foi o dobro.
+    - **Joyeria, `blend_preco`:** entendeu a pergunta sobre a Aliança Blend Essence 2 mm; preço certo (R$ 980,00 o par); 2 fotos e o aviso à especialista enviados (simulados). 2 chamadas, cerca de 4,8 mil tokens por rodada. Foram três rodadas, as duas primeiras usadas para achar dois problemas do simulador.
+    - **Total:** 12 chamadas e cerca de 34 mil tokens; nenhum 429.
+  - **Dois problemas do simulador achados na rodada real, e corrigidos com teste:**
+    - O filtro em memória ignorava `or=(...)`. A verificação de controle humano do varejo achava a própria resposta da IA e segurava as fotos e o aviso (`stopped_control_changed`). Agora `or` e `and` funcionam como no PostgREST, inclusive aninhados.
+    - O motor só envia foto do mesmo servidor do `SUPABASE_URL`. Os endereços das fotos da cópia passam a apontar para o Supabase simulado, só em memória.
+  - **Detalhe de configuração da Joyeria, não do simulador:** `retail_policy.specialist.customer_message` está sem ponto final ("Uma especialista irá entrar em contato"). Mudar exige alterar produção.
+  - **Pendente:** trocar os simuladores antigos por chamadas ao comando único.
+- **Etapa 4 (01/12): I&C Salon.**
+  - **Adaptador:** `adaptadores/salon.cjs` roda o código do nó "CORE | Motor conversacional" do export do Salon (`yxdKP0PeskDMUFSo`), como o n8n roda. Toda a rede do nó passa por ele:
+    - o Supabase vai para o banco em memória;
+    - as RPCs da fila e do pedido de agendamento são simuladas;
+    - a Evolution é simulada;
+    - só o `generateContent` sai, pelo núcleo.
+  - **Seleção:** pela mesma identidade do roteador (tenant, slug `ic_salon`, instância `ic_saloon`).
+  - **Cenários:** `clients/ic_saloon/simulador/cenarios.json`, com `pasta` em `tenants.cjs` porque o slug difere da pasta. `SIM_DETALHE=1` mostra cada chamada ao Gemini.
+  - **Banco em memória:** passou a aceitar `not.`, `in` com aspas e `metadata->>campo`. A cópia agora traz o `name` do tenant, que entra no prompt.
+  - **Rodada real:** 11 cenários. Achou 6 problemas no Salon, já corrigidos; o registro está em `docs/operations/salon_simulacao_gemini_2026-12-01.md`.
+  - **Gasto:** alto nesta rodada (cerca de 150 chamadas), porque cada correção foi conferida.
 
 Cada etapa só começa com a anterior verde. As rodadas reais seguem a regra de gasto: só os cenários afetados, em sequência e dentro do teto.
 

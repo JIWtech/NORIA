@@ -1,0 +1,7 @@
+{
+  "preco_generico": [["Qual é o preço do bronzeamento?"]],
+  "vaga_e_tabela": [["Bom dia", "Gostaria de saber se tem vaga e se pode me passar tabela de valores"]],
+  "anuncio_valores": [["Olá! Posso ter mais informações sobre isso?", "Qual valores"]],
+  "primeira_vez": [["Gostaria de saber valores de bronze", "Como funciona", "Não entendo nada, será primeira vez que faço..."]],
+  "endereco_valor_vaga": [["Olá! Posso ter mais informações sobre isso?", "Onde você está?", "Gostaria de saber o valor e que dia tem vaga"]]
+}

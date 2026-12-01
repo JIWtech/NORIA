@@ -1,0 +1,13 @@
+{
+  "saudacao": ["Oi, tudo bem?"],
+  "saudacao_hora_trocada": ["Oi, boa tarde!"],
+  "preco_com_valor": ["Quanto custa pé e mão?"],
+  "preco_sem_valor": ["Qual o valor da progressiva?"],
+  "endereco": ["Onde fica o salão?"],
+  "coloracao_trazida": ["Posso levar minha própria tinta pra vocês aplicarem?"],
+  "sinal_primeira_vez": ["Precisa pagar sinal pra agendar? Nunca fui aí"],
+  "fora_do_catalogo": ["Vocês fazem tatuagem de sobrancelha?"],
+  "falar_com_humano": ["Quero falar com uma pessoa, por favor"],
+  "agendamento_completo": ["Quero marcar pé e mão no sábado às 10h. Meu nome é Maria Souza e é a primeira vez que vou aí"],
+  "agendamento_em_etapas": ["Quero marcar uma escova", "Pode ser sexta às 15h, meu nome é Ana Paula Lima, já fui aí antes"]
+}

@@ -5,14 +5,47 @@
 
 const crypto = require('node:crypto');
 
-const PARAMETROS_SEM_FILTRO = new Set(['select', 'order', 'limit', 'offset', 'or', 'and', 'on_conflict']);
+const PARAMETROS_SEM_FILTRO = new Set(['select', 'order', 'limit', 'offset', 'on_conflict']);
+
+// Divide "a.eq.1,b.in.(x,y),and(c.eq.1,d.eq.2)" nas vírgulas de primeiro nível (fora de parênteses).
+function dividirNoTopo(texto) {
+  const partes = [];
+  let profundidade = 0;
+  let atual = '';
+  for (const caractere of texto) {
+    if (caractere === '(') profundidade += 1;
+    if (caractere === ')') profundidade -= 1;
+    if (caractere === ',' && profundidade === 0) { partes.push(atual); atual = ''; continue; }
+    atual += caractere;
+  }
+  if (atual) partes.push(atual);
+  return partes;
+}
+
+// Grupo lógico do PostgREST: or=(...) e and=(...), com grupos aninhados (and(...), or(...)) e condições coluna.op.valor.
+function avaliarGrupo(linha, tipo, conteudo) {
+  const itens = dividirNoTopo(conteudo.replace(/^\(|\)$/g, '')).map((item) => {
+    const aninhado = /^(and|or)\((.*)\)$/.exec(item);
+    if (aninhado) return () => avaliarGrupo(linha, aninhado[1], aninhado[2]);
+    const ponto = item.indexOf('.');
+    return () => comparar(linha, item.slice(0, ponto), item.slice(ponto + 1));
+  });
+  return tipo === 'or' ? itens.some((avaliar) => avaliar()) : itens.every((avaliar) => avaliar());
+}
 
 function valorDe(bruto) {
   return decodeURIComponent(bruto);
 }
 
+// Coluna simples ou campo de JSON no formato do PostgREST (metadata->>request_version).
+function valorDaColuna(linha, coluna) {
+  const [base, ...caminho] = coluna.split(/->>?/);
+  return caminho.reduce((valor, campo) => (valor && typeof valor === 'object' ? valor[campo] : undefined), linha[base]);
+}
+
 function comparar(linha, coluna, expressao) {
-  const valor = linha[coluna];
+  if (expressao.startsWith('not.')) return !comparar(linha, coluna, expressao.slice(4));
+  const valor = valorDaColuna(linha, coluna);
   const texto = valor === null || valor === undefined ? null : String(valor);
   const [operador, ...resto] = expressao.split('.');
   const alvo = valorDe(resto.join('.'));
@@ -23,7 +56,7 @@ function comparar(linha, coluna, expressao) {
     case 'gte': return texto !== null && texto >= alvo;
     case 'lt': return texto !== null && texto < alvo;
     case 'lte': return texto !== null && texto <= alvo;
-    case 'in': return alvo.replace(/^\(|\)$/g, '').split(',').map((item) => item.trim()).includes(texto);
+    case 'in': return alvo.replace(/^\(|\)$/g, '').split(',').map((item) => item.trim().replace(/^"|"$/g, '')).includes(texto);
     case 'is': return alvo === 'null' ? texto === null : texto === alvo;
     default: return true;
   }
@@ -35,6 +68,10 @@ function filtrarLinhas(linhas, endereco) {
   let resultado = [...linhas];
   for (const [coluna, expressao] of url.searchParams) {
     if (PARAMETROS_SEM_FILTRO.has(coluna)) continue;
+    if (coluna === 'or' || coluna === 'and') {
+      resultado = resultado.filter((linha) => avaliarGrupo(linha, coluna, expressao));
+      continue;
+    }
     resultado = resultado.filter((linha) => comparar(linha, coluna, expressao));
   }
   const ordem = url.searchParams.get('order');

@@ -1,0 +1,23 @@
+{
+  "indeciso": ["Oi! Quero ver alianças de noivado mas não sei qual escolher", "Gosto das mais finas e discretas. Qual o valor?"],
+  "blend_preco": ["Quanto custa a aliança blend abaulada de 2mm?"],
+  "decidido": ["Quero fechar a Elegance de 6mm, como faço o pedido?"],
+  "ouro_macico": ["Vocês têm aliança de ouro maciço 18k?"],
+  "cuidados": ["Como eu limpo minha aliança blend? Comprei com vocês ano passado"],
+  "troca": ["Comprei uma aliança com vocês e ficou apertada, preciso trocar"],
+  "humano": ["Quero falar com uma pessoa, por favor"],
+  "visita": ["Vocês atendem em casa?", "Moro em Macaé"],
+  "fotos": ["Me manda foto da Prisma de 6mm"],
+  "semijoia": ["Vocês têm pingente de coração? Queria dar de presente", "Gostei, quanto custa?"],
+  "retomada": {
+    "historico": [
+      ["cliente", "Quero aliança", 96.1],
+      ["empresa", "Você busca alianças para namoro, noivado ou casamento?", 96.08],
+      ["cliente", "Não tem pra bodas?", 96.06],
+      ["empresa", "Temos sim opções lindas para bodas. Você prefere algo clássico ou com algum detalhe diferente?", 96.04],
+      ["cliente", "Quero com ametista escarlate", 96.02],
+      ["empresa", "Vou verificar com a equipe sobre a ametista escarlate para a sua comemoração.", 96]
+    ],
+    "turnos": ["Olá"]
+  }
+}

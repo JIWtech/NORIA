@@ -1,0 +1,204 @@
+'use strict';
+// Adaptador do I&C Salon (etapa 4 do plano docs/operations/plano_simulador_por_tenant.md).
+// O Salon tem motor próprio: em produção, o roteador manda o turno do Salon (fase "single") para o workflow
+// yxdKP0PeskDMUFSo, cujo nó "CORE | Motor conversacional" é gerado por scripts/build_noria_workflows.cjs a partir de
+// clients/ic_saloon/salon_engine.js + clients/ic_saloon/conversation_adapter.cjs. O simulador roda esse código gerado,
+// inteiro e sem cópia, como o n8n roda ($json, $env, this.helpers.httpRequest). Toda a rede do nó passa por aqui:
+// Supabase vai para o banco em memória (com as RPCs da fila e do pedido de agendamento simuladas), Evolution é simulada
+// e só o generateContent do Gemini sai, pelo cliente do núcleo (teto, modo seco, parada no 429).
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { ORIGEM_SUPABASE, ORIGEM_EVOLUTION } = require('../lib/sessao.cjs');
+
+// Mesma identidade que o roteador exige para mandar o turno ao Salon (clients/ic_saloon/conversation_route.cjs).
+const IDENTIDADE = Object.freeze({ tenant_id: '76aff8a0-0466-42b9-a80d-db186ff3d8bd', tenant_slug: 'ic_salon', instance: 'ic_saloon' });
+const EXPORT_DO_SALON = 'n8n/workflows/NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json';
+const NO_DO_MOTOR = 'CORE | Motor conversacional';
+const CONTRATO_FILA = 'noria_turn_lifecycle_v1';
+
+// tenant_settings com todas as colunas: o Salon lê timezone e business_hours da linha, não só de settings.
+const TABELAS_DA_COPIA = { tenant_settings: '*', channels: 'tenant_id,type,status,external_id,config', tenant_service_catalog: '*' };
+// O pedido de agendamento do modo contextual é gravado direto em appointments (só em memória).
+const GRAVAVEIS = ['appointments', 'follow_up_jobs'];
+
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const cacheDoCodigo = new Map();
+
+function codigoDoNo(raiz) {
+  if (cacheDoCodigo.has(raiz)) return cacheDoCodigo.get(raiz);
+  const workflow = JSON.parse(fs.readFileSync(path.join(raiz, EXPORT_DO_SALON), 'utf8'));
+  const nos = (workflow.nodes || []).filter((no) => no.name === NO_DO_MOTOR && no.type === 'n8n-nodes-base.code');
+  if (nos.length !== 1 || typeof nos[0].parameters?.jsCode !== 'string') throw new Error('SIM_SALON_NO_DO_MOTOR_AUSENTE');
+  const codigo = nos[0].parameters.jsCode;
+  cacheDoCodigo.set(raiz, codigo);
+  return codigo;
+}
+
+function aceita(rota) {
+  return rota?.tenant_id === IDENTIDADE.tenant_id && rota?.tenant_slug === IDENTIDADE.tenant_slug && rota?.instance === IDENTIDADE.instance;
+}
+
+function valorDoEnv(raiz, nome) {
+  try {
+    const conteudo = fs.readFileSync(path.join(raiz, '.env'), 'utf8');
+    return (new RegExp('^' + nome + '=(.+)$', 'm').exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '') || '';
+  } catch { return ''; }
+}
+
+// $env do nó: credenciais simuladas; modelo e limite de saída vêm do .env (sem segredo). A chave real fica no núcleo.
+function envDoNo(raiz) {
+  const sufixo = 'IC_SALON';
+  return {
+    SUPABASE_URL: ORIGEM_SUPABASE, SUPABASE_SERVICE_ROLE_KEY: 'simulador', GEMINI_API_KEY: 'via-simulador', GEMINI_ENABLED: 'true',
+    GEMINI_MODEL: valorDoEnv(raiz, 'GEMINI_MODEL'), GEMINI_MAX_OUTPUT_TOKENS: valorDoEnv(raiz, 'GEMINI_MAX_OUTPUT_TOKENS'),
+    // Sem nova tentativa automática: um erro do Gemini aparece no relatório em vez de gastar outra chamada.
+    GEMINI_RETRY_MAX_ATTEMPTS: '1', APP_TIMEZONE: 'America/Sao_Paulo',
+    ['EVOLUTION_API_URL_' + sufixo]: ORIGEM_EVOLUTION, ['EVOLUTION_API_KEY_' + sufixo]: 'simulador',
+    ['EVOLUTION_INSTANCE_' + sufixo]: IDENTIDADE.instance, ['NORIA_INGRESS_FORWARD_TOKEN_' + sufixo]: 'simulador',
+  };
+}
+
+// RPCs que o nó do Salon chama. Fila e entrega respondem como o banco real num turno sem concorrência; o pedido de
+// agendamento e o cancelamento gravam só na memória. Qualquer outra RPC é bloqueada e registrada.
+function criarRpcs({ banco, tenant, registro }) {
+  const doChat = (corpo) => banco.tabelas.appointments?.filter((a) => a.external_conversation_id === String(corpo.p_chat)) || [];
+  return {
+    magia_turn_lifecycle_status: () => ({ ready: true, contract: CONTRATO_FILA }),
+    magia_gemini_reserve: () => ({ allowed: true }),
+    magia_gemini_release: () => ({ released: true }),
+    magia_turn_suppression_status: () => ({ contract: CONTRATO_FILA, evidence: {} }),
+    magia_contact_exclusion_status: () => ({ blocked: false, reason: 'simulador' }),
+    magia_commit_turn: () => ({ committed: true, contract: CONTRATO_FILA }),
+    magia_begin_turn_delivery: () => ({ id: crypto.randomUUID(), dispatch_allowed: true, contract: CONTRATO_FILA }),
+    magia_confirm_turn_delivery: () => ({ confirmed: true, contract: CONTRATO_FILA }),
+    magia_finish_turn: (corpo) => { registro.fila = corpo.p_outcome; return { finished: true, contract: CONTRATO_FILA, outcome: corpo.p_outcome }; },
+    magia_fail_turn: (corpo) => { registro.fila = 'fail:' + corpo.p_error; return { finished: true, contract: CONTRATO_FILA, outcome: 'failed', retry_queued: false }; },
+    magia_merge_channel_event_raw: (corpo) => {
+      const evento = banco.tabelas.channel_events.find((e) => e.id === corpo.p_event);
+      if (evento) evento.raw_payload = { ...(evento.raw_payload || {}), ...(corpo.p_patch || {}) };
+      return { applied: true };
+    },
+    magia_schedule_followups: () => { registro.followups = true; return 0; },
+    magia_upsert_appointment_request: (corpo) => {
+      const aberto = doChat(corpo).find((a) => a.status === 'pending_confirmation' && a.metadata?.request_key === corpo.p_request);
+      const linha = aberto || banco.inserir('appointments', { id: crypto.randomUUID(), tenant_id: tenant.id, channel_type: 'whatsapp',
+        external_conversation_id: String(corpo.p_chat), status: 'pending_confirmation', created_at: new Date().toISOString() });
+      Object.assign(linha, { title: corpo.p_title, contact_name: corpo.p_contact, starts_at: corpo.p_starts_at, ends_at: corpo.p_ends_at,
+        metadata: { ...(linha.metadata || {}), ...(corpo.p_details || {}), request_key: corpo.p_request } });
+      return { appointment: linha };
+    },
+    magia_cancel_appointment_request: (corpo) => {
+      const aberto = doChat(corpo).filter((a) => a.status === 'pending_confirmation').at(-1);
+      if (!aberto) return { cancelled: false };
+      aberto.status = 'cancelled';
+      return { cancelled: true, appointment: aberto };
+    },
+  };
+}
+
+function criarHttpRequest({ sessao, rpcs, registro }) {
+  return async function httpRequest(opcoes) {
+    const metodo = String(opcoes.method || 'GET').toUpperCase();
+    const url = String(opcoes.url || '');
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      registro.gemini += 1;
+      const modelo = (/\/models\/([^:]+):/.exec(url) || [])[1] || '?';
+      // Papel da chamada pelo começo da instrução de sistema (redação, revisor, auditor de preço, aviso de mídia...).
+      const papel = String(opcoes.body?.system_instruction?.parts?.[0]?.text || '').replace(/\s+/g, ' ').slice(0, 70);
+      try {
+        const resposta = await sessao.gemini(metodo, url, opcoes.headers || {}, opcoes.body);
+        const candidato = resposta?.candidates?.[0];
+        let texto = (candidato?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').replace(/\s+/g, ' ');
+        // Resposta em JSON (revisor, auditor): só os campos verdadeiros ou preenchidos, para caber no relatório.
+        try {
+          const json = JSON.parse(texto);
+          if (json && typeof json === 'object') texto = 'JSON ' + JSON.stringify(Object.fromEntries(Object.entries(json).filter(([, v]) => v === true || (typeof v === 'string' && v) || (v && typeof v === 'object'))));
+        } catch { /* texto comum */ }
+        registro.chamadas.push(modelo + ' | ' + papel + ' | fim=' + candidato?.finishReason + ' | ' + texto.slice(0, 260));
+        return resposta;
+      } catch (erro) {
+        registro.chamadas.push(modelo + ' | ' + papel + ' | ERRO ' + String(erro?.message || erro).slice(0, 160));
+        throw erro;
+      }
+    }
+    if (url.startsWith(ORIGEM_EVOLUTION + '/')) {
+      if (!/\/message\/sendText\//.test(url)) throw new Error('SIM_EVOLUTION_NAO_SIMULADO:' + new URL(url).pathname);
+      sessao.enviados.push({ tipo: 'texto', para: opcoes.body?.number, corpo: opcoes.body });
+      registro.enviados.push(String(opcoes.body?.text || ''));
+      return { key: { id: 'SIM' + crypto.randomUUID().slice(0, 8) } };
+    }
+    if (!url.startsWith(ORIGEM_SUPABASE + '/rest/v1/')) throw new Error('SIM_HOST_NAO_PERMITIDO:' + url.split('?')[0]);
+    const caminho = new URL(url).pathname.slice('/rest/v1/'.length);
+    if (caminho.startsWith('rpc/')) {
+      const nome = caminho.slice(4);
+      registro.rpcs.push(nome);
+      if (typeof rpcs[nome] !== 'function') {
+        registro.bloqueadas.push('rpc ' + nome);
+        throw new Error('SIM_RPC_BLOQUEADA:' + nome);
+      }
+      return rpcs[nome](opcoes.body || {});
+    }
+    if (metodo === 'GET') return sessao.banco.get(url);
+    if (metodo === 'POST') return sessao.banco.post(url, opcoes.body);
+    if (metodo === 'PATCH') return sessao.banco.patch(url, opcoes.body);
+    throw new Error('SIM_METODO_NAO_PERMITIDO:' + metodo);
+  };
+}
+
+async function rodarTurno({ sessao, rota, chatId, textos }) {
+  const { turno, ultimoEvento } = sessao.novoTurno(chatId, textos, { nome: 'Cliente Teste' });
+  const politica = rota.noria_client_policy || sessao.settings().noria_client_policy;
+  if (!politica) throw new Error('SIM_SALON_SEM_POLITICA');
+  // Mesma entrada que o despachante e o roteador montam para o nó "Motor conversacional único" (fase single).
+  const entrada = { ...rota, remoteJid: chatId, contactName: 'Cliente Teste', noria_client_policy: politica,
+    noria_engine_phase: 'single', noria_engine_contract: 'noria_engine_phase_v1', noria_preclaimed_turn: turno,
+    noria_business_context: { contract: 'noria_business_result_v1', tenant_slug: sessao.tenant.slug, phase: 'turn', operation: 'conversation.evaluate',
+      session_id: turno.boundary_id, request_id: ultimoEvento + ':' + turno.token, provenance: 'noria_turn_dispatch_v1' } };
+  const registro = { gemini: 0, chamadas: [], rpcs: [], bloqueadas: [], enviados: [], fila: null, followups: false };
+  const rpcs = criarRpcs({ banco: sessao.banco, tenant: sessao.tenant, registro });
+  const httpRequest = criarHttpRequest({ sessao, rpcs, registro });
+  const pedidosAntes = new Set((sessao.banco.tabelas.appointments || []).map((a) => a.id + ':' + a.status + ':' + (a.metadata?.request_version || '')));
+  const executar = new AsyncFunction('$json', '$env', codigoDoNo(sessao.raiz));
+  const saida = await executar.call({ helpers: { httpRequest } }, entrada, envDoNo(sessao.raiz));
+  const resposta = sessao.banco.tabelas.channel_events.filter((e) => e.external_conversation_id === chatId && e.direction === 'outbound').at(-1);
+  const pedidos = (sessao.banco.tabelas.appointments || []).filter((a) => a.external_conversation_id === chatId
+    && !pedidosAntes.has(a.id + ':' + a.status + ':' + (a.metadata?.request_version || '')));
+  return { saida: saida?.json || saida, registro, resposta, pedidos };
+}
+
+function resumoDoAdaptador(raw = {}) {
+  const partes = [];
+  const acoes = raw.reply_actions;
+  if (acoes) partes.push('ações=' + Object.entries(acoes).filter(([, v]) => v).map(([k, v]) => (v === true ? k : k + ':' + v)).join(',') || 'nenhuma');
+  for (const chave of Object.keys(raw)) {
+    if (/^ic_salon_|review|price|judge|appointment_request|slot_proposal/.test(chave)) {
+      const valor = JSON.stringify(raw[chave]);
+      partes.push(chave + '=' + (valor.length > 220 ? valor.slice(0, 220) + '…' : valor));
+    }
+  }
+  return partes;
+}
+
+function relatorio(textos, r) {
+  const linhas = ['CLIENTE: ' + textos.join(' | ')];
+  if (r.registro.enviados.length) for (const texto of r.registro.enviados) linhas.push('IA: ' + texto.replace(/\n/g, '\n    '));
+  else linhas.push('IA: (sem resposta enviada)');
+  const ev = r.resposta || {};
+  const saida = r.saida || {};
+  linhas.push('  [resultado] ok=' + (saida.ok !== false) + (saida.error ? ' erro=' + saida.error : '') + (saida.skipped ? ' pulado=' + saida.reason : '')
+    + ' | serviço=' + (ev.service || '-') + ' estágio=' + (ev.stage || '-') + ' handoff=' + (ev.handoff === true) + ' provedor=' + (ev.ai_provider || '-')
+    + (ev.ai_error ? ' ai_error=' + ev.ai_error : '') + ' | gemini=' + r.registro.gemini + ' fila=' + (r.registro.fila || '-'));
+  for (const parte of resumoDoAdaptador(ev.raw_payload || {})) linhas.push('  [diag] ' + parte);
+  if (process.env.SIM_DETALHE === '1') for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
+  for (const p of r.pedidos) {
+    linhas.push('  [pedido] ' + p.status + ' | ' + p.title + ' | início ' + p.starts_at + (p.metadata?.first_visit ? ' | primeira vez=' + p.metadata.first_visit : '')
+      + (p.metadata?.request_version ? ' | versão ' + p.metadata.request_version : ''));
+  }
+  if (r.registro.bloqueadas.length) linhas.push('  [bloqueadas] ' + [...new Set(r.registro.bloqueadas)].join(', '));
+  return linhas;
+}
+
+module.exports = { nome: 'salon', rotas: [], aceita, IDENTIDADE, TABELAS_DA_COPIA, GRAVAVEIS, rodarTurno, relatorio, codigoDoNo,
+  minimoChamadasPorTurno: 2 };

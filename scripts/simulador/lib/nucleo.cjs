@@ -147,6 +147,8 @@ function lerArgumentos(argv = process.argv.slice(2)) {
   let tenant = null;
   let cenariosArquivo = null;
   let semAtualizar = false;
+  let salvar = false;
+  let prompt = null;
   const nomes = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -155,11 +157,14 @@ function lerArgumentos(argv = process.argv.slice(2)) {
     else if (arg === '--cenarios') cenariosArquivo = argv[++i];
     else if (arg.startsWith('--cenarios=')) cenariosArquivo = arg.slice('--cenarios='.length);
     else if (arg === '--sem-atualizar') semAtualizar = true;
+    else if (arg === '--salvar') salvar = true;
+    else if (arg === '--prompt') prompt = argv[++i];
+    else if (arg.startsWith('--prompt=')) prompt = arg.slice('--prompt='.length);
     else if (!arg.startsWith('--')) nomes.push(arg);
   }
   if (!tenant) throw new Error('SIM_TENANT_OBRIGATORIO: use --tenant <slug>');
   if (!SLUG_VALIDO.test(tenant)) throw new Error('SIM_TENANT_INVALIDO');
-  return { tenant, cenariosArquivo, nomes, semAtualizar };
+  return { tenant, cenariosArquivo, nomes, semAtualizar, salvar, prompt };
 }
 
 module.exports = {

@@ -1,0 +1,35 @@
+'use strict';
+// Formato dos cenários do comando único: cada turno é uma mensagem ou um lote; histórico opcional.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { lerCenarios } = require('../simular_tenant.cjs');
+
+const arquivo = (conteudo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-cenarios-'));
+  const caminho = path.join(dir, 'c.json');
+  fs.writeFileSync(caminho, JSON.stringify(conteudo));
+  return caminho;
+};
+
+test('mensagem solta vira turno de uma mensagem e lista vira lote', () => {
+  const lidos = lerCenarios(arquivo({ a: ['oi', ['tem vaga?', 'e o preço?']], b: { historico: [['cliente', 'oi', 2]], turnos: ['olá'] } }));
+  assert.deepEqual(lidos.a, { turnos: [['oi'], ['tem vaga?', 'e o preço?']], historico: [] });
+  assert.deepEqual(lidos.b, { turnos: [['olá']], historico: [['cliente', 'oi', 2]] });
+});
+
+test('recusa cenário vazio ou com mensagem que não é texto', () => {
+  assert.throws(() => lerCenarios(arquivo({ a: [] })), /SIM_CENARIO_INVALIDO:a/);
+  assert.throws(() => lerCenarios(arquivo({ a: [1] })), /SIM_CENARIO_INVALIDO:a/);
+  assert.throws(() => lerCenarios(arquivo({ a: [[]] })), /SIM_CENARIO_INVALIDO:a/);
+});
+
+test('os cenários dos tenants no repositório estão no formato', () => {
+  const raiz = path.join(__dirname, '../../..');
+  for (const [slug, tenant] of Object.entries(require('../tenants.cjs'))) {
+    const lidos = lerCenarios(path.join(raiz, 'clients', tenant.pasta || slug, 'simulador', 'cenarios.json'));
+    assert.ok(Object.keys(lidos).length > 0, slug);
+  }
+});
