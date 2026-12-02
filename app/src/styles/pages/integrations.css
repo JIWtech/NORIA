@@ -109,6 +109,25 @@
   gap: 6px;
 }
 
+.integration-danger-button {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.integration-danger-button:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.primary-button.integration-danger-confirm {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.primary-button.integration-danger-confirm:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
 .whatsapp-qr-dialog {
   max-width: 440px;
 }

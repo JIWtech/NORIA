@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { KeyRound, QrCode, RefreshCcw, X } from 'lucide-react';
+import { KeyRound, PowerOff, QrCode, RefreshCcw, X } from 'lucide-react';
 import { SiWhatsapp } from 'react-icons/si';
 import { useModalDialog } from '../../../utils/useModalDialog';
 import {
@@ -9,6 +9,7 @@ import {
   connectionBadge,
   fetchWhatsAppStatus,
   normalizePairingPhone,
+  requestWhatsAppDisconnect,
   requestWhatsAppQr,
   whatsappConnectionError,
 } from '../../../services/integrations/whatsappConnection.js';
@@ -19,6 +20,7 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [justConnected, setJustConnected] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -49,6 +51,12 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
     refresh();
   }, [refresh]);
 
+  const handleDisconnected = useCallback(() => {
+    setConfirmDisconnect(false);
+    setJustConnected(false);
+    setState('disconnected');
+  }, []);
+
   const badge = state === 'loading' ? { label: 'Verificando…', tone: 'neutral' } : connectionBadge(state);
 
   return (
@@ -65,9 +73,14 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
       {error && <div className="inline-error" role="alert">{error}</div>}
       <div className="integration-card-actions">
         {state === 'connected' ? (
-          <button type="button" className="secondary-button" onClick={refresh} disabled={checking}>
-            <RefreshCcw size={15} /> {checking ? 'Verificando…' : 'Verificar conexão'}
-          </button>
+          <>
+            <button type="button" className="secondary-button" onClick={refresh} disabled={checking}>
+              <RefreshCcw size={15} /> {checking ? 'Verificando…' : 'Verificar conexão'}
+            </button>
+            <button type="button" className="secondary-button integration-danger-button" onClick={() => setConfirmDisconnect(true)} disabled={checking}>
+              <PowerOff size={15} /> Desconectar
+            </button>
+          </>
         ) : (
           <button type="button" className="primary-button" onClick={() => { setJustConnected(false); setDialogOpen(true); }} disabled={state === 'loading'}>
             <QrCode size={15} /> Conectar ao WhatsApp
@@ -77,7 +90,55 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
       {dialogOpen && (
         <WhatsAppQrDialog tenantSlug={tenantSlug} send={send} onClose={handleClose} onConnected={handleConnected} />
       )}
+      {confirmDisconnect && (
+        <WhatsAppDisconnectDialog tenantSlug={tenantSlug} send={send} onClose={() => setConfirmDisconnect(false)} onDisconnected={handleDisconnected} />
+      )}
     </section>
+  );
+}
+
+// Confirmação antes de desconectar: derruba o atendimento por este número até reconectar pelo QR Code.
+function WhatsAppDisconnectDialog({ tenantSlug, send, onClose, onDisconnected }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { dialogProps } = useModalDialog({ onClose, busy });
+
+  async function confirm() {
+    setBusy(true);
+    setError('');
+    try {
+      await requestWhatsAppDisconnect(tenantSlug, send);
+      onDisconnected();
+    } catch (failure) {
+      setError(whatsappConnectionError(failure));
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="modal-backdrop" onClick={busy ? undefined : onClose} role="presentation">
+      <div {...dialogProps} className="modal-panel confirm-modal-panel whatsapp-qr-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="whatsapp-disconnect-title" onClick={(event) => event.stopPropagation()}>
+        <div className="confirm-modal-header">
+          <div className="confirm-modal-title-row">
+            <div className="confirm-danger-icon" aria-hidden="true"><PowerOff size={20} /></div>
+            <h3 id="whatsapp-disconnect-title" className="modal-title">Desconectar o WhatsApp?</h3>
+          </div>
+          <button className="icon-button modal-close-btn" type="button" onClick={onClose} disabled={busy} aria-label="Fechar"><X size={18} /></button>
+        </div>
+        <div className="confirm-modal-body">
+          <p className="confirm-modal-desc">A IA e a equipe deixam de receber e enviar mensagens por este número até ele ser conectado de novo pelo QR Code.</p>
+          {error && <div className="inline-error confirm-error" role="alert">{error}</div>}
+        </div>
+        <div className="confirm-modal-footer">
+          <button type="button" className="secondary-button confirm-cancel-btn" onClick={onClose} disabled={busy}>Voltar</button>
+          <button type="button" className="primary-button integration-danger-confirm" onClick={confirm} disabled={busy}>
+            {busy ? 'Desconectando…' : 'Desconectar'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

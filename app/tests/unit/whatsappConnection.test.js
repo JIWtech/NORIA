@@ -7,9 +7,17 @@ import {
   connectionBadge,
   fetchWhatsAppStatus,
   normalizePairingPhone,
+  requestWhatsAppDisconnect,
   requestWhatsAppQr,
   whatsappConnectionError,
 } from '../../src/services/integrations/whatsappConnection.js';
+
+test('desconectar chama o comando whatsapp_disconnect e devolve o estado', async () => {
+  const calls = [];
+  const send = async (command, payload, tenantSlug) => { calls.push([command, payload, tenantSlug]); return { ok: true, state: 'disconnected' }; };
+  assert.equal(await requestWhatsAppDisconnect('joyeria', send), 'disconnected');
+  assert.deepEqual(calls, [['whatsapp_disconnect', {}, 'joyeria']]);
+});
 
 test('erro: só as orientações conhecidas do roteador chegam ao usuário; o resto vira texto genérico', () => {
   for (const message of [

@@ -13,11 +13,12 @@ const EVO_ENV = { EVOLUTION_API_URL_SALON: 'https://evo.test', EVOLUTION_API_KEY
 
 async function call(command, { role = 'owner', state = 'close', payload = {}, evoEnv = EVO_ENV, evoFails = false, connectResponse } = {}) {
   const evo = [];
-  const httpRequest = async ({ url, headers }) => {
+  const httpRequest = async ({ method, url, headers }) => {
     const u = new URL(url); const table = u.pathname.split('/').at(-1);
     if (u.hostname === 'evo.test') {
-      evo.push({ path: u.pathname, search: u.search, apikey: headers?.apikey });
+      evo.push({ method, path: u.pathname, search: u.search, apikey: headers?.apikey });
       if (evoFails) throw Object.assign(new Error('Request failed with status code 502'), { response: { status: 502 } });
+      if (u.pathname.startsWith('/instance/logout/')) return { status: 'SUCCESS', error: false, response: { message: 'Instance logged out' } };
       if (u.pathname.startsWith('/instance/connectionState/')) return { instance: { instanceName: 'salon', state } };
       if (u.pathname.startsWith('/instance/connect/')) return connectResponse || { pairingCode: u.searchParams.get('number') ? 'WZYEH1YY' : null, code: '2@abc', base64: QR, count: 1 };
     }
@@ -96,6 +97,33 @@ test('falha da Evolution vira mensagem amigável e nada devolve a chave', async 
     const { result: ok } = await call(command);
     assert.doesNotMatch(JSON.stringify(ok), /CHAVE-SECRETA-EVO/);
   }
+});
+
+test('desconectar faz o logout da instância conectada e devolve desconectado', async () => {
+  const { result, evo } = await call('whatsapp_disconnect', { state: 'open' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.state, 'disconnected');
+  const logout = evo.find(entry => entry.path === '/instance/logout/salon');
+  assert.ok(logout, 'chamou o logout');
+  assert.equal(logout.method, 'DELETE');
+});
+
+test('desconectar instância já desconectada não chama o logout', async () => {
+  const { result, evo } = await call('whatsapp_disconnect', { state: 'close' });
+  assert.equal(result.ok, true);
+  assert.equal(result.state, 'disconnected');
+  assert.ok(evo.every(entry => !entry.path.startsWith('/instance/logout/')));
+});
+
+test('desconectar: só dono ou administrador, e falha da Evolution vira orientação', async () => {
+  for (const role of ['agent', 'operator', 'manager']) {
+    const { result, evo } = await call('whatsapp_disconnect', { role, state: 'open' });
+    assert.equal(result.ok, false, role);
+    assert.equal(evo.length, 0, role);
+  }
+  const { result } = await call('whatsapp_disconnect', { state: 'open', evoFails: true });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Não foi possível falar com o WhatsApp/);
 });
 
 test('QR sem imagem na resposta da Evolution é tratado como falha', async () => {

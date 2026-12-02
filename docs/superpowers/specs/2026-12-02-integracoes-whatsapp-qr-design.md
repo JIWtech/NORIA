@@ -12,8 +12,12 @@ O cliente da Noria reconecta o WhatsApp da própria empresa sem depender da equi
 
 - Reconectar a **instância que já existe** e está configurada no n8n para a empresa
   (`EVOLUTION_API_URL_<SLUG>`, `EVOLUTION_API_KEY_<SLUG>`, `EVOLUTION_INSTANCE_<SLUG>`).
-- Fora: criar instância, configurar webhook, guardar credenciais no banco (etapa 2, decisão de
-  arquitetura) e botão de desconectar.
+- **Desconectar** (pedido do dono em 02/12): `whatsapp_disconnect` faz o logout da sessão
+  (`DELETE /instance/logout/<instância>`); a instância continua e reconecta pelo QR. Botão só com o
+  WhatsApp conectado, com confirmação ("A IA e a equipe deixam de receber e enviar mensagens por este
+  número até ele ser conectado de novo pelo QR Code."). Instância já desconectada: nada é chamado.
+- Fora: criar instância, configurar webhook e guardar credenciais no banco (etapa 2, decisão de
+  arquitetura).
 
 ## Desenho
 

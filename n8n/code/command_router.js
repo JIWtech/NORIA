@@ -453,7 +453,7 @@ async function main(helpers) {
 
   // Aba Integrações do painel: status e QR Code da instância Evolution da própria empresa (variáveis do tenant).
   // Só dono/administrador (quem escaneia controla o WhatsApp da empresa); a chave da Evolution nunca volta ao painel.
-  const WHATSAPP_CONNECTION_COMMANDS = ['whatsapp_connection_status', 'whatsapp_connect_qr'];
+  const WHATSAPP_CONNECTION_COMMANDS = ['whatsapp_connection_status', 'whatsapp_connect_qr', 'whatsapp_disconnect'];
 
   function whatsappConnectionState(value) {
     const state = String(value || '').toLowerCase();
@@ -472,13 +472,18 @@ async function main(helpers) {
       if (phone.length < 12 || phone.length > 15) throw new Error('Informe o número do WhatsApp com DDD (ex.: 22 99999-0000).');
     }
     const base = config.baseUrl.replace(/\/$/, '');
-    const evolution = async pathName => {
-      try { return await httpJson('GET', base + pathName, { apikey: config.apiKey }); }
+    const evolution = async (pathName, method = 'GET') => {
+      try { return await httpJson(method, base + pathName, { apikey: config.apiKey }); }
       catch (error) { throw new Error('Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'); }
     };
     const instance = encodeURIComponent(config.instance);
     const status = await evolution('/instance/connectionState/' + instance);
     const state = whatsappConnectionState(status?.instance?.state || status?.state);
+    // Desconectar = logout da sessão do WhatsApp; a instância continua e reconecta pelo QR Code.
+    if (command === 'whatsapp_disconnect') {
+      if (state !== 'disconnected') await evolution('/instance/logout/' + instance, 'DELETE');
+      return { ok: true, command, tenant_slug: tenantSlug, state: 'disconnected' };
+    }
     if (command === 'whatsapp_connection_status' || state === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state };
     const connect = await evolution('/instance/connect/' + instance + (phone ? '?number=' + encodeURIComponent(phone) : ''));
     if (whatsappConnectionState(connect?.instance?.state) === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state: 'connected' };

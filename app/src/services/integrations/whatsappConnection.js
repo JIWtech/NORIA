@@ -43,6 +43,12 @@ export async function fetchWhatsAppStatus(tenantSlug, send) {
   return BADGES[result?.state] ? result.state : 'disconnected';
 }
 
+// Desconectar: logout da sessão do WhatsApp (a instância continua e reconecta pelo QR Code).
+export async function requestWhatsAppDisconnect(tenantSlug, send) {
+  const result = await send('whatsapp_disconnect', {}, tenantSlug);
+  return BADGES[result?.state] ? result.state : 'disconnected';
+}
+
 export async function requestWhatsAppQr(tenantSlug, phoneText, send) {
   const phone = normalizePairingPhone(phoneText);
   const result = await send('whatsapp_connect_qr', phone ? { phone } : {}, tenantSlug);

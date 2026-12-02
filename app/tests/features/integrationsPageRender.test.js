@@ -51,4 +51,6 @@ test('cartão desconectado oferece "Conectar ao WhatsApp"; conectado mostra o se
   assert.match(conectado, /Conectado/);
   assert.match(conectado, /tone-success/);
   assert.doesNotMatch(conectado, /Conectar ao WhatsApp/);
+  assert.match(conectado, /Desconectar/);
+  assert.doesNotMatch(desconectado, />\s*(?:<[^>]+>\s*)*Desconectar\s*</, 'desconectado não oferece Desconectar');
 });
