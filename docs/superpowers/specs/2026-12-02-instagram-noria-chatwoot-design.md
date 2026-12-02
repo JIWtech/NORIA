@@ -199,14 +199,15 @@ equipe responde por lá.
 - Local, antes de publicar: fluxo rodando no harness local contra o Chatwoot real com a conta testadora, com
   autorização do dono para mandar mensagens reais.
 
-## Pendências do dono (perguntas de 02/12, ainda sem resposta)
+## Decisões do dono sobre as perguntas da revisão (02/12)
 
-1. **Critério de pronto da primeira versão.** Recomendação: pronta quando funcionar com as contas
-   testadoras do app da Meta; o pedido de aprovação (verificação da empresa, política de privacidade
-   publicada, vídeo do atendimento) corre em paralelo, assim que o fluxo funcionar.
-2. **Teste local.** Recomendação: no teste local, o fluxo busca as mensagens novas no Chatwoot a cada poucos
-   segundos e roda o mesmo código de produção (sem túnel e sem publicar); grava no Supabase de produção só
-   na Noria, com autorização do dono na hora.
+1. **Critério de pronto da primeira versão.** *Assumido, a confirmar:* pronta quando funcionar com as
+   contas testadoras do app da Meta; o pedido de aprovação (verificação da empresa, política de privacidade
+   publicada, vídeo do atendimento) corre em paralelo, assim que o fluxo funcionar. O código do fluxo é o
+   mesmo nos dois casos.
+2. **Teste local (aprovado pelo dono).** No teste local, o fluxo busca as mensagens novas no Chatwoot a cada
+   poucos segundos e roda o mesmo código de produção (sem túnel e sem publicar); grava no Supabase de
+   produção só na Noria, com autorização do dono na hora.
 
 ## O que fica para o construtor
 
