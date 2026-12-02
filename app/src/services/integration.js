@@ -109,6 +109,11 @@ export async function applyKanbanFlowOrder(payload, activeTenantSlug) {
   return sendCommand('apply_kanban_flow_order', payload, activeTenantSlug, { external: false });
 }
 
+// Aba Integrações: status e QR Code do WhatsApp da empresa (comandos internos, não vão a canal externo).
+export async function requestWhatsAppConnection(command, payload, activeTenantSlug) {
+  return sendCommand(command, payload, activeTenantSlug, { external: false });
+}
+
 export async function requestCatalogProductRefresh(payload, activeTenantSlug) {
   return sendCommand('refresh_whatsapp_catalog_products', payload, activeTenantSlug, { external: false });
 }

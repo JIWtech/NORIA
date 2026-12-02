@@ -451,14 +451,56 @@ async function main(helpers) {
     return { provider: 'evolution_api', raw, messageId: body?.key?.id || body?.message?.key?.id || body?.id || '' };
   }
 
+  // Aba Integrações do painel: status e QR Code da instância Evolution da própria empresa (variáveis do tenant).
+  // Só dono/administrador (quem escaneia controla o WhatsApp da empresa); a chave da Evolution nunca volta ao painel.
+  const WHATSAPP_CONNECTION_COMMANDS = ['whatsapp_connection_status', 'whatsapp_connect_qr'];
+
+  function whatsappConnectionState(value) {
+    const state = String(value || '').toLowerCase();
+    return state === 'open' ? 'connected' : state === 'connecting' ? 'connecting' : 'disconnected';
+  }
+
+  async function whatsappConnection(command, tenantSlug, payload) {
+    const config = evolutionFor(tenantSlug);
+    if (!config.baseUrl || !config.apiKey || !config.instance) {
+      throw new Error('O WhatsApp desta empresa ainda não está configurado. Fale com o suporte da Noria.');
+    }
+    let phone = '';
+    if (command === 'whatsapp_connect_qr' && payload.phone !== undefined && payload.phone !== null && String(payload.phone).trim() !== '') {
+      phone = String(payload.phone).replace(/\D/g, '');
+      if (phone.length === 10 || phone.length === 11) phone = '55' + phone;
+      if (phone.length < 12 || phone.length > 15) throw new Error('Informe o número do WhatsApp com DDD (ex.: 22 99999-0000).');
+    }
+    const base = config.baseUrl.replace(/\/$/, '');
+    const evolution = async pathName => {
+      try { return await httpJson('GET', base + pathName, { apikey: config.apiKey }); }
+      catch (error) { throw new Error('Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'); }
+    };
+    const instance = encodeURIComponent(config.instance);
+    const status = await evolution('/instance/connectionState/' + instance);
+    const state = whatsappConnectionState(status?.instance?.state || status?.state);
+    if (command === 'whatsapp_connection_status' || state === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state };
+    const connect = await evolution('/instance/connect/' + instance + (phone ? '?number=' + encodeURIComponent(phone) : ''));
+    if (whatsappConnectionState(connect?.instance?.state) === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state: 'connected' };
+    let image = String(connect?.base64 || '');
+    if (/^[A-Za-z0-9+/=]{100,}$/.test(image)) image = 'data:image/png;base64,' + image;
+    if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image)) throw new Error('O WhatsApp não devolveu o QR Code. Tente de novo em instantes.');
+    return { ok: true, command, tenant_slug: tenantSlug, state, qr_image: image, pairing_code: phone ? (connect?.pairingCode || null) : null };
+  }
+
   const command = required(input.command, 'command');
   const tenantSlug = required(input.tenant_slug, 'tenant_slug').toLowerCase();
   const payload = input.payload || {};
-  if (!['manual_reply', 'broadcast_send', 'broadcast_campaign', 'close_conversation', 'assign_conversation', 'confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation', 'invite_appointment_reschedule', 'suggest_kanban_flow_order', 'apply_kanban_flow_order'].includes(command)) throw new Error('command nao suportado: ' + command);
+  if (!['manual_reply', 'broadcast_send', 'broadcast_campaign', 'close_conversation', 'assign_conversation', 'confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation', 'invite_appointment_reschedule', 'suggest_kanban_flow_order', 'apply_kanban_flow_order', ...WHATSAPP_CONNECTION_COMMANDS].includes(command)) throw new Error('command nao suportado: ' + command);
 
   const user = await validateUserSession();
   const tenant = await loadTenant(tenantSlug);
-  await assertTenantMember(user.id, tenant.id, ['suggest_kanban_flow_order', 'apply_kanban_flow_order'].includes(command) ? ['owner', 'admin', 'manager'] : undefined);
+  const membership = await assertTenantMember(user.id, tenant.id, ['suggest_kanban_flow_order', 'apply_kanban_flow_order'].includes(command) ? ['owner', 'admin', 'manager'] : undefined);
+
+  if (WHATSAPP_CONNECTION_COMMANDS.includes(command)) {
+    if (!['owner', 'admin'].includes(String(membership?.role))) throw new Error('Só o dono ou um administrador da empresa pode conectar o WhatsApp.');
+    return await whatsappConnection(command, tenantSlug, payload);
+  }
 
   if (command === 'suggest_kanban_flow_order') return await suggestKanbanFlowOrder(tenant, payload);
   if (command === 'apply_kanban_flow_order') return await applyKanbanFlowOrder(tenant, payload);
