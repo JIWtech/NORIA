@@ -92,6 +92,35 @@
 .integration-status-badge.tone-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: #f87171; }
 .integration-status-badge.tone-neutral { background: var(--surface-soft); border-color: var(--line); color: var(--muted); }
 
+.integration-connected-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.integration-connected-label {
+  width: 100%;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.integration-connected-number strong {
+  font-size: 1.05rem;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+
+.integration-connected-profile {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .integration-success {
   margin: 0;
   color: #2fd27a;

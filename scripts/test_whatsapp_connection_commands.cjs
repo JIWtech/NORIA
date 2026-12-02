@@ -11,7 +11,7 @@ const router = new AsyncFunction('$json', '$env', '$vars', fs.readFileSync(path.
 const QR = 'data:image/png;base64,iVBORw0KGgo=';
 const EVO_ENV = { EVOLUTION_API_URL_SALON: 'https://evo.test', EVOLUTION_API_KEY_SALON: 'CHAVE-SECRETA-EVO', EVOLUTION_INSTANCE_SALON: 'salon' };
 
-async function call(command, { role = 'owner', state = 'close', payload = {}, evoEnv = EVO_ENV, evoFails = false, connectResponse } = {}) {
+async function call(command, { role = 'owner', state = 'close', payload = {}, evoEnv = EVO_ENV, evoFails = false, connectResponse, fetchFails = false } = {}) {
   const evo = [];
   const httpRequest = async ({ method, url, headers }) => {
     const u = new URL(url); const table = u.pathname.split('/').at(-1);
@@ -19,6 +19,10 @@ async function call(command, { role = 'owner', state = 'close', payload = {}, ev
       evo.push({ method, path: u.pathname, search: u.search, apikey: headers?.apikey });
       if (evoFails) throw Object.assign(new Error('Request failed with status code 502'), { response: { status: 502 } });
       if (u.pathname.startsWith('/instance/logout/')) return { status: 'SUCCESS', error: false, response: { message: 'Instance logged out' } };
+      if (u.pathname === '/instance/fetchInstances') {
+        if (fetchFails) throw new Error('Request failed with status code 500');
+        return [{ name: 'salon', connectionStatus: 'open', ownerJid: '5522999990000@s.whatsapp.net', profileName: 'Salão Teste', token: 'TOKEN-DA-INSTANCIA' }];
+      }
       if (u.pathname.startsWith('/instance/connectionState/')) return { instance: { instanceName: 'salon', state } };
       if (u.pathname.startsWith('/instance/connect/')) return connectResponse || { pairingCode: u.searchParams.get('number') ? 'WZYEH1YY' : null, code: '2@abc', base64: QR, count: 1 };
     }
@@ -38,7 +42,8 @@ test('status traduz o estado da Evolution', async () => {
     const { result, evo } = await call('whatsapp_connection_status', { state: evolution });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.state, expected, evolution);
-    assert.equal(evo.length, 1);
+    // Conectado consulta também o número (fetchInstances); os demais estados, só o status.
+    assert.equal(evo.length, evolution === 'open' ? 2 : 1);
     assert.equal(evo[0].path, '/instance/connectionState/salon');
     assert.equal(evo[0].apikey, 'CHAVE-SECRETA-EVO');
   }
@@ -124,6 +129,26 @@ test('desconectar: só dono ou administrador, e falha da Evolution vira orienta�
   const { result } = await call('whatsapp_disconnect', { state: 'open', evoFails: true });
   assert.equal(result.ok, false);
   assert.match(result.error, /Não foi possível falar com o WhatsApp/);
+});
+
+test('conectado: devolve o número e o nome do perfil, nunca o token da instância', async () => {
+  const { result, evo } = await call('whatsapp_connection_status', { state: 'open' });
+  assert.equal(result.phone, '5522999990000');
+  assert.equal(result.profile_name, 'Salão Teste');
+  assert.equal(evo.find(entry => entry.path === '/instance/fetchInstances').search, '?instanceName=salon');
+  assert.doesNotMatch(JSON.stringify(result), /TOKEN-DA-INSTANCIA|CHAVE-SECRETA-EVO/);
+  const qr = await call('whatsapp_connect_qr', { state: 'open' });
+  assert.equal(qr.result.phone, '5522999990000');
+});
+
+test('desconectado não busca número; falha ao buscar o número não derruba o status', async () => {
+  const desconectado = await call('whatsapp_connection_status', { state: 'close' });
+  assert.equal(desconectado.result.phone, undefined);
+  assert.ok(desconectado.evo.every(entry => entry.path !== '/instance/fetchInstances'));
+  const semNumero = await call('whatsapp_connection_status', { state: 'open', fetchFails: true });
+  assert.equal(semNumero.result.ok, true);
+  assert.equal(semNumero.result.state, 'connected');
+  assert.equal(semNumero.result.phone, undefined);
 });
 
 test('QR sem imagem na resposta da Evolution é tratado como falha', async () => {

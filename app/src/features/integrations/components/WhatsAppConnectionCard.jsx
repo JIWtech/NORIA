@@ -7,7 +7,9 @@ import {
   QR_REFRESH_MS,
   STATUS_POLL_MS,
   connectionBadge,
+  fetchWhatsAppConnection,
   fetchWhatsAppStatus,
+  formatWhatsAppNumber,
   normalizePairingPhone,
   requestWhatsAppDisconnect,
   requestWhatsAppQr,
@@ -15,8 +17,10 @@ import {
 } from '../../../services/integrations/whatsappConnection.js';
 
 // Cartão do WhatsApp na aba Integrações: status da instância da empresa e conexão por QR Code ou código.
-export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loading' }) {
+export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loading', initialPhone = '', initialProfileName = '' }) {
   const [state, setState] = useState(initialState);
+  const [phone, setPhone] = useState(initialPhone);
+  const [profileName, setProfileName] = useState(initialProfileName);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -27,7 +31,10 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
     setChecking(true);
     setError('');
     try {
-      setState(await fetchWhatsAppStatus(tenantSlug, send));
+      const connection = await fetchWhatsAppConnection(tenantSlug, send);
+      setState(connection.state);
+      setPhone(connection.phone);
+      setProfileName(connection.profileName);
     } catch (failure) {
       setError(whatsappConnectionError(failure));
       setState((current) => (current === 'loading' ? 'disconnected' : current));
@@ -44,7 +51,8 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
     setDialogOpen(false);
     setState('connected');
     setJustConnected(true);
-  }, []);
+    refresh();
+  }, [refresh]);
 
   const handleClose = useCallback(() => {
     setDialogOpen(false);
@@ -55,6 +63,8 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
     setConfirmDisconnect(false);
     setJustConnected(false);
     setState('disconnected');
+    setPhone('');
+    setProfileName('');
   }, []);
 
   const badge = state === 'loading' ? { label: 'Verificando…', tone: 'neutral' } : connectionBadge(state);
@@ -69,6 +79,13 @@ export function WhatsAppConnectionCard({ tenantSlug, send, initialState = 'loadi
         </div>
         <span className={`integration-status-badge tone-${badge.tone}`}>{badge.label}</span>
       </div>
+      {state === 'connected' && phone && (
+        <p className="integration-connected-number">
+          <span className="integration-connected-label">Número conectado</span>
+          <strong>{formatWhatsAppNumber(phone)}</strong>
+          {profileName && <span className="integration-connected-profile">{profileName}</span>}
+        </p>
+      )}
       {justConnected && state === 'connected' && <p className="integration-success" role="status">WhatsApp conectado!</p>}
       {error && <div className="inline-error" role="alert">{error}</div>}
       <div className="integration-card-actions">

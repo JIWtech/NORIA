@@ -7,10 +7,26 @@ import {
   connectionBadge,
   fetchWhatsAppStatus,
   normalizePairingPhone,
+  fetchWhatsAppConnection,
+  formatWhatsAppNumber,
   requestWhatsAppDisconnect,
   requestWhatsAppQr,
   whatsappConnectionError,
 } from '../../src/services/integrations/whatsappConnection.js';
+
+test('número conectado no formato brasileiro; outros países só com +', () => {
+  assert.equal(formatWhatsAppNumber('5521975309095'), '+55 (21) 97530-9095');
+  assert.equal(formatWhatsAppNumber('552133334444'), '+55 (21) 3333-4444');
+  assert.equal(formatWhatsAppNumber('14155550123'), '+14155550123');
+  assert.equal(formatWhatsAppNumber(''), '');
+});
+
+test('conexão traz estado, número e nome do perfil', async () => {
+  const send = async () => ({ ok: true, state: 'connected', phone: '5521975309095', profile_name: 'Noria Teste' });
+  assert.deepEqual(await fetchWhatsAppConnection('joyeria', send), { state: 'connected', phone: '5521975309095', profileName: 'Noria Teste' });
+  const semDados = async () => ({ ok: true, state: 'disconnected' });
+  assert.deepEqual(await fetchWhatsAppConnection('joyeria', semDados), { state: 'disconnected', phone: '', profileName: '' });
+});
 
 test('desconectar chama o comando whatsapp_disconnect e devolve o estado', async () => {
   const calls = [];

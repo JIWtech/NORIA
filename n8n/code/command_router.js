@@ -477,6 +477,19 @@ async function main(helpers) {
       catch (error) { throw new Error('Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'); }
     };
     const instance = encodeURIComponent(config.instance);
+    // Número e nome do perfil conectados. A resposta da Evolution traz também o token da instância: só estes dois
+    // campos saem daqui. Falha nesta consulta não derruba o status.
+    const connectedResult = async () => {
+      const out = { ok: true, command, tenant_slug: tenantSlug, state: 'connected' };
+      try {
+        const rows = await httpJson('GET', base + '/instance/fetchInstances?instanceName=' + instance, { apikey: config.apiKey });
+        const found = (Array.isArray(rows) ? rows : [rows]).map(row => row?.instance || row).find(row => row?.name === config.instance || row?.instanceName === config.instance);
+        const phone = String(found?.ownerJid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (phone.length >= 10 && phone.length <= 15) out.phone = phone;
+        if (typeof found?.profileName === 'string' && found.profileName.trim()) out.profile_name = found.profileName.trim().slice(0, 80);
+      } catch (error) { /* status continua válido sem o número */ }
+      return out;
+    };
     const status = await evolution('/instance/connectionState/' + instance);
     const state = whatsappConnectionState(status?.instance?.state || status?.state);
     // Desconectar = logout da sessão do WhatsApp; a instância continua e reconecta pelo QR Code.
@@ -484,9 +497,10 @@ async function main(helpers) {
       if (state !== 'disconnected') await evolution('/instance/logout/' + instance, 'DELETE');
       return { ok: true, command, tenant_slug: tenantSlug, state: 'disconnected' };
     }
-    if (command === 'whatsapp_connection_status' || state === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state };
+    if (state === 'connected') return await connectedResult();
+    if (command === 'whatsapp_connection_status') return { ok: true, command, tenant_slug: tenantSlug, state };
     const connect = await evolution('/instance/connect/' + instance + (phone ? '?number=' + encodeURIComponent(phone) : ''));
-    if (whatsappConnectionState(connect?.instance?.state) === 'connected') return { ok: true, command, tenant_slug: tenantSlug, state: 'connected' };
+    if (whatsappConnectionState(connect?.instance?.state) === 'connected') return await connectedResult();
     let image = String(connect?.base64 || '');
     if (/^[A-Za-z0-9+/=]{100,}$/.test(image)) image = 'data:image/png;base64,' + image;
     if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image)) throw new Error('O WhatsApp não devolveu o QR Code. Tente de novo em instantes.');

@@ -38,6 +38,24 @@ export function normalizePairingPhone(text) {
   return digits.length >= 10 && digits.length <= 15 ? digits : '';
 }
 
+// Número conectado para exibição: Brasil como +55 (DD) XXXXX-XXXX; outros países, só com "+".
+export function formatWhatsAppNumber(digits) {
+  const value = String(digits || '').replace(/\D/g, '');
+  if (!value) return '';
+  const br = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(value);
+  return br ? `+55 (${br[1]}) ${br[2]}-${br[3]}` : `+${value}`;
+}
+
+// Estado com o número e o nome do perfil conectados (só vêm quando conectado).
+export async function fetchWhatsAppConnection(tenantSlug, send) {
+  const result = await send('whatsapp_connection_status', {}, tenantSlug);
+  return {
+    state: BADGES[result?.state] ? result.state : 'disconnected',
+    phone: typeof result?.phone === 'string' ? result.phone : '',
+    profileName: typeof result?.profile_name === 'string' ? result.profile_name : '',
+  };
+}
+
 export async function fetchWhatsAppStatus(tenantSlug, send) {
   const result = await send('whatsapp_connection_status', {}, tenantSlug);
   return BADGES[result?.state] ? result.state : 'disconnected';
