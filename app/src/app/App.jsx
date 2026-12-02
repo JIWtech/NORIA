@@ -9,7 +9,6 @@ import {
   LogOut,
   Megaphone,
   MessageCircle,
-  Plug,
   RefreshCcw,
   Settings,
 } from 'lucide-react';
@@ -69,7 +68,6 @@ import { isOutcomeTrackingEnabled } from '../services/appointments/appointmentOu
 import { clearTenantScopedCaches, tenantCacheEpoch } from '../services/tenants/tenantScopedCaches.js';
 import { reconcilePendingKanbanMoves } from '../services/kanban/pendingKanbanMoves.js';
 import { SettingsPage } from '../features/settings/components/SettingsPage';
-import { IntegrationsPage } from '../features/integrations/components/IntegrationsPage';
 import { AuthShell } from '../features/auth/components/AuthShell';
 import { LoginPage } from '../features/auth/components/LoginPage';
 import { HomePage } from '../LandingPage';
@@ -107,7 +105,6 @@ const menu = [
   { id: 'kanban', label: 'Kanban', icon: KanbanSquare },
   { id: 'disparos', label: 'Disparos', icon: Megaphone },
   { id: 'agendamentos', label: 'Agendamentos', icon: CalendarDays },
-  { id: 'integracoes', label: 'Integrações', icon: Plug },
   { id: 'configuracoes', label: 'Configurações', icon: Settings },
 ];
 const mediaRetryDelays = [0, 800, 2200];
@@ -1175,9 +1172,6 @@ function App() {
             outcomeTracking={isOutcomeTrackingEnabled(scopedTenantSettings)}
             tenantSettings={scopedTenantSettings}
           />
-        )}
-        {active === 'integracoes' && (
-          <IntegrationsPage key={scopeKey} tenantSlug={activeTenantSlug} />
         )}
         {active === 'configuracoes' && (
           <SettingsPage

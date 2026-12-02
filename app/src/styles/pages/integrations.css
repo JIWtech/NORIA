@@ -1,31 +1,9 @@
-/* Aba Integrações: cartões de conexão (WhatsApp) e janela do QR Code. */
-.integrations-page {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-bottom: 32px;
-}
-
-.integrations-header {
-  margin-bottom: var(--space-5);
-}
-
-.integrations-header h1 {
-  margin: 0 0 var(--space-1);
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  color: var(--text);
-}
-
-.integrations-header p {
-  margin: 0;
-  color: var(--muted);
-}
-
-.integrations-grid {
+/* Conexão do WhatsApp em Configurações: cartão de status e janelas do QR Code e de desconectar. */
+.settings-integrations {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: var(--space-4);
+  margin: var(--space-4) 0;
 }
 
 .integration-card {
@@ -233,6 +211,6 @@
 }
 
 @media (max-width: 768px) {
-  .integrations-grid { grid-template-columns: 1fr; }
+  .settings-integrations { grid-template-columns: 1fr; }
   .whatsapp-qr-frame { width: 220px; height: 220px; }
 }

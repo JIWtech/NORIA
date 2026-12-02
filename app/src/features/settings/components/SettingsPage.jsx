@@ -15,6 +15,8 @@ import { SkeletonBlock, SkeletonLine } from '../../../components/ui/Skeletons';
 import { getInitials } from '../../../components/ui/ContactAvatar';
 import { NoriaSelect } from '../../../components/NoriaSelect';
 import { resolveUnits, resolveEnabledChannels } from '../utils/units';
+import { WhatsAppConnectionCard } from '../../integrations/components/WhatsAppConnectionCard';
+import { requestWhatsAppConnection } from '../../../services/integration.js';
 import {
   parseBusinessHours,
   formatBusinessHoursSummary,
@@ -370,6 +372,11 @@ export function SettingsPage({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Conexão do WhatsApp da empresa: status, número conectado, QR Code e desconectar. */}
+      <div className="settings-integrations">
+        <WhatsAppConnectionCard tenantSlug={tenantSlug} send={requestWhatsAppConnection} />
       </div>
 
       {/* 2. Grid Principal: 40% Formulário / 60% Lista de Atendentes */}

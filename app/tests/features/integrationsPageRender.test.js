@@ -32,13 +32,14 @@ function render(props) {
   return renderToStaticMarkup(React.createElement(mod.WhatsAppConnectionCard, { tenantSlug: 'joyeria', send: async () => ({ ok: true, state: 'disconnected' }), ...props }));
 }
 
-test('menu lateral tem a aba Integrações entre Agendamentos e Configurações', () => {
+// Decisão do dono (02/12): a conexão do WhatsApp fica dentro de Configurações, sem aba própria no menu.
+test('cartão do WhatsApp fica em Configurações e não há aba Integrações no menu', () => {
   const app = fs.readFileSync(path.join(root, 'src/app/App.jsx'), 'utf8');
   const ids = [...app.matchAll(/\{ id: '([a-z]+)', label: '([^']+)'/g)].map(match => match[1]);
-  assert.ok(ids.includes('integracoes'), 'aba integracoes no menu');
-  assert.equal(ids.indexOf('integracoes'), ids.indexOf('agendamentos') + 1);
-  assert.equal(ids.indexOf('configuracoes'), ids.indexOf('integracoes') + 1);
-  assert.match(app, /active === 'integracoes'/);
+  assert.ok(!ids.includes('integracoes'), 'sem aba integracoes no menu');
+  assert.doesNotMatch(app, /active === 'integracoes'/);
+  const settings = fs.readFileSync(path.join(root, 'src/features/settings/components/SettingsPage.jsx'), 'utf8');
+  assert.match(settings, /<WhatsAppConnectionCard[\s\S]*tenantSlug=\{tenantSlug\}[\s\S]*send=\{requestWhatsAppConnection\}/);
 });
 
 test('cartão desconectado oferece "Conectar ao WhatsApp"; conectado mostra o selo verde', async () => {

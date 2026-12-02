@@ -21,7 +21,9 @@ O cliente da Noria reconecta o WhatsApp da própria empresa sem depender da equi
 
 ## Desenho
 
-- **Painel:** aba "Integrações" no menu lateral, entre Agendamentos e Configurações. Cartão "WhatsApp"
+- **Local (decisão do dono, 02/12):** o cartão fica **dentro de Configurações**, logo abaixo dos indicadores;
+  a aba "Integrações" própria foi testada e retirada do menu.
+- **Painel:** cartão "WhatsApp"
   com selo de status (Conectado verde, Conectando amarelo, Desconectado vermelho) e botão "Conectar ao
   WhatsApp", que abre uma janela com o QR (renovado a cada 30 s), o passo a passo no celular e a opção
   "Conectar com código" (número → código de 8 caracteres). O status é conferido a cada 3 s com a janela
