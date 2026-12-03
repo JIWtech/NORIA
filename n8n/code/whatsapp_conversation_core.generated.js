@@ -93,9 +93,9 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_01',
-  built_at: '2026-12-01T16:11:13.325Z',
-  core_sha256: '7455f52f0a9d71cd307b9a6869f7638916c67218ae52a97f8e655ddc80fc86c6',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_03',
+  built_at: '2026-12-03T19:26:27.852Z',
+  core_sha256: 'c936d73d57527e3ac9759d82de7f3f0aa1b2759a1cd2d6858e861e0f7cc29395',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -16310,8 +16310,11 @@ function salesDocumentStatus(documents = [], state = {}) {
   const identityTypes = [];
   if (rows.some(d => d.cnh)) identityTypes.push('cnh');
   if (rows.some(d => d.cpf)) identityTypes.push('cpf');
+  // Dado digitado no chat (CPF ou nascimento) também vira linha kind 'document', mas não é foto:
+  // não cumpre identity_document_photo, que o tenant configura com format 'photo'.
   const hasPhotoDoc = (Array.isArray(documents) ? documents : []).some(row =>
-    row && row.readable !== false && (row.kind === 'document' || row.source === 'document_photo' || (row.extracted && (row.extracted.cnh || row.extracted.cpf)))
+    row && row.readable !== false && (row.extracted || row).source !== 'customer_text'
+    && (row.kind === 'document' || row.source === 'document_photo' || (row.extracted && (row.extracted.cnh || row.extracted.cpf)))
   );
   return {
     ...empty,

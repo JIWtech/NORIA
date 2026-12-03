@@ -16297,8 +16297,11 @@ function salesDocumentStatus(documents = [], state = {}) {
   const identityTypes = [];
   if (rows.some(d => d.cnh)) identityTypes.push('cnh');
   if (rows.some(d => d.cpf)) identityTypes.push('cpf');
+  // Dado digitado no chat (CPF ou nascimento) também vira linha kind 'document', mas não é foto:
+  // não cumpre identity_document_photo, que o tenant configura com format 'photo'.
   const hasPhotoDoc = (Array.isArray(documents) ? documents : []).some(row =>
-    row && row.readable !== false && (row.kind === 'document' || row.source === 'document_photo' || (row.extracted && (row.extracted.cnh || row.extracted.cpf)))
+    row && row.readable !== false && (row.extracted || row).source !== 'customer_text'
+    && (row.kind === 'document' || row.source === 'document_photo' || (row.extracted && (row.extracted.cnh || row.extracted.cpf)))
   );
   return {
     ...empty,
