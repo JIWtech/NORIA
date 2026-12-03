@@ -18,10 +18,12 @@ function createSalonHelpers(helpers, input, env, profile) {
   const request = helpers.httpRequest.bind(helpers);
   // Prazo das revisões deste turno. O revisor com review_model (Flash) pensa antes de responder e, em mensagens complexas,
   // passava dos 25 s: o turno inteiro falhava e a fila refazia tudo depois de 30 s, 60 s (2 a 4 min em 02/12/2026).
-  // Cada revisão espera até 55 s, mas todas as revisões do turno somam no máximo 120 s, abaixo dos 180 s da concessão da
-  // fila (magia_claim_turn), para o mesmo turno nunca ser processado em dobro.
-  const JUDGE_TIMEOUT_MS = 55000;
-  const judgeDeadline = Date.now() + 120000;
+  // O teto é o limite do n8n, não a concessão da fila: o nó de código é encerrado aos 60 s ("Task execution timed out
+  // after 60 seconds", execução 701346 do Salon em 03/12/2026), sem evento de erro, e o turno fica preso até a concessão
+  // vencer. Este adaptador nasce no início do nó; todas as revisões do turno somam no máximo 40 s a partir daí, com folga
+  // para auditoria de preço, envio e gravação antes dos 60 s.
+  const JUDGE_TIMEOUT_MS = 40000;
+  const judgeDeadline = Date.now() + JUDGE_TIMEOUT_MS;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant

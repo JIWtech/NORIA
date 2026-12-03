@@ -951,10 +951,11 @@ test('review_model do salão: o revisor usa o modelo configurado; resposta, repa
   assert.ok(bad.requests.filter(r => String(r.url).includes('generativelanguage')).every(r => r.url.includes('/models/gemini-test:')));
 });
 
-test('review_model do salão: revisor espera até 55 s e as revisões do turno dividem 120 s (regressão 02/12: timeout de 25 s virava 2 a 4 min)', async () => {
+test('review_model do salão: as revisões do turno dividem 40 s e o nó termina antes do limite de 60 s do n8n (regressões 02/12 e 03/12)', async () => {
   // O revisor com Flash pensa antes de responder; em mensagens complexas passava de 25 s, o turno inteiro falhava e a fila
-  // refazia tudo depois de 30 s, 60 s... Agora cada revisão espera até 55 s, mas todas as revisões do turno somam no
-  // máximo 120 s, abaixo dos 180 s da concessão da fila (magia_claim_turn), para o turno nunca ser processado em dobro.
+  // refazia tudo depois de 30 s, 60 s... Mas o n8n encerra o nó de código aos 60 s ("Task execution timed out after 60
+  // seconds", execução 701346 do Salon em 03/12): sem evento de erro, o turno fica preso até a concessão da fila vencer.
+  // Por isso todas as revisões do turno somam no máximo 40 s desde o início do nó, com folga para auditoria, envio e gravação.
   const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
   const isReview = options => String(options.body?.system_instruction?.parts?.[0]?.text || '').startsWith('Valide a resposta do salão');
   // Toda revisão reprova o estilo: revisão do rascunho e das duas reescritas, 3 revisões no mesmo turno.
@@ -981,10 +982,10 @@ test('review_model do salão: revisor espera até 55 s e as revisões do turno d
     }
     return seen;
   };
-  // Revisões rápidas: cada uma pode esperar até 55 s.
-  assert.deepEqual(await reviewTimeouts(0), [55000, 55000, 55000]);
-  // Revisões lentas (50 s cada): a terceira só recebe o que sobra dos 120 s do turno.
-  assert.deepEqual(await reviewTimeouts(50000), [55000, 55000, 20000]);
+  // Revisões rápidas: cada uma pode esperar até 40 s.
+  assert.deepEqual(await reviewTimeouts(0), [40000, 40000, 40000]);
+  // Revisões lentas (15 s cada, como em produção às 13h de 03/12): cada uma só recebe o que sobra dos 40 s do turno.
+  assert.deepEqual(await reviewTimeouts(15000), [40000, 25000, 10000]);
 });
 
 test('boas-vindas ou nome do salão na resposta são reescritos (regressão Gemini real: "Seja muito bem-vinda ao I&C Salon!")', async () => {
@@ -1247,7 +1248,7 @@ test('adaptador exige perfil válido em wrapSalonEngine e createSalonHelpers (se
     /TENANT_ENGINE_PROFILE_INVALID/);
 });
 
-test('perfil Rharo: isola identidade, filtra evidência por tenant_slug=eq.rharo, usa rótulo próprio e mantém prazo do revisor (55 s / 120 s)', async () => {
+test('perfil Rharo: isola identidade, filtra evidência por tenant_slug=eq.rharo, usa rótulo próprio e mantém prazo do revisor (40 s no turno)', async () => {
   const rharo = TENANT_PROFILES.rharo;
   const rharoExecute = AsyncFn('$json', '$env', wrapSalonEngine(core, rharo));
   const rharoInput = {
@@ -1317,8 +1318,8 @@ test('perfil Rharo: isola identidade, filtra evidência por tenant_slug=eq.rharo
     return timeouts;
   };
 
-  assert.deepEqual(await runRharo(0), [55000, 55000, 55000]);
-  assert.deepEqual(await runRharo(50000), [55000, 55000, 20000]);
+  assert.deepEqual(await runRharo(0), [40000, 40000, 40000]);
+  assert.deepEqual(await runRharo(15000), [40000, 25000, 10000]);
   assert.ok(seenEvidenceQueries.length >= 1);
   assert.match(seenInstructions[0], /REGRA DO RHARO PARA ESTE TURNO:/);
   assert.doesNotMatch(seenInstructions[0], /REGRA DO I&C SALON PARA ESTE TURNO:/);
