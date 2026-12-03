@@ -9,6 +9,12 @@ function createSalonHelpers(helpers, input, env) {
   }
 
   const request = helpers.httpRequest.bind(helpers);
+  // Prazo das revisões deste turno. O revisor com review_model (Flash) pensa antes de responder e, em mensagens complexas,
+  // passava dos 25 s: o turno inteiro falhava e a fila refazia tudo depois de 30 s, 60 s (2 a 4 min em 02/12/2026).
+  // Cada revisão espera até 55 s, mas todas as revisões do turno somam no máximo 120 s, abaixo dos 180 s da concessão da
+  // fila (magia_claim_turn), para o mesmo turno nunca ser processado em dobro.
+  const JUDGE_TIMEOUT_MS = 55000;
+  const judgeDeadline = Date.now() + 120000;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant
@@ -64,8 +70,9 @@ function createSalonHelpers(helpers, input, env) {
   };
   const judged = (options, timeout) => {
     if (!judgeModel) return { ...options, timeout };
-    // O revisor (Flash) pensa antes de responder: medido entre 5 e 15 s. Com 12 s, estourava e o turno virava erro técnico.
-    return { ...options, timeout: Math.max(timeout, 25000),
+    // O revisor (Flash) pensa antes de responder: medido entre 5 e 17 s, com picos acima de 25 s. Ver judgeDeadline.
+    const remaining = judgeDeadline - Date.now();
+    return { ...options, timeout: Math.max(1000, Math.min(Math.max(timeout, JUDGE_TIMEOUT_MS), remaining)),
       url: String(options.url || '').replace(/\/models\/[^:/?]+:generateContent/, '/models/' + judgeModel + ':generateContent') };
   };
   let priceRetryFallback;

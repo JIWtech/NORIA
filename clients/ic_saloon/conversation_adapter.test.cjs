@@ -81,7 +81,7 @@ const past = (id, status, startsAt, extra = {}) => ({ id, status, title: 'Corte 
   created_at: startsAt, metadata: { services: ['Corte'] }, ...extra });
 
 async function run({ draft = tag, evidence = true, verdict = withEvidence, priceReport, currentText, scope = input,
-  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false } = {}) {
+  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest } = {}) {
   const rpcCalls = [];
   const requests = [];
   const reviews = [];
@@ -99,6 +99,7 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
   const output = await (withBudget ? executeWithBudget : execute).call({ helpers: { async httpRequest(options) {
     const url = new URL(options.url);
     requests.push(options);
+    if (onRequest) onRequest(options);
     if (url.pathname.includes('/rpc/')) {
       rpcCalls.push({ name: url.pathname.split('/').at(-1), body: options.body });
       return budgetAllowed ? { allowed: true, reason: 'ok' } : { allowed: false, reason: 'tenant_daily_limit_exceeded' };
@@ -947,6 +948,42 @@ test('review_model do salão: o revisor usa o modelo configurado; resposta, repa
   // Valor inválido é ignorado (nunca vira parte da URL).
   const bad = await run({ ...priceQuestion, draft: priceText, verdict: okVerdict, priceReport: [segment], settings: { ...base, review_model: '../x?key=1' } });
   assert.ok(bad.requests.filter(r => String(r.url).includes('generativelanguage')).every(r => r.url.includes('/models/gemini-test:')));
+});
+
+test('review_model do salão: revisor espera até 55 s e as revisões do turno dividem 120 s (regressão 02/12: timeout de 25 s virava 2 a 4 min)', async () => {
+  // O revisor com Flash pensa antes de responder; em mensagens complexas passava de 25 s, o turno inteiro falhava e a fila
+  // refazia tudo depois de 30 s, 60 s... Agora cada revisão espera até 55 s, mas todas as revisões do turno somam no
+  // máximo 120 s, abaixo dos 180 s da concessão da fila (magia_claim_turn), para o turno nunca ser processado em dobro.
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
+  const isReview = options => String(options.body?.system_instruction?.parts?.[0]?.text || '').startsWith('Valide a resposta do salão');
+  // Toda revisão reprova o estilo: revisão do rascunho e das duas reescritas, 3 revisões no mesmo turno.
+  const scenario = {
+    draft: 'Seja muito bem-vinda! Qual horário você prefere para o corte?', settings,
+    verdict: () => ({ ...okVerdict, style_violation: true }),
+    repairs: ['Seja bem-vinda de novo! Qual horário?', 'Bem-vinda! Qual horário?'],
+  };
+  const reviewTimeouts = async (stepMs) => {
+    const realNow = Date.now;
+    let clock = realNow.call(Date);
+    Date.now = () => clock;
+    const seen = [];
+    try {
+      const result = await run({ ...scenario, onRequest: options => {
+        if (!isReview(options)) return;
+        assert.ok(options.url.includes('/models/gemini-3.6-flash:'), options.url);
+        seen.push(options.timeout);
+        clock += stepMs; // a revisão "demora" stepMs no relógio do turno
+      } });
+      assert.equal(result.diagnostics.adapter_outcome, 'review_handoff', JSON.stringify(result.diagnostics.adapter_trail));
+    } finally {
+      Date.now = realNow;
+    }
+    return seen;
+  };
+  // Revisões rápidas: cada uma pode esperar até 55 s.
+  assert.deepEqual(await reviewTimeouts(0), [55000, 55000, 55000]);
+  // Revisões lentas (50 s cada): a terceira só recebe o que sobra dos 120 s do turno.
+  assert.deepEqual(await reviewTimeouts(50000), [55000, 55000, 20000]);
 });
 
 test('boas-vindas ou nome do salão na resposta são reescritos (regressão Gemini real: "Seja muito bem-vinda ao I&C Salon!")', async () => {

@@ -123,3 +123,27 @@ test('lê os argumentos do comando', () => {
   assert.throws(() => lerArgumentos(['oi']), /SIM_TENANT_OBRIGATORIO/);
   assert.throws(() => lerArgumentos(['--tenant', 'NORIA;rm']), /SIM_TENANT_INVALIDO/);
 });
+
+test('respeita options.timeout (limitado ao teto do núcleo) e falha com mensagem de timeout do n8n/axios', async () => {
+  const orcamento = criarOrcamento({ env: {} });
+  const lento = (_url, opcoes) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => resolve(respostaOk()), 500);
+    opcoes.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new Error('aborted')); }, { once: true });
+  });
+
+  // Com timeout explícito menor que o teto: aborta no prazo pedido.
+  const cliente = criarClienteGemini({ chave: 'k', orcamento, env: {}, timeoutMs: 90000, fetchImpl: lento });
+  const erro = await cliente('POST', URL_GEMINI, {}, {}, { timeout: 30 }).catch((e) => e);
+  assert.equal(erro.message, 'timeout of 30ms exceeded');
+  assert.equal(erro.code, 'ECONNABORTED');
+
+  // Timeout pedido acima do teto do núcleo fica limitado ao teto (timeoutMs).
+  const limitado = criarClienteGemini({ chave: 'k', orcamento, env: {}, timeoutMs: 35, fetchImpl: lento });
+  const erroTeto = await limitado('POST', URL_GEMINI, {}, {}, { timeout: 5000 }).catch((e) => e);
+  assert.equal(erroTeto.message, 'timeout of 35ms exceeded');
+  assert.equal(erroTeto.code, 'ECONNABORTED');
+
+  // Sem options.timeout: usa o teto do núcleo.
+  const erroPadrao = await limitado('POST', URL_GEMINI, {}, {}).catch((e) => e);
+  assert.equal(erroPadrao.message, 'timeout of 35ms exceeded');
+});
