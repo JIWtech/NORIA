@@ -44,6 +44,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_salon_prompt_v15_sql.cjs', 'scripts/test_salon_prompt_v17_sql.cjs', 'scripts/test_salon_slot_proposal_semantics.cjs',
   'scripts/test_salon_templates_sql.cjs', 'scripts/test_slot_proposal_sql.cjs', 'scripts/test_stale_turn_terminal_evidence.cjs',
   'scripts/test_storage_tenant_scope.cjs', 'scripts/test_turn_control_fromme.cjs', 'scripts/test_turn_fail_provider_rejected.cjs',
+  'scripts/test_turn_suppression_status_performance.cjs',
   'scripts/test_whatsapp_turn_queue.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
