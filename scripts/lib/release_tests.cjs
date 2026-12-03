@@ -1,0 +1,73 @@
+'use strict';
+// Inventário dos testes do motor e do banco. Todo scripts/test_*.cjs está aqui: roda no release
+// (validate_noria_release.cjs) ou fica fora com o motivo. test_release_test_inventory.cjs confere.
+// A lista de exceções só deve encolher: ao corrigir ou triar um teste, mova-o para o release.
+
+// Nomes curtos: scripts/test_<nome>.cjs.
+const names = ['turn_transient_failures', 'genesis_service_authority', 'catalog_presentation_policy',
+  'genesis_dialogue_recovery', 'sales_follow_up', 'genesis_sale_year_semantics', 'genesis_purchase_brand_authority',
+  'genesis_commercial_policy_contract', 'genesis_deposit_ext_core', 'noria_build_idempotency', 'service_price_evidence',
+  'telegram_error_privacy', 'genesis_identity_cache', 'human_services_handoff', 'handoff_three_scenarios',
+  'noria_extension_semantics', 'noria_engine_subworkflow', 'noria_tenant_extension', 'noria_nubia_route',
+  'nubia_extension_v2', 'noria_services_pipeline', 'booking_authorization', 'noria_primary_dialogue',
+  'core_commercial_boundary', 'primary_response_boundary', 'core_unavailable_media', 'noria_document_identity',
+  'sales_followup_database_policy', 'core_ext_contract_guards', 'semantic_courtesy', 'ad_vehicle_and_repeated_question', 'audio_batch_limit', 'media_notice', 'ad_inventory_candidates', 'observability_diagnostics', 'genesis_sale_mileage', 'follow_up_closure', 'ingress_landline_commercial', 'technical_hold_handoff', 'pending_conversation_fixes', 'semantic_contact_ignore_rpc', 'post_release_incidents', 'select_core_burst', 'ad_referral_multiline', 'ad_vehicle_presumed', 'stale_message_guard', 'ingress_rejection_log', 'appointment_request_core', 'appointment_request_commands', 'manual_reply_sender',
+  'release_test_inventory', 'genesis_financing_silence'];
+
+const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pin_interruption.cjs',
+  'scripts/test_engine_assignment_origin.cjs', 'scripts/test_turn_control_engine_origin.cjs',
+  'scripts/test_noria_retail.cjs', 'scripts/test_retail_pipeline_core.cjs', 'scripts/test_pipeline_contact_guard.cjs', 'scripts/test_admin_close_stale_turn_reviews.cjs',
+  'scripts/test_retail_routing.cjs', 'scripts/test_retail_region.cjs', 'scripts/test_joyeria_extension.cjs',
+  'scripts/audit_anti_hardcode.cjs', 'scripts/test_audit_anti_hardcode.cjs',
+  'scripts/test_build_noria_workflows.cjs', 'scripts/test_noria_handoff_announcement.cjs',
+  'scripts/test_noria_photo_promise.cjs',
+  'scripts/test_shared_tenant_identity.cjs', 'scripts/test_shared_text_jid.cjs',
+  'scripts/test_generic_approved_service_contract.cjs', 'scripts/test_nubia_previous_service.cjs',
+  'scripts/test_salon_reschedule_invite.cjs', 'scripts/test_human_request_tenant_names.cjs',
+  'scripts/test_whatsapp_normalize_entry.cjs', 'scripts/test_channel_instance_isolation_database.cjs',
+  'clients/ic_saloon/conversation_adapter.test.cjs', 'clients/ic_saloon/conversation_route.test.cjs',
+  'clients/ic_saloon/price_relay.test.cjs', 'clients/ic_saloon/price_relay_queue.test.cjs',
+  // Triagem de 03/12/2026: estavam fora do runner, rodam offline e passam.
+  'scripts/test_action_tag_detection.cjs', 'scripts/test_amount_cases.cjs', 'scripts/test_appointment_capacity.cjs',
+  'scripts/test_appointment_outcomes.cjs', 'scripts/test_appointment_request.cjs', 'scripts/test_appointment_request_per_recipient_sql.cjs',
+  'scripts/test_catalog_presentation_proof.cjs', 'scripts/test_channel_media_operator_upload.cjs', 'scripts/test_contact_exclusions_database.cjs',
+  'scripts/test_core_instance_match.cjs', 'scripts/test_dialogue_audit_business_claims.cjs', 'scripts/test_fase2_boundary_proposal.cjs',
+  'scripts/test_follow_up_access.cjs', 'scripts/test_genesis_cnh_name_trade.cjs', 'scripts/test_genesis_conversation_close.cjs',
+  'scripts/test_genesis_declared_deposit.cjs', 'scripts/test_genesis_deposit_parse.cjs', 'scripts/test_genesis_follow_up_dashboard.cjs',
+  'scripts/test_genesis_name_audit_flow.cjs', 'scripts/test_handoff_business_hours.cjs', 'scripts/test_ic_salon_prompt_v5_proposal.cjs',
+  'scripts/test_ic_salon_prompt_v6_proposal.cjs', 'scripts/test_ic_salon_prompt_v7_proposal.cjs', 'scripts/test_inventory_snapshot_age.cjs',
+  'scripts/test_kanban_column_presentation.cjs', 'scripts/test_nb_bronze_prompt_v12_proposal.cjs', 'scripts/test_noria_audit_connectors.cjs',
+  'scripts/test_noria_dynamic_routing.cjs', 'scripts/test_noria_last_photo_context.cjs', 'scripts/test_noria_semantic_tolerance.cjs',
+  'scripts/test_nubia_brand.cjs', 'scripts/test_prompt_contract_patch.cjs', 'scripts/test_prompt_factory.cjs',
+  'scripts/test_rharo_equivalencia.cjs', 'scripts/test_sales_amount_semantics.cjs', 'scripts/test_sales_database.cjs',
+  'scripts/test_sales_financing_qualification.cjs', 'scripts/test_salon_prompt_v13_sql.cjs', 'scripts/test_salon_prompt_v14_sql.cjs',
+  'scripts/test_salon_prompt_v15_sql.cjs', 'scripts/test_salon_prompt_v17_sql.cjs', 'scripts/test_salon_slot_proposal_semantics.cjs',
+  'scripts/test_salon_templates_sql.cjs', 'scripts/test_slot_proposal_sql.cjs', 'scripts/test_stale_turn_terminal_evidence.cjs',
+  'scripts/test_storage_tenant_scope.cjs', 'scripts/test_turn_control_fromme.cjs', 'scripts/test_turn_fail_provider_rejected.cjs',
+  'scripts/test_whatsapp_turn_queue.cjs'];
+
+const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
+const NETWORK = 'cita rede ou Supabase: conferir se roda offline antes de incluir no release';
+const RED = 'falha desde antes de 03/12; triar (docs/operations/plano_acao_entregas_04_e_05_12_2026-12-03.md, fase 4)';
+const RED_FINANCING = 'falha: usa o contrato antigo de documentos da Gênesis (plano de 03/12, fase 2)';
+
+const outsideRelease = Object.fromEntries([
+  ...['ad_campaign_turn', 'cancel_appointment_ai', 'export_fixes_salon_nubia', 'genesis_p0_trade_in', 'joao_victor_incident_repro',
+    'live_gemini_p0', 'no_conversational_regex_nubia_salon', 'p0_catalog_hotfix', 'raphael_financing_p0_repro', 'salon_calendario_e_revisor',
+    'salon_holiday_hours', 'salon_multi_request', 'salon_slot_proposal_router', 'whatsapp_core', 'whatsapp_media', 'whatsapp_sales']
+    .map(name => [name, GEMINI]),
+  ...['broadcast_worker', 'cancel_appointment_echo', 'capture_manual_echo', 'confirm_payment_core', 'genesis_images_integration',
+    'manual_reply_attachment', 'noria_ignore_reactions', 'p0_v2_1_28_ledger_integration', 'panel_loading_ui', 'product_catalog_load',
+    'sales_ui', 'sync_contact_lid', 'whatsapp_avatar_refresh', 'whatsapp_connection_commands', 'whatsapp_media_atomic_confirmation',
+    'whatsapp_media_ingestion']
+    .map(name => [name, NETWORK]),
+  ...['all_7_fixes', 'genesis_fixes', 'genesis_rejected_brand', 'noria_contextual_reply', 'out_of_hours_and_silence', 'p0_final_audit']
+    .map(name => [name, RED]),
+  ...['noria_financing_collection', 'p0_financing_contract'].map(name => [name, RED_FINANCING]),
+].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
+
+function releaseFiles() {
+  return [...names.map(name => `scripts/test_${name}.cjs`), ...additional];
+}
+
+module.exports = { names, additional, outsideRelease, releaseFiles };

@@ -4,8 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+// Mesmo padrão dos outros testes com banco: o PGlite é devDependency do painel.
 const { PGlite } = require(path.join(
-  process.env.MAGIA_TEST_MODULES || path.join(require('node:os').tmpdir(), 'magia-diag-tools/node_modules'),
+  process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'),
   '@electric-sql/pglite'
 ));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
