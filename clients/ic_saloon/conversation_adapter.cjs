@@ -1,14 +1,27 @@
 const { createPriceGuard } = require('./price_guard.cjs');
+const { validateTenantProfile } = require('./tenant_profiles.cjs');
 
 // Tenant-side adapter. The shared engine is embedded verbatim by the local builder.
-function createSalonHelpers(helpers, input, env) {
-  const tenant = '76aff8a0-0466-42b9-a80d-db186ff3d8bd';
-  if (input.tenant_id !== tenant || input.tenant_slug !== 'ic_salon' || input.instance !== 'ic_saloon'
+function createSalonHelpers(helpers, input, env, profile) {
+  // Validação repetida de tenant_profiles.cjs: createSalonHelpers é serializada com toString() para o n8n, sem require.
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)
+      || ['tenant_id', 'tenant_slug', 'instance', 'label', 'extra_lease_prefix'].some(
+        key => typeof profile[key] !== 'string' || !profile[key].trim())) {
+    throw Error('TENANT_ENGINE_PROFILE_INVALID');
+  }
+  const tenant = profile.tenant_id;
+  if (input.tenant_id !== tenant || input.tenant_slug !== profile.tenant_slug || input.instance !== profile.instance
       || input.noria_engine_phase !== 'single' || !input.remoteJid) {
     throw Error('IC_SALON_ADAPTER_SCOPE_INVALID');
   }
 
   const request = helpers.httpRequest.bind(helpers);
+  // Prazo das revisões deste turno. O revisor com review_model (Flash) pensa antes de responder e, em mensagens complexas,
+  // passava dos 25 s: o turno inteiro falhava e a fila refazia tudo depois de 30 s, 60 s (2 a 4 min em 02/12/2026).
+  // Cada revisão espera até 55 s, mas todas as revisões do turno somam no máximo 120 s, abaixo dos 180 s da concessão da
+  // fila (magia_claim_turn), para o mesmo turno nunca ser processado em dobro.
+  const JUDGE_TIMEOUT_MS = 55000;
+  const judgeDeadline = Date.now() + 120000;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant
@@ -64,8 +77,9 @@ function createSalonHelpers(helpers, input, env) {
   };
   const judged = (options, timeout) => {
     if (!judgeModel) return { ...options, timeout };
-    // O revisor (Flash) pensa antes de responder: medido entre 5 e 15 s. Com 12 s, estourava e o turno virava erro técnico.
-    return { ...options, timeout: Math.max(timeout, 25000),
+    // O revisor (Flash) pensa antes de responder: medido entre 5 e 17 s, com picos acima de 25 s. Ver judgeDeadline.
+    const remaining = judgeDeadline - Date.now();
+    return { ...options, timeout: Math.max(1000, Math.min(Math.max(timeout, JUDGE_TIMEOUT_MS), remaining)),
       url: String(options.url || '').replace(/\/models\/[^:/?]+:generateContent/, '/models/' + judgeModel + ':generateContent') };
   };
   let priceRetryFallback;
@@ -390,7 +404,7 @@ function createSalonHelpers(helpers, input, env) {
     const query = options.method === 'GET' && [db + '/rest/v1/channel_events', db + '/rest/v1/tenant_settings'].includes(address)
       ? splitAddress(options.url).query : null;
     if (options.method === 'GET' && address === db + '/rest/v1/channel_events'
-        && query.get('tenant_slug') === 'eq.ic_salon'
+        && query.get('tenant_slug') === 'eq.' + profile.tenant_slug
         && query.get('channel_type') === 'eq.whatsapp'
         && query.get('external_conversation_id') === 'eq.' + input.remoteJid
         && query.get('select') === '*' && ['50', '251'].includes(query.get('limit'))) {
@@ -464,7 +478,7 @@ function createSalonHelpers(helpers, input, env) {
     const parts = options.body.system_instruction.parts;
     // No reparo a regra "devolva somente a tag" sai do contexto: com ela o modelo repetia a tag e o reparo voltava vazio.
     const buildContext = repair => [
-      'REGRA DO I&C SALON PARA ESTE TURNO: antes de perguntar o nome, confira as falas do cliente no bloco NOMES DO ATENDIMENTO.',
+      'REGRA DO ' + profile.label + ' PARA ESTE TURNO: antes de perguntar o nome, confira as falas do cliente no bloco NOMES DO ATENDIMENTO.',
       'Nome com pelo menos um sobrenome já é nome completo (duas ou mais palavras de nome, como “Maria Souza” ou “Ana Paula Lima”): não peça de novo o nome nem o sobrenome.',
       'Quando o pedido atual for para a própria pessoa, uma fala anterior que contém o nome completo pode preencher o campo nome',
       'da tag mesmo fora das últimas mensagens. A mensagem atual prevalece para terceiros e correções.',
@@ -891,12 +905,21 @@ function createSalonHelpers(helpers, input, env) {
   });
 }
 
-function wrapSalonEngine(coreCode) {
+function wrapSalonEngine(coreCode, profile) {
+  const resolved = validateTenantProfile(profile);
   if (!coreCode.includes('const NORIA_NODE_PHASE') || !coreCode.includes('const helpers = this.helpers;')) {
     throw Error('IC_SALON_ENGINE_SOURCE_INCOMPATIBLE');
   }
-  return createPriceGuard.toString() + '\n' + createSalonHelpers.toString()
-    + '\nconst salonHelpers = createSalonHelpers(this.helpers, $json, $env);\n'
+  const embeddedProfile = {
+    tenant_id: resolved.tenant_id,
+    tenant_slug: resolved.tenant_slug,
+    instance: resolved.instance,
+    label: resolved.label,
+    extra_lease_prefix: resolved.extra_lease_prefix,
+  };
+  return 'const SALON_TENANT_PROFILE = Object.freeze(' + JSON.stringify(embeddedProfile) + ');\n'
+    + createPriceGuard.toString() + '\n' + createSalonHelpers.toString()
+    + '\nconst salonHelpers = createSalonHelpers(this.helpers, $json, $env, SALON_TENANT_PROFILE);\n'
     + 'return await (async function () {\n' + coreCode + '\n}).call({helpers: salonHelpers});\n';
 }
 

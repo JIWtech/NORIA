@@ -970,11 +970,13 @@ let geminiExtraReservations = 0;
 async function reserveGeminiExtraCall(model, estimatedTokens) {
   const budget = geminiTenantBudget;
   const modelName = String(model || '');
-  if (!budget?.tenant_id || !Number.isFinite(budget.daily_limit) || !modelName) {
+  const leasePrefix = (typeof SALON_TENANT_PROFILE !== 'undefined' && typeof SALON_TENANT_PROFILE?.extra_lease_prefix === 'string'
+    && SALON_TENANT_PROFILE.extra_lease_prefix.trim()) ? SALON_TENANT_PROFILE.extra_lease_prefix.trim() : '';
+  if (!budget?.tenant_id || !Number.isFinite(budget.daily_limit) || !modelName || !leasePrefix) {
     throw geminiControlError('tenant_budget_context_missing', null, modelName || null, 'tenant_budget');
   }
   geminiExtraReservations += 1;
-  const leaseId = 'ic_salon_extra:' + Date.now() + ':' + geminiExtraReservations + ':' + Math.random().toString(36).slice(2, 12);
+  const leaseId = leasePrefix + Date.now() + ':' + geminiExtraReservations + ':' + Math.random().toString(36).slice(2, 12);
   let result;
   try {
     result = await geminiRateRpc('magia_gemini_reserve', {

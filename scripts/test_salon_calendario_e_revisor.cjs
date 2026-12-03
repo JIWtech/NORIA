@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readSource, declarations } = require('./lib/core_test_harness.cjs');
 const { wrapSalonEngine } = require('../clients/ic_saloon/conversation_adapter.cjs');
+const { TENANT_PROFILES } = require('../clients/ic_saloon/tenant_profiles.cjs');
 
 const engine = readSource('clients/ic_saloon/salon_engine.js');
 
@@ -69,7 +70,7 @@ const calls = [
   { method: 'GET', url: base + '/rest/v1/channel_events?select=*&tenant_slug=eq.ic_salon&channel_type=eq.whatsapp'
     + '&external_conversation_id=eq.' + encodeURIComponent(chat) + '&created_at=gt.2026-11-10T00%3A00%3A00Z&limit=50' },
 ];
-const execute = Object.getPrototypeOf(async function () {}).constructor('$json', '$env', wrapSalonEngine(core));
+const execute = Object.getPrototypeOf(async function () {}).constructor('$json', '$env', wrapSalonEngine(core, TENANT_PROFILES.ic_salon));
 const reply = text => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] });
 
 async function capture({ draftText = 'Para qual dia e horário você prefere?', customer = 'Quero marcar uma escova' } = {}) {

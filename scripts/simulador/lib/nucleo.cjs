@@ -82,23 +82,34 @@ function criarClienteGemini({ chave, orcamento, env = process.env, fetchImpl = f
   // Depois do primeiro 429, nenhuma chamada sai: o motor captura erros do Gemini para cair em respostas de reserva e
   // tentaria de novo, gastando numa chave que já está no limite.
   let interrupcao = null;
-  async function httpJson(method, url, headers = {}, body) {
+  async function httpJson(method, url, headers = {}, body, options = {}) {
     if (interrupcao) throw interrupcao;
     const alvo = exigirUrlGemini(url);
     // SIM_SECO=1: confere a montagem das fases sem gastar nenhuma chamada.
     if (env.SIM_SECO === '1') throw new Error('SIM_SECO_SEM_GEMINI');
     if (!orcamento.podeChamar()) throw new Error('SIM_TETO_DE_CHAMADAS_ATINGIDO:' + orcamento.tetos.chamadas);
-    const resposta = await fetchImpl(alvo.toString(), {
-      method, headers: { ...headers, 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
-    });
-    const texto = await resposta.text();
-    if (resposta.status === 429) {
+    const pedido = Number(options?.timeout);
+    const limiteMs = Number.isFinite(pedido) && pedido > 0 ? Math.min(timeoutMs, Math.max(1, Math.floor(pedido))) : timeoutMs;
+    const ac = new AbortController();
+    const erroTimeout = () => Object.assign(new Error('timeout of ' + limiteMs + 'ms exceeded'), { code: 'ECONNABORTED' });
+    let timer;
+    const resposta = await new Promise((resolve, reject) => {
+      timer = setTimeout(() => { ac.abort(); reject(erroTimeout()); }, limiteMs);
+      Promise.resolve()
+        .then(() => fetchImpl(alvo.toString(), {
+          method, headers: { ...headers, 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: ac.signal,
+        }))
+        .then(async (res) => ({ res, texto: await res.text() }))
+        .then(resolve, (err) => reject(ac.signal.aborted ? erroTimeout() : err));
+    }).finally(() => clearTimeout(timer));
+    const { res, texto } = resposta;
+    if (res.status === 429) {
       interrupcao = new SimulacaoInterrompida('SIM_GEMINI_429',
         'Gemini respondeu 429 (limite de uso ou teto de gasto). A simulação parou; o atendimento dos clientes usa a mesma chave.');
       throw interrupcao;
     }
-    if (!resposta.ok) {
-      throw Object.assign(new Error('GEMINI_HTTP_' + resposta.status + ': ' + esconder(texto).slice(0, 200)), { statusCode: resposta.status });
+    if (!res.ok) {
+      throw Object.assign(new Error('GEMINI_HTTP_' + res.status + ': ' + esconder(texto).slice(0, 200)), { statusCode: res.status });
     }
     const json = JSON.parse(texto);
     const modelo = (/\/models\/([^:]+):/.exec(alvo.pathname) || [])[1] || '?';

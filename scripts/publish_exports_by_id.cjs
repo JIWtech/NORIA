@@ -34,7 +34,7 @@ const PRIOR_NODE_HASHES = ALL_RECEIPTS.reduce((acc, receipt) => {
   return acc;
 }, {});
 // Ordem: sub-workflows antes do roteador que os chama.
-const ALL = ['6jSiEH2ugboYSack', 'vCDXJLqIBCZJRTVv', 'fXGorIlPbyf9Qtsp', 'sLxNG9o2falquchd', 'mlKNPv862H2g3Gap', 'yxdKP0PeskDMUFSo', '3N5oN6sxtir9lFrA'];
+const ALL = ['6jSiEH2ugboYSack', 'vCDXJLqIBCZJRTVv', 'fXGorIlPbyf9Qtsp', 'sLxNG9o2falquchd', 'mlKNPv862H2g3Gap', 'yxdKP0PeskDMUFSo', 'dH6kDxJtiAIKjK0r', '3N5oN6sxtir9lFrA'];
 // --only=id1,id2 restringe a publicação (os demais não são lidos nem tocados).
 const only = (process.argv.find(arg => arg.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
 const ORDER = only.length ? ALL.filter(id => only.includes(id)) : ALL;

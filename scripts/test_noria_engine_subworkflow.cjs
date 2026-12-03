@@ -10,6 +10,7 @@ const wf = file => JSON.parse(fs.readFileSync(path.join(buildRoot, 'n8n/workflow
 const parent = wf('NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json');
 const engine = wf('NORIA-CORE-Motor-Conversacional-Compartilhado--mlKNPv862H2g3Gap.json');
 const salon = wf('NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json');
+const rharo = wf('NORIA-EXT-Rharo-Atendimento-e-Agendamentos--dH6kDxJtiAIKjK0r.json');
 const ext = wf('NORIA-EXT-NORIA-Politica--sLxNG9o2falquchd.json');
 const project = (code, name, source) => {
   const start = '// >>> shared_' + name, end = '// <<< shared_' + name;
@@ -30,8 +31,10 @@ source = project(source, 'text_utils', textUtilsSource);
 source = syncRetailRegion(source, project(project(sourceFile('n8n/sources/noria_retail.js'), 'whatsapp_jid', shared('whatsapp_jid')), 'text_variants', textVariantsSource));
 const ENGINE_ID = 'mlKNPv862H2g3Gap';
 const SALON_ID = 'yxdKP0PeskDMUFSo';
+const RHARO_ID = 'dH6kDxJtiAIKjK0r';
 const NORIA_EXT_ID = 'sLxNG9o2falquchd';
 const SALON_TENANT = '76aff8a0-0466-42b9-a80d-db186ff3d8bd';
+const RHARO_TENANT = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
 const HEADER_START = "const NORIA_NODE_PHASE = String($json.noria_engine_phase || '');";
 const phases = {
   'CORE | Motor conversacional único': 'single',
@@ -47,6 +50,7 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const stripMetadata = code => code.replace(/\r\n/g, '\n').replace(/const coreBuildMetadata = \{[\s\S]*?\};/, '');
 const engineCode = engine.nodes.find(node => node.name === 'CORE | Motor conversacional').parameters.jsCode;
 const salonCode = salon.nodes.find(node => node.name === 'CORE | Motor conversacional').parameters.jsCode;
+const rharoCode = rharo.nodes.find(node => node.name === 'CORE | Motor conversacional').parameters.jsCode;
 const resolveRoute = json => {
   const expression = find('CORE | Motor conversacional único').parameters.workflowId.value;
   return new Function('$json', 'return ' + expression.replace(/^=\{\{/, '(').replace(/\}\}$/, ')'))(json);
@@ -107,20 +111,27 @@ test('o motor compartilhado exige fase e contrato, consome-os do item e preserva
   }
 });
 
-test('a rota do motor único é decidida por tenant, slug e instância: só o Salon usa o seu sub-workflow', () => {
+test('a rota do motor único é decidida por tenant, slug e instância: Salon e Rharo usam seus sub-workflows', () => {
   const node = find('CORE | Motor conversacional único');
   assert.equal(node.type, 'n8n-nodes-base.executeWorkflow');
   assert.equal(node.parameters.mode, 'each');
   assert.equal(resolveRoute({ tenant_id: SALON_TENANT, tenant_slug: 'ic_salon', instance: 'ic_saloon' }), SALON_ID);
+  assert.equal(resolveRoute({ tenant_id: RHARO_TENANT, tenant_slug: 'rharo', instance: 'testes' }), RHARO_ID);
   const outros = [
     { tenant_id: 'outro', tenant_slug: 'ic_salon', instance: 'ic_saloon' },
     { tenant_id: SALON_TENANT, tenant_slug: 'outro', instance: 'ic_saloon' },
     { tenant_id: SALON_TENANT, tenant_slug: 'ic_salon', instance: 'outra' },
+    { tenant_id: 'outro', tenant_slug: 'rharo', instance: 'testes' },
+    { tenant_id: RHARO_TENANT, tenant_slug: 'outro', instance: 'testes' },
+    { tenant_id: RHARO_TENANT, tenant_slug: 'rharo', instance: 'outra' },
     { tenant_id: SALON_TENANT },
+    { tenant_id: RHARO_TENANT },
     {},
   ];
   for (const json of outros) assert.equal(resolveRoute(json), ENGINE_ID, JSON.stringify(json));
   assert.notEqual(SALON_ID, ENGINE_ID);
+  assert.notEqual(RHARO_ID, ENGINE_ID);
+  assert.notEqual(RHARO_ID, SALON_ID);
 });
 
 test('a EXT NORIA é chamada só no ramo NORIA e converge no marcador da fase única', () => {
@@ -151,10 +162,17 @@ test('entrada e recuperação convergem no resolvedor; o marcador preserva áudi
   assert.match(find('CORE | Motor conversacional único | Fase').parameters.jsCode, /binary: \$input\.item\.binary/);
 });
 
-test('o Salon executa o motor com a mesma proteção de fase e contrato e o adaptador do tenant', () => {
-  assert.equal(salon.nodes[0].type, 'n8n-nodes-base.executeWorkflowTrigger');
-  assert.ok(salonCode.includes(HEADER_START));
-  assert.match(salonCode, /NORIA_ENGINE_PHASE_REQUIRED/);
-  assert.match(salonCode, /NORIA_ENGINE_CONTRACT_MISMATCH/);
-  assert.notEqual(salonCode, engineCode, 'o Salon carrega o adaptador do tenant');
+test('Salon e Rharo executam o motor com a mesma proteção de fase e contrato e seus perfis embutidos', () => {
+  for (const [wfObj, code, name, expectedSlug] of [
+    [salon, salonCode, 'NORIA EXT | I&C Salon | Atendimento e Agendamentos', 'ic_salon'],
+    [rharo, rharoCode, 'NORIA EXT | Rharo | Atendimento e Agendamentos', 'rharo'],
+  ]) {
+    assert.equal(wfObj.name, name);
+    assert.equal(wfObj.nodes[0].type, 'n8n-nodes-base.executeWorkflowTrigger');
+    assert.ok(code.includes(HEADER_START));
+    assert.match(code, /NORIA_ENGINE_PHASE_REQUIRED/);
+    assert.match(code, /NORIA_ENGINE_CONTRACT_MISMATCH/);
+    assert.match(code, new RegExp('"tenant_slug":"' + expectedSlug + '"'));
+    assert.notEqual(code, engineCode, 'carrega o adaptador do tenant');
+  }
 });

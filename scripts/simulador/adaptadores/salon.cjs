@@ -11,12 +11,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { ORIGEM_SUPABASE, ORIGEM_EVOLUTION } = require('../lib/sessao.cjs');
+const { TENANT_PROFILES, validateTenantProfile } = require('../../../clients/ic_saloon/tenant_profiles.cjs');
 
-// Mesma identidade que o roteador exige para mandar o turno ao Salon (clients/ic_saloon/conversation_route.cjs).
-const IDENTIDADE = Object.freeze({ tenant_id: '76aff8a0-0466-42b9-a80d-db186ff3d8bd', tenant_slug: 'ic_salon', instance: 'ic_saloon' });
-const EXPORT_DO_SALON = 'n8n/workflows/NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json';
 const NO_DO_MOTOR = 'CORE | Motor conversacional';
 const CONTRATO_FILA = 'noria_turn_lifecycle_v1';
+const TETO_TIMEOUT_PADRAO_MS = 90000;
+
+function formatarSegundos(ms) {
+  return (Math.max(0, Number(ms) || 0) / 1000).toFixed(1).replace('.', ',') + ' s';
+}
+
+function formatarLimite(ms) {
+  const valor = Math.max(0, Number(ms) || 0);
+  return valor % 1000 === 0 ? String(valor / 1000) + ' s' : formatarSegundos(valor);
+}
+
+function papelDaChamada(body) {
+  const parts = Array.isArray(body?.system_instruction?.parts) ? body.system_instruction.parts : [];
+  const primeiro = String(parts[0]?.text || '');
+  if (primeiro.startsWith('Valide a resposta do salão')) return 'revisor';
+  if (primeiro.startsWith('Você é um auditor de mensagens')) return 'auditor';
+  if (primeiro.startsWith('Você atende clientes pelo WhatsApp desta empresa')) return 'mídia';
+  if (primeiro.startsWith('Interprete a mensagem atual')) return 'proposta';
+  if (parts.slice(1).some((p) => /Nenhum pedido foi gravado neste turno|CANCELAMENTO OBRIGATÓRIO/.test(String(p?.text || '')))) return 'reparo';
+  return 'redação';
+}
 
 // tenant_settings com todas as colunas: o Salon lê timezone e business_hours da linha, não só de settings.
 const TABELAS_DA_COPIA = { tenant_settings: '*', channels: 'tenant_id,type,status,external_id,config', tenant_service_catalog: '*' };
@@ -26,18 +45,30 @@ const GRAVAVEIS = ['appointments', 'follow_up_jobs'];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const cacheDoCodigo = new Map();
 
-function codigoDoNo(raiz) {
-  if (cacheDoCodigo.has(raiz)) return cacheDoCodigo.get(raiz);
-  const workflow = JSON.parse(fs.readFileSync(path.join(raiz, EXPORT_DO_SALON), 'utf8'));
+function perfilDaRota(rota) {
+  return Object.values(TENANT_PROFILES).find((perfil) =>
+    rota?.tenant_id === perfil.tenant_id
+    && rota?.tenant_slug === perfil.tenant_slug
+    && rota?.instance === perfil.instance) || null;
+}
+
+function codigoDoNo(raiz, perfil) {
+  const validado = validateTenantProfile(perfil);
+  if (typeof validado.workflow_file !== 'string' || !validado.workflow_file.trim()) {
+    throw new Error('SIM_SALON_WORKFLOW_PERFIL_AUSENTE');
+  }
+  const chave = raiz + ':' + validado.tenant_slug;
+  if (cacheDoCodigo.has(chave)) return cacheDoCodigo.get(chave);
+  const workflow = JSON.parse(fs.readFileSync(path.join(raiz, validado.workflow_file), 'utf8'));
   const nos = (workflow.nodes || []).filter((no) => no.name === NO_DO_MOTOR && no.type === 'n8n-nodes-base.code');
   if (nos.length !== 1 || typeof nos[0].parameters?.jsCode !== 'string') throw new Error('SIM_SALON_NO_DO_MOTOR_AUSENTE');
   const codigo = nos[0].parameters.jsCode;
-  cacheDoCodigo.set(raiz, codigo);
+  cacheDoCodigo.set(chave, codigo);
   return codigo;
 }
 
 function aceita(rota) {
-  return rota?.tenant_id === IDENTIDADE.tenant_id && rota?.tenant_slug === IDENTIDADE.tenant_slug && rota?.instance === IDENTIDADE.instance;
+  return Boolean(perfilDaRota(rota));
 }
 
 function valorDoEnv(raiz, nome) {
@@ -48,15 +79,16 @@ function valorDoEnv(raiz, nome) {
 }
 
 // $env do nó: credenciais simuladas; modelo e limite de saída vêm do .env (sem segredo). A chave real fica no núcleo.
-function envDoNo(raiz) {
-  const sufixo = 'IC_SALON';
+function envDoNo(raiz, perfil) {
+  const validado = validateTenantProfile(perfil);
+  const sufixo = String(validado.tenant_slug).toUpperCase().replace(/[^A-Z0-9]/g, '_');
   return {
     SUPABASE_URL: ORIGEM_SUPABASE, SUPABASE_SERVICE_ROLE_KEY: 'simulador', GEMINI_API_KEY: 'via-simulador', GEMINI_ENABLED: 'true',
     GEMINI_MODEL: valorDoEnv(raiz, 'GEMINI_MODEL'), GEMINI_MAX_OUTPUT_TOKENS: valorDoEnv(raiz, 'GEMINI_MAX_OUTPUT_TOKENS'),
     // Sem nova tentativa automática: um erro do Gemini aparece no relatório em vez de gastar outra chamada.
     GEMINI_RETRY_MAX_ATTEMPTS: '1', APP_TIMEZONE: 'America/Sao_Paulo',
     ['EVOLUTION_API_URL_' + sufixo]: ORIGEM_EVOLUTION, ['EVOLUTION_API_KEY_' + sufixo]: 'simulador',
-    ['EVOLUTION_INSTANCE_' + sufixo]: IDENTIDADE.instance, ['NORIA_INGRESS_FORWARD_TOKEN_' + sufixo]: 'simulador',
+    ['EVOLUTION_INSTANCE_' + sufixo]: validado.instance, ['NORIA_INGRESS_FORWARD_TOKEN_' + sufixo]: 'simulador',
   };
 }
 
@@ -107,8 +139,14 @@ function criarHttpRequest({ sessao, rpcs, registro }) {
       const modelo = (/\/models\/([^:]+):/.exec(url) || [])[1] || '?';
       // Papel da chamada pelo começo da instrução de sistema (redação, revisor, auditor de preço, aviso de mídia...).
       const papel = String(opcoes.body?.system_instruction?.parts?.[0]?.text || '').replace(/\s+/g, ' ').slice(0, 70);
+      const papelCurto = papelDaChamada(opcoes.body);
+      const pedido = Number(opcoes.timeout);
+      const limiteMs = Number.isFinite(pedido) && pedido > 0 ? Math.min(TETO_TIMEOUT_PADRAO_MS, Math.floor(pedido)) : TETO_TIMEOUT_PADRAO_MS;
+      const inicioChamada = Date.now();
+      registro.chamadasDetalhes ||= [];
       try {
-        const resposta = await sessao.gemini(metodo, url, opcoes.headers || {}, opcoes.body);
+        const resposta = await sessao.gemini(metodo, url, opcoes.headers || {}, opcoes.body, { timeout: opcoes.timeout });
+        const duracaoMs = Date.now() - inicioChamada;
         const candidato = resposta?.candidates?.[0];
         let texto = (candidato?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').replace(/\s+/g, ' ');
         // Resposta em JSON (revisor, auditor): só os campos verdadeiros ou preenchidos, para caber no relatório.
@@ -116,10 +154,16 @@ function criarHttpRequest({ sessao, rpcs, registro }) {
           const json = JSON.parse(texto);
           if (json && typeof json === 'object') texto = 'JSON ' + JSON.stringify(Object.fromEntries(Object.entries(json).filter(([, v]) => v === true || (typeof v === 'string' && v) || (v && typeof v === 'object'))));
         } catch { /* texto comum */ }
-        registro.chamadas.push(modelo + ' | ' + papel + ' | fim=' + candidato?.finishReason + ' | ' + texto.slice(0, 260));
+        const tempo = formatarSegundos(duracaoMs) + ' (limite ' + formatarLimite(limiteMs) + ')';
+        registro.chamadasDetalhes.push({ modelo, papel, papelCurto, duracaoMs, limiteMs, fim: candidato?.finishReason || null, erro: null });
+        registro.chamadas.push(modelo + ' | ' + papel + ' | ' + tempo + ' | fim=' + candidato?.finishReason + ' | ' + texto.slice(0, 260));
         return resposta;
       } catch (erro) {
-        registro.chamadas.push(modelo + ' | ' + papel + ' | ERRO ' + String(erro?.message || erro).slice(0, 160));
+        const duracaoMs = Date.now() - inicioChamada;
+        const tempo = formatarSegundos(duracaoMs) + ' (limite ' + formatarLimite(limiteMs) + ')';
+        const msgErro = String(erro?.message || erro).slice(0, 160);
+        registro.chamadasDetalhes.push({ modelo, papel, papelCurto, duracaoMs, limiteMs, fim: null, erro: msgErro });
+        registro.chamadas.push(modelo + ' | ' + papel + ' | ' + tempo + ' | ERRO ' + msgErro);
         throw erro;
       }
     }
@@ -148,6 +192,8 @@ function criarHttpRequest({ sessao, rpcs, registro }) {
 }
 
 async function rodarTurno({ sessao, rota, chatId, textos }) {
+  const perfil = perfilDaRota(rota);
+  if (!perfil) throw new Error('SIM_SALON_ROTA_INVALIDA');
   const { turno, ultimoEvento } = sessao.novoTurno(chatId, textos, { nome: 'Cliente Teste' });
   const politica = rota.noria_client_policy || sessao.settings().noria_client_policy;
   if (!politica) throw new Error('SIM_SALON_SEM_POLITICA');
@@ -156,12 +202,18 @@ async function rodarTurno({ sessao, rota, chatId, textos }) {
     noria_engine_phase: 'single', noria_engine_contract: 'noria_engine_phase_v1', noria_preclaimed_turn: turno,
     noria_business_context: { contract: 'noria_business_result_v1', tenant_slug: sessao.tenant.slug, phase: 'turn', operation: 'conversation.evaluate',
       session_id: turno.boundary_id, request_id: ultimoEvento + ':' + turno.token, provenance: 'noria_turn_dispatch_v1' } };
-  const registro = { gemini: 0, chamadas: [], rpcs: [], bloqueadas: [], enviados: [], fila: null, followups: false };
+  const registro = { gemini: 0, chamadas: [], chamadasDetalhes: [], duracaoMs: 0, rpcs: [], bloqueadas: [], enviados: [], fila: null, followups: false };
   const rpcs = criarRpcs({ banco: sessao.banco, tenant: sessao.tenant, registro });
   const httpRequest = criarHttpRequest({ sessao, rpcs, registro });
   const pedidosAntes = new Set((sessao.banco.tabelas.appointments || []).map((a) => a.id + ':' + a.status + ':' + (a.metadata?.request_version || '')));
-  const executar = new AsyncFunction('$json', '$env', codigoDoNo(sessao.raiz));
-  const saida = await executar.call({ helpers: { httpRequest } }, entrada, envDoNo(sessao.raiz));
+  const executar = new AsyncFunction('$json', '$env', codigoDoNo(sessao.raiz, perfil));
+  const inicioTurno = Date.now();
+  let saida;
+  try {
+    saida = await executar.call({ helpers: { httpRequest } }, entrada, envDoNo(sessao.raiz, perfil));
+  } finally {
+    registro.duracaoMs = Date.now() - inicioTurno;
+  }
   const resposta = sessao.banco.tabelas.channel_events.filter((e) => e.external_conversation_id === chatId && e.direction === 'outbound').at(-1);
   const pedidos = (sessao.banco.tabelas.appointments || []).filter((a) => a.external_conversation_id === chatId
     && !pedidosAntes.has(a.id + ':' + a.status + ':' + (a.metadata?.request_version || '')));
@@ -190,6 +242,14 @@ function relatorio(textos, r) {
   linhas.push('  [resultado] ok=' + (saida.ok !== false) + (saida.error ? ' erro=' + saida.error : '') + (saida.skipped ? ' pulado=' + saida.reason : '')
     + ' | serviço=' + (ev.service || '-') + ' estágio=' + (ev.stage || '-') + ' handoff=' + (ev.handoff === true) + ' provedor=' + (ev.ai_provider || '-')
     + (ev.ai_error ? ' ai_error=' + ev.ai_error : '') + ' | gemini=' + r.registro.gemini + ' fila=' + (r.registro.fila || '-'));
+  const detalhes = Array.isArray(r.registro.chamadasDetalhes) ? r.registro.chamadasDetalhes : [];
+  if (detalhes.length) {
+    const maior = detalhes.reduce((a, b) => (b.duracaoMs > a.duracaoMs ? b : a));
+    linhas.push('  [tempo] turno ' + formatarSegundos(r.registro.duracaoMs || 0)
+      + ' | maior chamada ' + formatarSegundos(maior.duracaoMs) + ' (' + maior.modelo + ', ' + maior.papelCurto + ')');
+  } else {
+    linhas.push('  [tempo] turno ' + formatarSegundos(r.registro.duracaoMs || 0) + ' | sem chamadas Gemini');
+  }
   for (const parte of resumoDoAdaptador(ev.raw_payload || {})) linhas.push('  [diag] ' + parte);
   if (process.env.SIM_DETALHE === '1') for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
   for (const p of r.pedidos) {
@@ -200,5 +260,5 @@ function relatorio(textos, r) {
   return linhas;
 }
 
-module.exports = { nome: 'salon', rotas: [], aceita, IDENTIDADE, TABELAS_DA_COPIA, GRAVAVEIS, rodarTurno, relatorio, codigoDoNo,
-  minimoChamadasPorTurno: 2 };
+module.exports = { nome: 'salon', rotas: [], aceita, perfilDaRota, PERFIS: TENANT_PROFILES, IDENTIDADE: TENANT_PROFILES.ic_salon,
+  TABELAS_DA_COPIA, GRAVAVEIS, rodarTurno, relatorio, codigoDoNo, envDoNo, criarHttpRequest, minimoChamadasPorTurno: 2 };
