@@ -22,9 +22,26 @@ function declarations(source, names) {
     return node.getText(ast);
   }).join('\n');
 }
-function loadFunctions(source, names, globals = {}) {
+// Constantes de nível superior (`const x = ...`) pelo nome, também por AST. As funções do CORE
+// leem algumas delas (por exemplo, salesDialogueTopics), e o recorte só de funções as perde.
+function variables(source, names = []) {
+  if (!names.length) return '';
+  let ast = parsed.get(source);
+  if (!ast) {
+    ast = ts.createSourceFile('source.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    parsed.set(source, ast);
+  }
+  const statements = ast.statements.filter(ts.isVariableStatement);
+  return names.map(name => {
+    const node = statements.find(item => item.declarationList.declarations.some(decl => decl.name?.text === name));
+    if (!node) throw new Error(`Constante ${name} ausente na fonte`);
+    // `var` vira propriedade do contexto do vm, e o teste consegue ler ou trocar o valor.
+    return node.getText(ast).replace(/^(?:const|let)\s+/, 'var ');
+  }).join('\n');
+}
+function loadFunctions(source, names, globals = {}, variableNames = []) {
   const context = vm.createContext({ ...globals });
-  vm.runInContext(declarations(source, names), context);
+  vm.runInContext(variables(source, variableNames) + '\n' + declarations(source, names), context);
   return context;
 }
 async function loadCoreEngine(names) {
@@ -38,4 +55,4 @@ async function loadCoreEngine(names) {
     { helpers: { httpRequest: async () => ({}) } },
     { tenant_slug: 'wesley_automoveis', tenant_id: 't', remoteJid: '5511@s.whatsapp.net', instance: 'i', noria_preclaimed_turn: { boundary_id: 'b', messages: [], claimed: true, token: 'x' } }, {}, {}, () => ({}));
 }
-module.exports = { readSource, declarations, loadFunctions, loadCoreEngine };
+module.exports = { readSource, declarations, variables, loadFunctions, loadCoreEngine };
