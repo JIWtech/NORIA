@@ -177,7 +177,9 @@ test('Genesis também suporta Follow Ups enviados na Opção B enquanto pagament
     makeEvent({ id: 'g-2', tenant_slug: 'wesley_automoveis', external_conversation_id: 'test@s.whatsapp.net', direction: 'outbound', sender_type: 'assistant', service: 'follow_up', stage: 'Follow-up 24h', created_at: new Date(now - 1800_000).toISOString() }),
   ];
 
-  const genesisBoard = eventsToKanban(genesisEvents, 'wesley_automoveis', [], genesisConfig, [], genesisLead);
+  // A elegibilidade vem de sales.stage_keys + allow_ai, como no banco (genesisFollowUpEligibility.test.js).
+  const genesisSettings = { sales: { stage_keys: { qualifying: 'sales_qualifying' }, stages: { sales_qualifying: { allow_ai: true } } } };
+  const genesisBoard = eventsToKanban(genesisEvents, 'wesley_automoveis', [], genesisConfig, [], genesisLead, [], genesisSettings);
   assert.equal(cardsIn(genesisBoard, 'sales_qualifying').length, 0);
   assert.equal(cardsIn(genesisBoard, 'follow_ups').length, 1);
   assert.equal(cardsIn(genesisBoard, 'follow_ups')[0].followUpLabel, '1 dia');

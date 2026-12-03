@@ -31,6 +31,7 @@ import { mediaPreview } from '../media/mediaPresentation.js';
 import { formatConversationPreview } from '../../utils/audioUtils.js';
 import { technicalEventPresentation } from '../conversations/technicalEventPresentation.js';
 import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js';
+import { followUpStageKeys, isFollowUpEligibleStage } from './followUpEligibility.js';
 import {
   HUMAN_KANBAN_COLUMNS, conversationKanbanCandidates, extractFollowUpStepKey, findKanbanDestination,
   followUpCardReason, followUpStepLabel, humanKanbanStage, isKanbanAssignedToHuman, isKanbanClosed, isKanbanWaitingHuman, nextTeamReviewRequestedAt,
@@ -44,8 +45,10 @@ export function eventsToKanban(
   followUpJobs = [],
   salesLeads = [],
   teamAgents = [],
+  tenantSettings = null,
 ) {
   const resolvedActiveAgents = Array.isArray(teamAgents) ? teamAgents : [];
+  const followUpStages = followUpStageKeys(tenantSettings);
 
   const columns = buildKanbanColumns(kanbanConfig, tenantSlug);
   // Grupos de colunas do quadro (IA, equipe, sem responsável): sem mapa, iguais às listas fixas de antes.
@@ -240,6 +243,7 @@ export function eventsToKanban(
         isFirstContact: (eventCountsByChat.get(key) || 0) <= 1,
         paymentResolved: eventAppointment && !isAppointmentPaymentReported(eventAppointment.status),
         waitingForFollowUp,
+        followUpStages,
       },
     });
     const historicalConfirmation = targetCandidates[0] === 'agendamentos'
@@ -754,7 +758,7 @@ export function resolveTenantKanbanStage({ tenantSlug, salesLead, event, convers
   if (persistedStage === 'sales_qualifying' && salesLead?.state?.payment_mode === 'financing' && salesLead?.state?.financing?.review_status === 'ready_for_human') {
     return ['sales_financing'];
   }
-  if (context.waitingForFollowUp && (!persistedStage || ['sales_new', 'sales_qualifying', 'sales_hot'].includes(persistedStage))
+  if (context.waitingForFollowUp && isFollowUpEligibleStage(persistedStage, context.followUpStages)
     && !salesLead?.ai_locked && conversationState?.status !== 'atendimento_humano'
     && conversationState?.status !== 'finalizado' && !humanKanbanStage(event)
     && !isKanbanClosed(event) && (!manualTarget || !GENESIS_SALES_STAGE_KEYS.has(canonicalKanbanKey(manualTarget)))

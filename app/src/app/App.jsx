@@ -798,6 +798,7 @@ function App() {
           incomingEvent,
           activeTenantSlug,
           resolvedTeamAgents,
+          { tenantSettings: prev.tenantSettings },
         );
         return {
           ...prev,

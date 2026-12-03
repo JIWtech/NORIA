@@ -18,6 +18,7 @@ import { findKanbanColumn } from './stageResolution.js';
 import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js';
 import { GENESIS_SALES_STAGE_KEYS, isGenesisSalesTenant } from './commercialStages.js';
 import { canonicalKanbanKey } from './kanbanHelpers.js';
+import { followUpStageKeys, isFollowUpEligibleStage } from './followUpEligibility.js';
 import { aiColumnKeys, boardRolesFromColumns, candidatesForRole, unassignedColumnKeys } from './kanbanRoles.js';
 import {
   conversationKanbanCandidates,
@@ -30,7 +31,7 @@ import {
   nextTeamReviewRequestedAt,
 } from './cardRouting.js';
 
-function resolveEventTargetColumn(event, columns, card, humanStage, isGenesis, { waitingForFollowUp = false, wasFollowUp = false } = {}) {
+function resolveEventTargetColumn(event, columns, card, humanStage, isGenesis, { waitingForFollowUp = false, wasFollowUp = false, followUpStages } = {}) {
   const payload = asObject(event.raw_payload);
   const manualColumn = findKanbanColumn(columns, payload.kanban_transition?.to_column);
   if (manualColumn) return manualColumn;
@@ -38,7 +39,9 @@ function resolveEventTargetColumn(event, columns, card, humanStage, isGenesis, {
     if (isKanbanClosed(event)) return null;
     const stage = canonicalKanbanKey(payload.sales_stage || event.stage);
     if (humanStage) return findKanbanColumn(columns, 'sales_human');
-    if (waitingForFollowUp && (!stage || ['sales_new', 'sales_qualifying', 'sales_hot'].includes(stage))) {
+    // O evento de follow-up traz `stage: 'Follow-up 3h'`, sem etapa comercial: vale a etapa do lead no card.
+    const commercialStage = GENESIS_SALES_STAGE_KEYS.has(stage) ? stage : card.salesStageKey;
+    if (waitingForFollowUp && isFollowUpEligibleStage(commercialStage, followUpStages)) {
       const followUpCol = findKanbanColumn(columns, 'follow_ups');
       if (followUpCol) return followUpCol;
     }
@@ -67,7 +70,7 @@ function hasUpcomingConfirmedAppointment(card) {
     && Date.parse(card.appointmentStartsAt || '') > Date.now();
 }
 
-export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '', teamAgents = []) {
+export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '', teamAgents = [], { tenantSettings = null } = {}) {
   if (!event || !Array.isArray(columns)) return columns;
   if (tenantSlug && event.tenant_slug && event.tenant_slug !== tenantSlug) return columns;
   const channelType = normalizeChannel(event.channel_type);
@@ -202,7 +205,9 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
   // Mapa do quadro, que viaja nas colunas: sem mapa, os grupos abaixo são as listas fixas de antes.
   const boardRoles = boardRolesFromColumns(columns);
   const targetCol = isNewerControl
-    ? resolveEventTargetColumn(event, columns, matchedCard, humanStage, isGenesis, { waitingForFollowUp: nextWaitingForFollowUp, wasFollowUp })
+    ? resolveEventTargetColumn(event, columns, matchedCard, humanStage, isGenesis, {
+      waitingForFollowUp: nextWaitingForFollowUp, wasFollowUp, followUpStages: isGenesis ? followUpStageKeys(tenantSettings) : undefined,
+    })
       || ((reopens || resumesFromInactivity || (wasFollowUp && !nextWaitingForFollowUp && !isHandoff && !isCloseEvent)) && findKanbanDestination(columns, candidatesForRole({ role: 'ai_resumed' }, boardRoles)))
     : null;
   const targetKey = targetCol?.automationKey || targetCol?.id;
@@ -290,7 +295,8 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
   if (targetColIndex >= 0 && targetColIndex !== sourceColIndex) {
     updatedCard.stage = targetCol.title || targetCol.name || updatedCard.stage;
     updatedCard.targetColumnId = targetKey;
-    if (isGenesis) {
+    // Follow Ups é uma visão, não etapa comercial: o card guarda a etapa do lead para voltar a ela.
+    if (isGenesis && targetKey !== 'follow_ups') {
       updatedCard.salesStageKey = targetKey;
     }
 

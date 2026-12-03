@@ -77,11 +77,11 @@ function kanbanOptions(kanbanConfig, tenantSettings) {
 }
 
 export function buildEmptyClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings = null }) {
-  return { ...fallback, tenantId, source: 'supabase_empty', enabledChannels, conversations: [], kanbanColumns: eventsToKanban([], activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents), funnelStages: emptyFunnel(), status: buildStatus({ source: 'supabase_empty', events: [], tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents };
+  return { ...fallback, tenantId, source: 'supabase_empty', enabledChannels, conversations: [], kanbanColumns: eventsToKanban([], activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents, tenantSettings), funnelStages: emptyFunnel(), status: buildStatus({ source: 'supabase_empty', events: [], tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings };
 }
 
 export function buildLoadedClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, userId, events, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings }) {
-  const kanbanColumns = eventsToKanban(events, activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents);
+  const kanbanColumns = eventsToKanban(events, activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents, tenantSettings);
   const conversations = applyConversationReadState(eventsToConversations(events, activeTenantSlug, teamAgents, kanbanColumns), conversationReads, tenantId, userId);
   return { ...fallback, tenantId, source: 'supabase', enabledChannels, conversations, kanbanColumns, funnelStages: eventsToFunnel(events), status: buildStatus({ source: 'supabase', events, tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings, kanbanConfig };
 }
