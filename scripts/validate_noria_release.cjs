@@ -12,6 +12,7 @@ const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${conc
   env: { ...process.env, MAGIA_TEST_MODULES: process.env.MAGIA_TEST_MODULES || path.resolve(__dirname, '../app/node_modules') },
 });
 const output = (result.stdout || '') + (result.stderr || '');
-console.log(output.split('\n').filter(line => /^(?:ℹ |# )(?:tests|pass|fail|skipped|duration_ms)|^✖ /.test(line)).join('\n'));
+console.log(output.split('\n').filter(line => /^(?:ℹ |# )(?:tests|pass|fail|cancelled|skipped|todo|duration_ms)|^✖ /.test(line)).join('\n'));
+if (result.signal) console.error('RELEASE_TEST_SIGNAL:' + result.signal);
 if (result.error) console.error(result.error.code || 'RELEASE_TEST_ERROR');
-process.exitCode = result.status === 0 && !result.error ? 0 : 1;
+process.exitCode = result.status === 0 && !result.error && !result.signal ? 0 : 1;
