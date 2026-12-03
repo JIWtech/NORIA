@@ -54,6 +54,7 @@ export function applyConversationLifecycle(conversation, event, stage) {
   if (canEventMoveOwnershipToAi(conversation, event, stage)) {
     conversation.status = 'ia_ativa';
     conversation.handoff = false;
+    if (isHumanStageLabel(conversation.stage)) conversation.stage = '';
     conversation.owner = 'Assistente IA';
     conversation.ownerId = null;
     conversation.ownerKind = 'ai';
@@ -67,7 +68,10 @@ export function applyConversationLifecycle(conversation, event, stage) {
     || stage === 'sales_human'
     || event.stage === 'sales_human'
     || event.service === 'manual_reply'
+    || event.service === 'conversation_assigned'
+    || event.service === 'handoff_requested'
     || event.sender_type === 'agent'
+    || event.sender_type === 'human'
     || event.ai_provider === 'human_operator'
     || payloadOf(event)?.magia_operator?.source === 'whatsapp_fromMe'
   ) {
@@ -77,6 +81,51 @@ export function applyConversationLifecycle(conversation, event, stage) {
   if (!isBuffering && stage) {
     conversation.stage = stage;
   }
+}
+
+const NON_HUMAN_OWNER_LABELS = new Set([
+  'assistente ia',
+  'sem responsável',
+  'sem responsavel',
+  'operador noria',
+  'operador mag.ia',
+  'disparo noria',
+]);
+
+function isHumanStageLabel(stage) {
+  const s = String(stage || '').toLowerCase().trim();
+  if (!s) return false;
+  return s === 'sales_human'
+    || s === 'com_humano'
+    || s === 'aguardando_humano'
+    || s === 'conversas_humanos'
+    || s === 'atendimento_humano'
+    || s.includes('humano');
+}
+
+// Regra única para saber se a conversa está sob controle humano (alinhada ao Kanban).
+// Com `includeClosed: true`, permite avaliar o responsável humano também em conversas encerradas (ex.: filtro da aba Encerradas).
+export function isConversationHumanControlled(conversation = {}, { includeClosed = false } = {}) {
+  if (!conversation || (!includeClosed && isConversationClosed(conversation))) return false;
+
+  const status = String(conversation.status || '').toLowerCase().trim();
+  if (status === 'atendimento_humano') return true;
+
+  const ownerKind = String(conversation.ownerKind || '').toLowerCase().trim();
+  if (ownerKind === 'agent' || ownerKind === 'human') return true;
+
+  if (conversation.handoff === true || conversation.salesAiLocked === true) return true;
+
+  if (isHumanStageLabel(conversation.stage) || isHumanStageLabel(conversation.salesStageKey)) {
+    return true;
+  }
+
+  if (ownerKind !== 'ai' && ownerKind !== 'none') {
+    const owner = String(conversation.owner || '').trim().toLowerCase();
+    if (owner && !NON_HUMAN_OWNER_LABELS.has(owner)) return true;
+  }
+
+  return false;
 }
 
 export function isConversationClosed(conversation) {

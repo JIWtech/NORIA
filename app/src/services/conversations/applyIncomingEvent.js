@@ -268,6 +268,7 @@ export function applyIncomingEventToConversations(conversations = [], event, ten
         updated.status = 'atendimento_humano';
       } else {
         const isHumanHandoff = Boolean(event.handoff)
+          || updated.status === 'atendimento_humano'
           || event.service === 'handoff_requested'
           || event.service === 'conversation_assigned'
           || normalizeStage(event.stage) === 'Atendimento humano'

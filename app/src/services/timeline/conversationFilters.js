@@ -1,11 +1,10 @@
-import { isConversationClosed } from '../conversations/conversationLifecycle.js';
+import { isConversationClosed, isConversationHumanControlled } from '../conversations/conversationLifecycle.js';
+export { isConversationHumanControlled };
 import { visibleAgentName } from '../agents/agentNames.js';
 import { isCommercialContact } from '../contacts/contactCategory.js';
 
 export function isConversationWaitingForFollowUp(conv = {}) {
-  const status = String(conv.status || '').toLowerCase();
-  const stage = String(conv.stage || '').toLowerCase();
-  if (status === 'finalizado' || stage === 'finalizado') {
+  if (isConversationClosed(conv) || isConversationHumanControlled(conv)) {
     return false;
   }
   const followUpAt = conv.latestFollowUpAt;
@@ -53,9 +52,7 @@ export function formatWaitingDuration(isoString, now = Date.now()) {
 export function matchesResponsibleFilter(conversation = {}, filter = 'todos') {
   if (!filter || filter === 'todos') return true;
 
-  const isHuman = conversation.status === 'atendimento_humano'
-    || conversation.ownerKind === 'agent'
-    || (Boolean(conversation.owner) && conversation.owner !== 'Assistente IA' && !['Operador NORIA', 'Disparo NORIA'].includes(conversation.owner));
+  const isHuman = isConversationHumanControlled(conversation, { includeClosed: true });
 
   const isAi = !isHuman && (
     conversation.status === 'ia_ativa'
@@ -98,8 +95,10 @@ export function matchesConversationTab(conversation, tab = 'ativas') {
     return false;
   }
 
+  const waitingFollowUp = Boolean(conversation.waitingForFollowUp) && !isConversationHumanControlled(conversation);
+
   if (tab === 'ativas') {
-    return !conversation.waitingForFollowUp;
+    return !waitingFollowUp;
   }
 
   if (tab === 'nao_lidas') {
@@ -107,7 +106,7 @@ export function matchesConversationTab(conversation, tab = 'ativas') {
   }
 
   if (tab === 'follow_up') {
-    return Boolean(conversation.waitingForFollowUp);
+    return waitingFollowUp;
   }
 
   return true;
@@ -151,7 +150,7 @@ export function getConversationTabCounts(conversations = []) {
       encerradas += 1;
       continue;
     }
-    if (c.waitingForFollowUp) {
+    if (c.waitingForFollowUp && !isConversationHumanControlled(c)) {
       followUp += 1;
     } else {
       ativas += 1;

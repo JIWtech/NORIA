@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { isConversationHumanControlled } from '../../src/services/conversations/conversationLifecycle.js';
 import {
   isConversationWaitingForFollowUp,
   formatWaitingDuration,
@@ -66,4 +67,64 @@ test('conversation filters: preserve card-origin and media-preview fallbacks thr
   assert.deepEqual(formatMediaPreviewWithIcon('[image]: orçamento'), { icon: '📷', text: 'orçamento' });
   assert.deepEqual(formatMediaPreviewWithIcon('[document]'), { icon: '📄', text: 'Documento' });
   assert.deepEqual(formatMediaPreviewWithIcon(null), { icon: null, text: '' });
+});
+
+test('conversation filters: conversa sob controle humano nunca aguarda follow-up e fica em ativas', () => {
+  const baseFollowUp = {
+    latestFollowUpAt: '2026-12-03T13:00:00.000Z',
+    latestCustomerInboundAt: '2026-12-03T10:00:00.000Z',
+  };
+
+  assert.equal(isConversationHumanControlled({ ...baseFollowUp, status: 'ia_ativa', owner: 'Assistente IA', ownerKind: 'ai' }), false);
+  assert.equal(isConversationHumanControlled({ ...baseFollowUp, owner: 'Sem responsável', ownerKind: 'none' }), false);
+  assert.equal(isConversationWaitingForFollowUp({ ...baseFollowUp, status: 'ia_ativa', owner: 'Assistente IA', ownerKind: 'ai' }), true);
+  assert.equal(isConversationWaitingForFollowUp({ ...baseFollowUp, owner: 'Sem responsável', ownerKind: 'none' }), true);
+
+  const humanCases = [
+    { label: 'status atendimento_humano', conv: { ...baseFollowUp, status: 'atendimento_humano' } },
+    { label: 'ownerKind agent', conv: { ...baseFollowUp, status: 'ia_ativa', ownerKind: 'agent', owner: 'Ana' } },
+    { label: 'handoff true', conv: { ...baseFollowUp, status: 'ia_ativa', handoff: true } },
+    { label: 'stage Atendimento humano', conv: { ...baseFollowUp, status: 'ia_ativa', stage: 'Atendimento humano' } },
+    { label: 'stage Com humano', conv: { ...baseFollowUp, status: 'ia_ativa', stage: 'Com humano' } },
+    { label: 'salesAiLocked true', conv: { ...baseFollowUp, status: 'ia_ativa', salesAiLocked: true } },
+    { label: 'owner humano explícito', conv: { ...baseFollowUp, owner: 'Mariana' } },
+  ];
+
+  for (const { label, conv } of humanCases) {
+    assert.equal(isConversationHumanControlled(conv), true, `${label}: deve ser humano`);
+    assert.equal(isConversationWaitingForFollowUp(conv), false, `${label}: não deve aguardar follow-up`);
+  }
+
+  // Mesmo se um objeto em cache vier com waitingForFollowUp=true, controle humano permanece em Ativas.
+  const staleHuman = {
+    id: 'stale-human',
+    status: 'atendimento_humano',
+    ownerKind: 'agent',
+    owner: 'Ana',
+    waitingForFollowUp: true,
+    ...baseFollowUp,
+  };
+  assert.equal(matchesConversationTab(staleHuman, 'ativas'), true);
+  assert.equal(matchesConversationTab(staleHuman, 'follow_up'), false);
+  assert.deepEqual(getConversationTabCounts([staleHuman]), {
+    ativas: 1,
+    naoLidas: 0,
+    followUp: 0,
+    encerradas: 0,
+    activeCount: 1,
+    unreadCount: 0,
+    closedCount: 0,
+    followUpCount: 0,
+    comerciais: 0,
+    commercialCount: 0,
+  });
+
+  // Conversa finalizada por serviço ou estágio não é humana nem aguarda follow-up.
+  assert.equal(isConversationHumanControlled({ ...baseFollowUp, status: 'finalizado', ownerKind: 'agent', owner: 'Ana' }), false);
+  assert.equal(isConversationWaitingForFollowUp({ ...baseFollowUp, service: 'conversation_closed' }), false);
+  assert.equal(isConversationWaitingForFollowUp({ ...baseFollowUp, stage: 'Finalizado' }), false);
+  assert.equal(isConversationWaitingForFollowUp({
+    ...baseFollowUp,
+    latestCustomerInboundAt: '2026-12-03T14:00:00.000Z',
+  }), false);
 });

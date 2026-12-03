@@ -195,9 +195,11 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
     : matchedCard.followUpStepKey || '';
   const willBeHuman = Boolean(isHandoff || hasExplicitAssignment || (matchedCard.ownerKind === 'agent' && !reopens && !isExplicitAiOwnershipTransition(event)));
   const willBeClosed = Boolean(isCloseEvent || (wasClosed && !reopens));
-  const nextWaitingForFollowUp = !willBeHuman && !willBeClosed && isConversationWaitingForFollowUp({
+  const nextWaitingForFollowUp = isConversationWaitingForFollowUp({
     status: willBeClosed ? 'finalizado' : (willBeHuman ? 'atendimento_humano' : 'ia_ativa'),
-    stage: event.stage || matchedCard.stage,
+    stage: willBeClosed ? 'Finalizado' : (event.stage || (isExplicitAiOwnershipTransition(event) ? '' : matchedCard.stage)),
+    handoff: willBeHuman,
+    ownerKind: willBeHuman ? 'agent' : (willBeClosed ? 'none' : 'ai'),
     latestFollowUpAt: nextLatestFollowUpAt,
     latestCustomerInboundAt: nextLatestInboundAt,
   });

@@ -127,6 +127,24 @@ test('TEST G: system event posterior ao follow-up -> continua waitingForFollowUp
       id: 'sys-1',
       direction: 'internal',
       sender_type: 'system',
+      service: 'system',
+      created_at: '2026-10-06T13:00:00.000Z',
+      message_text: 'Atualização interna do sistema',
+    }),
+  ];
+
+  const [conv] = eventsToConversations(events, 'wesley_automoveis');
+  assert.equal(conv.waitingForFollowUp, true, 'Eventos de sistema não devem anular o estado de follow-up');
+});
+
+test('TEST G2: atribuição para humano (conversation_assigned) posterior ao follow-up -> waitingForFollowUp = false', () => {
+  const events = [
+    makeEvent({ id: 'in-1', direction: 'inbound', sender_type: 'contact', created_at: '2026-10-06T09:00:00.000Z', message_text: 'Olá' }),
+    makeEvent({ id: 'out-1', direction: 'outbound', sender_type: 'assistant', service: 'follow_up', created_at: '2026-10-06T12:00:00.000Z', message_text: 'Ainda tem interesse?' }),
+    makeEvent({
+      id: 'assign-1',
+      direction: 'internal',
+      sender_type: 'system',
       service: 'conversation_assigned',
       created_at: '2026-10-06T13:00:00.000Z',
       message_text: 'Conversa atribuída',
@@ -134,7 +152,8 @@ test('TEST G: system event posterior ao follow-up -> continua waitingForFollowUp
   ];
 
   const [conv] = eventsToConversations(events, 'wesley_automoveis');
-  assert.equal(conv.waitingForFollowUp, true, 'Eventos de sistema não devem anular o estado de follow-up');
+  assert.equal(conv.status, 'atendimento_humano');
+  assert.equal(conv.waitingForFollowUp, false, 'Assunção humana deve retirar a conversa do follow-up');
 });
 
 test('TEST H: conversation_closed -> não deve aparecer como follow-up ativo', () => {
@@ -238,9 +257,9 @@ test('TEST L: contadores de abas (Ativas, Não lidas, Follow-up) derivados dinam
   ];
 
   const counts = getConversationTabCounts(conversations);
-  assert.equal(counts.ativas, 2, 'Ativas: 2 abertas que não estão em follow-up');
+  assert.equal(counts.ativas, 3, 'Ativas: 2 abertas sem follow-up + 1 sob controle humano (id 4 não entra em follow-up)');
   assert.equal(counts.naoLidas, 1, 'Não lidas: apenas abertas com unread > 0 (id 2)');
-  assert.equal(counts.followUp, 2, 'Follow-up: 2 aguardando cliente');
+  assert.equal(counts.followUp, 1, 'Follow-up: apenas conversas sob IA aguardando cliente (id 3)');
 });
 
 test('TEST M: ordenação de abas (Ativas por atividade, Follow-up por follow-up mais recente)', () => {

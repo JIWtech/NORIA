@@ -2,7 +2,7 @@ import { technicalEventPresentation } from './technicalEventPresentation.js';
 import { asObject } from '../../utils/asObject.js';
 import { formatDate } from '../../utils/dateFormatting.js';
 import { prepareConversationEvents } from './conversationEvents.js';
-import { applyConversationLifecycle } from './conversationLifecycle.js';
+import { applyConversationLifecycle, isConversationHumanControlled } from './conversationLifecycle.js';
 import { isInternalOperationalEvent, isSpecialistNotice } from '../timeline/eventClassification.js';
 import { canonicalConversationKey, normalizeChannel, normalizeExternalConversationId } from '../identity/conversationIdentity.js';
 import { estimatedValue, sentimentFromEvent as sentimentFromEventWithStage } from './conversationDerived.js';
@@ -60,8 +60,11 @@ export function eventsToConversations(events = [], tenantSlug = '', teamAgents =
     const isHumanTransfer = !isSpecialistNotice(event) && Boolean(
       (event.handoff && (normalizeStage(event.stage) === 'Atendimento humano' || event.service === 'manual_reply'))
       || event.service === 'manual_reply'
+      || event.service === 'conversation_assigned'
+      || event.service === 'handoff_requested'
       || event.ai_provider === 'human_operator'
       || event.sender_type === 'agent'
+      || event.sender_type === 'human'
       || payload?.magia_operator?.source === 'whatsapp_fromMe'
       || normalizeStage(event.stage) === 'Atendimento humano'
       || event.stage === 'sales_human'
@@ -272,9 +275,7 @@ export function eventsToConversations(events = [], tenantSlug = '', teamAgents =
           conversation.ownerKind = matchingCard.ownerKind || null;
         }
       } else {
-        const isHumanControlled = conversation.status === 'atendimento_humano'
-          || normalizeStage(conversation.stage) === 'Atendimento humano'
-          || String(conversation.stage || '').toLowerCase().includes('humano');
+        const isHumanControlled = isConversationHumanControlled(conversation);
 
         const resolvedOwner = resolveConversationOwnerDetails({
           explicitOwner: conversation.owner,
@@ -315,9 +316,7 @@ export function eventsToConversations(events = [], tenantSlug = '', teamAgents =
         conversation.tags = Array.from(new Set([...conversation.tags, 'Financiamento'])).filter(Boolean);
       }
     } else {
-      const isHumanControlled = conversation.status === 'atendimento_humano'
-        || normalizeStage(conversation.stage) === 'Atendimento humano'
-        || String(conversation.stage || '').toLowerCase().includes('humano');
+      const isHumanControlled = isConversationHumanControlled(conversation);
 
       const resolvedOwner = resolveConversationOwnerDetails({
         explicitOwner: conversation.owner,
