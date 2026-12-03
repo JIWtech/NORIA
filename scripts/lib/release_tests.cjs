@@ -12,7 +12,7 @@ const names = ['turn_transient_failures', 'genesis_service_authority', 'catalog_
   'nubia_extension_v2', 'noria_services_pipeline', 'booking_authorization', 'noria_primary_dialogue',
   'core_commercial_boundary', 'primary_response_boundary', 'core_unavailable_media', 'noria_document_identity',
   'sales_followup_database_policy', 'core_ext_contract_guards', 'semantic_courtesy', 'ad_vehicle_and_repeated_question', 'audio_batch_limit', 'media_notice', 'ad_inventory_candidates', 'observability_diagnostics', 'genesis_sale_mileage', 'follow_up_closure', 'ingress_landline_commercial', 'technical_hold_handoff', 'pending_conversation_fixes', 'semantic_contact_ignore_rpc', 'post_release_incidents', 'select_core_burst', 'ad_referral_multiline', 'ad_vehicle_presumed', 'stale_message_guard', 'ingress_rejection_log', 'appointment_request_core', 'appointment_request_commands', 'manual_reply_sender',
-  'release_test_inventory', 'genesis_financing_silence', 'p0_financing_contract'];
+  'release_test_inventory', 'genesis_financing_silence', 'p0_financing_contract', 'noria_financing_collection'];
 
 const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pin_interruption.cjs',
   'scripts/test_engine_assignment_origin.cjs', 'scripts/test_turn_control_engine_origin.cjs',
@@ -49,7 +49,6 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
 const NETWORK = 'cita rede ou Supabase: conferir se roda offline antes de incluir no release';
 const RED = 'falha desde antes de 03/12; triar (docs/operations/plano_acao_entregas_04_e_05_12_2026-12-03.md, fase 4)';
-const RED_FINANCING = 'falha: usa o contrato antigo de documentos da Gênesis (plano de 03/12, fase 2)';
 
 const outsideRelease = Object.fromEntries([
   ...['ad_campaign_turn', 'cancel_appointment_ai', 'export_fixes_salon_nubia', 'genesis_p0_trade_in', 'joao_victor_incident_repro',
@@ -63,7 +62,6 @@ const outsideRelease = Object.fromEntries([
     .map(name => [name, NETWORK]),
   ...['all_7_fixes', 'genesis_fixes', 'genesis_rejected_brand', 'noria_contextual_reply', 'out_of_hours_and_silence', 'p0_final_audit']
     .map(name => [name, RED]),
-  ...['noria_financing_collection'].map(name => [name, RED_FINANCING]),
 ].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
 
 function releaseFiles() {
