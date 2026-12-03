@@ -116,3 +116,24 @@ O plano foi revisado pelo Gemini 4 Neon (High) pelo Antigravity CLI, só com lei
 - `test_financing_silence_kanban.cjs` com a fixture completada: TEST 1 e 2 passam; TEST 3 quebra no recorte por regex.
 - `test_noria_financing_collection.cjs`: 10/20 falham; com a fixture completada, 9/20.
 - Supabase de produção: só consultas de leitura.
+
+## Execução em 03/12 (branch `dev`, sem push)
+
+| Fase | Commit | Resultado |
+| --- | --- | --- |
+| 1 | `3645da2`, `9b6d34c` | Fixture canônica da Gênesis gerada pelo bootstrap da EXT. Inventário de testes com guarda contra órfãos e 49 testes de volta ao runner. `financing_silence` reescrito em `node:test`; TEST 6 movido para `app/tests/unit/genesisKanbanProjection.test.js`. |
+| 2 | `c85d3f0` | **Bug real do CORE:** o CPF digitado no chat contava como foto do documento (`salesDocumentStatus`, regressão de `4abb3e9`), e a coleta pulava `identity_document_photo`. Corrigido, artefatos regenerados. `test_p0_financing_contract` volta ao release. |
+| 2 | `9440912` | `test_noria_financing_collection` reescrito no contrato vigente (19 casos), com âncoras que falham alto. Fica fora do release só a categoria RED (fase 4). |
+| 3 | `931789e` | Follow Ups do painel lê `sales.stage_keys` + `allow_ai`, como `magia_sales_followup_eligible`. Morno e frio entram; quente sai. Também corrigido: no tempo real nenhum card da Gênesis ia para Follow Ups, porque o evento chega com `stage: 'Follow-up 3h'` e sem `sales_stage` (conferido em produção). Ao entrar em Follow Ups, o card mantém a etapa do lead e volta para ela quando o cliente responde. |
+
+Verificação:
+- `node scripts/validate_noria_release.cjs`: 1057 testes; 1045 passam, 11 pulados e 1 todo, sem falhas.
+- `npm test` em `app/`: 1111/1111. `npm run build`: ok.
+
+Pendências (precisam do responsável):
+- **Publicar o CORE no n8n:** a correção do CPF só vale em produção depois da publicação. Rollback: republicar o artefato do commit `9b6d34c`.
+- **Push na `dev`:** publica o painel na Vercel. Rollback: `git revert 931789e`.
+- **Ledger `financing_offered_by_business`:** o contrato especificado em `4abb3e9` nunca foi implementado e o teste está marcado como todo. Decidir se implementa ou descarta.
+- **Revalidação do produto antes do encaminhamento de financiamento:** desde `eb59e32`, roda só no caminho não estruturado. A Gênesis usa o estruturado e encaminha sem conferir preço nem status atuais. Decidir se a EXT deve revalidar.
+- **Quente fora do Follow Ups:** segue o banco (`allow_ai = false`). Confirmar que é o comportamento desejado.
+- **Quadros (item 6):** sem mudança; dependem da decisão sobre o `clinica_nubia`.
