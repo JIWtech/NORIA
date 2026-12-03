@@ -7,7 +7,7 @@ Horários em Brasília. As consultas de produção (Supabase, logs e n8n) foram 
 | Commit | Mudança | Situação |
 | --- | --- | --- |
 | `1e8b936` | `clients/ic_saloon/conversation_adapter.cjs`: as revisões do turno somam no máximo 40 s, contados do início do nó | Em `dev` (origin). **I&C Salon (`yxdKP0PeskDMUFSo`) publicado às 14h48.** Rharo (`dH6kDxJtiAIKjK0r`) ainda não publicado |
-| `37f0647` | Aba Agendamentos: tenant sem agenda configurada volta a ter o formulário manual (título, início e fim) | Em `dev` (origin). Painel ainda não promovido para `prod` |
+| `37f0647` | Aba Agendamentos: tenant sem agenda configurada volta a ter o formulário manual (título, início e fim) | **No ar desde 14h31.** O projeto `noria` da Vercel publica em produção a partir da `dev`; o push gerou o deploy `dpl_EaTKFFcerEHB5tQZK5JRWkA3A9eX` |
 
 ### Revisor do I&C Salon e do Rharo
 
@@ -70,7 +70,7 @@ Os registros em revisão do NB Bronze (6) e do Gênesis (102) são de outubro e 
 
 ## Publicação do I&C Salon (14h48)
 
-Autorizada pelo responsável só para o I&C Salon. Rharo, migração do banco e painel ficaram de fora.
+Autorizada pelo responsável só para o I&C Salon. Rharo e a migração do banco ficaram de fora.
 
 - **Build:** `scripts/build_noria_workflows.cjs` a partir de `677842b`, com `NORIA_BUILD_OUT_DIR` numa pasta de trabalho que recebeu os exports baixados do n8n. Os exports do repositório estão ausentes nesta máquina.
 - **Conferência antes de publicar:**
@@ -85,4 +85,4 @@ Autorizada pelo responsável só para o I&C Salon. Rharo, migração do banco e 
 
 - **Rharo (exige autorização):** gerar com `scripts/build_noria_workflows.cjs` e publicar `dH6kDxJtiAIKjK0r`. Depois, conferir em `gemini_tenant_budget_reservations` e em `channel_events` se o `technical_error` parou.
 - **Rollback dos workflows:** reativar no histórico do n8n a versão ativa anterior à publicação.
-- **Rollback do código:** `git revert 1e8b936` (revisor) e `git revert 37f0647` (agenda). Nenhum dos dois toca schema ou dados.
+- **Rollback do código:** `git revert 1e8b936` (revisor) e `git revert 37f0647` (agenda). Nenhum dos dois toca schema ou dados. Atenção: um push na `dev` publica o painel em produção na Vercel. Para a agenda, o rollback mais rápido é promover de novo, na Vercel, o deploy anterior a `37f0647`.
