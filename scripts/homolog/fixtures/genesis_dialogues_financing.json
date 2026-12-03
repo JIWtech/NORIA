@@ -1,0 +1,34 @@
+{
+  "description": "Diálogos curtos de financiamento da Gênesis para homologação com o Gemini real (03/12/2026). Mensagens e dados sintéticos; o CPF é o número de teste 529.982.247-25. Exercitam: nome completo só conta com verificação (name_verified), CPF digitado não substitui a foto do documento e entrada maior que o valor do veículo. Sem expectativas automáticas: avaliar pela leitura de reply, state e interpretation.",
+  "inventory": [
+    { "id": "yamaha|crosser|2023|", "brand": "YAMAHA", "model": "CROSSER", "year": 2023, "status": "listed", "offerable": true, "availability_verified": true, "price_cents": 1798000, "color": "AZUL", "fuel": "FLEX", "km": 18000 },
+    { "id": "honda|cg160|2018|", "brand": "HONDA", "model": "CG 160", "year": 2018, "status": "listed", "offerable": true, "availability_verified": true, "price_cents": 800000, "color": "VERMELHA", "fuel": "FLEX", "km": 42000 }
+  ],
+  "dialogues": [
+    {
+      "name": "1 financiamento com nome em partes e CPF digitado",
+      "turns": [
+        { "text": "Quero financiar a Crosser 2023." },
+        { "text": "Me chamo Maria." },
+        { "text": "Maria de Souza Lima." },
+        { "text": "Nasci em 16/05/1990." },
+        { "text": "Meu CPF é 529.982.247-25." }
+      ]
+    },
+    {
+      "name": "2 CPF antes do documento e sem CNH",
+      "turns": [
+        { "text": "Tenho interesse em financiar a Crosser, dou 5 mil de entrada." },
+        { "text": "Pode ser no nome de Carlos Alberto Ramos, CPF 529.982.247-25." },
+        { "text": "Nasci em 15/03/1985. Não tenho CNH." }
+      ]
+    },
+    {
+      "name": "3 entrada maior que o veículo",
+      "turns": [
+        { "text": "Quero financiar a CG 160 2018." },
+        { "text": "Dou 25 mil de entrada." }
+      ]
+    }
+  ]
+}
