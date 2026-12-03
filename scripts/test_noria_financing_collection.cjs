@@ -45,27 +45,32 @@ function block(startText, endText) {
 }
 
 test('primeiro nome não conclui nome completo', async () => {
-  assert.equal((await collection({ customer_name: 'Maria' })).next_field, 'customer_name');
-  assert.equal((await collection({ customer_name: 'Maria de Souza' })).next_field, 'birth_date');
+  assert.equal((await collection({ customer_name: 'Maria', name_verified: true })).next_field, 'customer_name');
+  assert.equal((await collection({ customer_name: 'Maria de Souza', name_verified: true })).next_field, 'birth_date');
+});
+
+test('nome completo sem name_verified ainda deixa customer_name pendente', async () => {
+  assert.equal((await collection({ customer_name: 'Maria de Souza' })).next_field, 'customer_name');
+  assert.equal((await collection({ customer_name: 'Maria de Souza', name_verified: false })).next_field, 'customer_name');
 });
 
 test('a ordem segue a configuração: nascimento antes da foto do documento', async () => {
-  const afterBirth = await collection({ customer_name: 'Maria de Souza' }, { birth_date_received: true });
+  const afterBirth = await collection({ customer_name: 'Maria de Souza', name_verified: true }, { birth_date_received: true });
   assert.equal(afterBirth.next_field, 'identity_document_photo');
   assert.equal(afterBirth.next_requirement, 'documents');
 });
 
 test('entrada desconhecida não paralisa a coleta quando a política não a exige', async () => {
-  const r = await collection({ customer_name: 'Maria de Souza', deposit_cents: null }, allDocuments);
+  const r = await collection({ customer_name: 'Maria de Souza', name_verified: true, deposit_cents: null }, allDocuments);
   assert.equal(r.ready, true);
   assert.deepEqual([...r.missing_fields], []);
 });
 
 test('política que exige entrada pede o valor depois dos documentos e aceita entrada zero', async () => {
   const ctx = await genesisCoreContext(genesisSettings(s => { s.sales.financing_require_deposit_for_progress = true; }));
-  assert.equal((await collection({ customer_name: 'Maria de Souza' }, allDocuments, product, ctx)).next_field, 'deposit');
+  assert.equal((await collection({ customer_name: 'Maria de Souza', name_verified: true }, allDocuments, product, ctx)).next_field, 'deposit');
   for (const cents of [0, 10000, 500000]) {
-    assert.equal((await collection({ customer_name: 'Maria de Souza', deposit_cents: cents }, allDocuments, product, ctx)).ready, true);
+    assert.equal((await collection({ customer_name: 'Maria de Souza', name_verified: true, deposit_cents: cents }, allDocuments, product, ctx)).ready, true);
   }
 });
 
@@ -89,7 +94,7 @@ test('venda própria não inicia financiamento de estoque', async () => {
 
 test('sem produto ou com SKU vendido não encaminha financiamento completo', async () => {
   for (const item of [null, { ...product, status: 'sold' }, { ...product, offerable: false }]) {
-    const r = await collection({ customer_name: 'Maria de Souza' }, allDocuments, item);
+    const r = await collection({ customer_name: 'Maria de Souza', name_verified: true }, allDocuments, item);
     assert.equal(r.ready, false);
     assert.equal(r.next_field, 'purchase_product');
   }
@@ -141,7 +146,7 @@ test('a única geração primária recebe política, pendências e schema corrig
     salesCatalogChoice: () => ({ product: null }), salesCatalogSelectionProofs: () => new Map(), markUsage: () => {}, env: () => '',
     buildDateContext: () => ({ today: '2026-12-03' }), salesWhatsappPriceOnly: () => false,
   });
-  const state = { ...c.salesEmptyState(), ...base, customer_name: 'Maria de Souza', name_evidence: 'm1', product_id: product.id, product_evidence: 'm0', payment_evidence: 'm0' };
+  const state = { ...c.salesEmptyState(), ...base, customer_name: 'Maria de Souza', name_verified: true, name_evidence: 'm1', product_id: product.id, product_evidence: 'm0', payment_evidence: 'm0' };
   const semantic = { ...c.salesSemanticFallback(), primary_intent: 'financing', confidence: 'high', ambiguities: [],
     conversation: { continues_previous_topic: true, changes_preference: false, requires_clarification: false } };
   c.httpJson = async (method, url, headers, body) => {
@@ -175,7 +180,7 @@ test('EXT bootstrap anuncia os documentos da configuração e bloqueia outro ten
 
 test('roteamento persiste a pendência bancária mesmo se o plano disser none', async () => {
   const code = block('if (financingCollection.active && !financingCollection.ready', 'if (salesNaturalDialogue.responseContract(');
-  const ctx = { financingCollection: await collection({ customer_name: 'Maria de Souza' }), naturalPlan: { next_requirement: 'none', needs_clarification: false, human_requested: false },
+  const ctx = { financingCollection: await collection({ customer_name: 'Maria de Souza', name_verified: true }), naturalPlan: { next_requirement: 'none', needs_clarification: false, human_requested: false },
     pendingRequirement: '', tradeInOffer: null, tradeInInquiry: null, isLocationRequest: false, acceptedHumanOffer: false };
   vm.runInNewContext(code, ctx);
   assert.equal(ctx.pendingRequirement, 'documents');

@@ -46,7 +46,7 @@ test('P0 financing contract separates qualification from commercial offer', {
 }, async () => {
   const core = await engine();
   const [on, off, none] = await Promise.all([context(true), context(false), context(undefined)]);
-  const requested ={ transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Cliente Completo', deposit_cents: 1500000 };
+  const requested = { transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Cliente Completo', name_verified: true, deposit_cents: 1500000 };
 
   const enabled = core.salesDialogueFactLedger(on, null, {}, {}, {}, [], [product]);
   assert.equal(enabled.official.sales_policy.financing_qualification_enabled, true);
@@ -77,26 +77,70 @@ test('P0 financing contract separates qualification from commercial offer', {
 test('official financing contract accepts one document photo but never a typed CPF', async () => {
   const core = await engine();
   const official = await context(true);
-  const state ={ transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Maria de Souza', deposit_cents: 0 };
-  const typedCpf = core.salesDocumentStatus([{ extracted: { source: 'customer_text', identity_scope: 'current_applicant', cpf: '52998224725' } }], state);
+  const state = { transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Maria de Souza', name_verified: true, deposit_cents: 0 };
+  const typedCpf = core.salesDocumentStatus([
+    { kind: 'document', readable: true, extracted: { kind: 'document', source: 'customer_text', identity_scope: 'current_applicant', cpf: '52998224725', name: '', cnh: '', birth_date: '' } },
+  ], state);
   assert.equal(typedCpf.cpf_received, true);
   assert.equal(typedCpf.identity_document_photo_received, false);
+  assert.deepEqual([...typedCpf.identity_document_types], []);
   assert.equal(core.salesFinancingCollection(official, state, typedCpf, product).next_field, 'birth_date');
 
-  const cnhPhoto = core.salesDocumentStatus([{ extracted: { source: 'document_photo', cnh: '12345678901', name: 'Maria de Souza', birth_date: '1990-05-16' } }], state);
+  const typedCpfWithBirth = core.salesDocumentStatus([
+    { kind: 'document', readable: true, extracted: { kind: 'document', source: 'customer_text', identity_scope: 'current_applicant', cpf: '52998224725', name: '', cnh: '', birth_date: '1990-05-16' } },
+  ], state);
+  assert.equal(typedCpfWithBirth.cpf_received, true);
+  assert.equal(typedCpfWithBirth.birth_date_received, true);
+  assert.equal(typedCpfWithBirth.identity_document_photo_received, false);
+  assert.deepEqual([...typedCpfWithBirth.identity_document_types], []);
+  const typedCollection = core.salesFinancingCollection(official, state, typedCpfWithBirth, product);
+  assert.equal(typedCollection.next_field, 'identity_document_photo');
+  assert.equal(typedCollection.ready, false);
+
+  // Foto cujo OCR leu só o nome combinada com CPF digitado no chat não cumpre foto de documento.
+  const nameOnlyPhoto = { kind: 'document', readable: true, extracted: { kind: 'document', name: 'Maria de Souza', cpf: '', cnh: '', birth_date: '' } };
+  const typedCpfRow = { kind: 'document', readable: true, extracted: { kind: 'document', cpf: '52998224725', name: '', cnh: '', birth_date: '', source: 'customer_text', identity_scope: 'current_applicant' } };
+  const namePhotoAndTypedCpf = core.salesDocumentStatus([nameOnlyPhoto, typedCpfRow], state);
+  assert.equal(namePhotoAndTypedCpf.full_name_received, true);
+  assert.equal(namePhotoAndTypedCpf.cpf_received, true);
+  assert.equal(namePhotoAndTypedCpf.identity_document_photo_received, false);
+  assert.deepEqual([...namePhotoAndTypedCpf.identity_document_types], []);
+  const namePhotoTypedWithBirth = core.salesDocumentStatus([
+    nameOnlyPhoto,
+    typedCpfRow,
+    { kind: 'document', readable: true, extracted: { kind: 'document', cpf: '', name: '', cnh: '', birth_date: '1990-05-16', source: 'customer_text', identity_scope: 'current_applicant' } },
+  ], state);
+  assert.equal(namePhotoTypedWithBirth.identity_document_photo_received, false);
+  assert.deepEqual([...namePhotoTypedWithBirth.identity_document_types], []);
+  const namePhotoCollection = core.salesFinancingCollection(official, state, namePhotoTypedWithBirth, product);
+  assert.equal(namePhotoCollection.next_field, 'identity_document_photo');
+  assert.equal(namePhotoCollection.ready, false);
+
+  // Formato real do OCR (salesReadMedia): kind 'document', readable true, extracted sem source.
+  const cnhPhoto = core.salesDocumentStatus([
+    { event_id: 'evt-cnh', id: 'msg-cnh', kind: 'document', readable: true, extracted: { kind: 'document', cnh: '12345678901', cpf: '', name: 'Maria de Souza', birth_date: '1990-05-16' } },
+  ], state);
   assert.equal(cnhPhoto.identity_document_photo_received, true);
+  assert.deepEqual([...cnhPhoto.identity_document_types], ['cnh']);
   assert.equal(core.salesFinancingCollection(official, state, cnhPhoto, product).ready, true);
 
-  const cpfPhoto = core.salesDocumentStatus([{ extracted: { source: 'document_photo', cpf: '52998224725', name: 'Maria de Souza', birth_date: '1990-05-16' } }], state);
+  // Formato recarregado do banco (previousDocs, select=extracted): apenas { extracted: { kind: 'document', ... } }.
+  const cpfPhoto = core.salesDocumentStatus([
+    { extracted: { kind: 'document', cpf: '52998224725', cnh: '', name: 'Maria de Souza', birth_date: '1990-05-16' } },
+  ], state);
   assert.equal(cpfPhoto.identity_document_photo_received, true);
+  assert.deepEqual([...cpfPhoto.identity_document_types], ['cpf']);
   assert.equal(core.salesFinancingCollection(official, state, cpfPhoto, product).ready, true);
 
+  const splitState = { ...state, customer_name: '', name_verified: false };
   const split = core.salesDocumentStatus([
     { extracted: { source: 'customer_text', identity_scope: 'current_applicant', name: 'Maria de Souza' } },
     { extracted: { source: 'customer_text', identity_scope: 'current_applicant', birth_date: '1990-05-16' } },
-    { extracted: { source: 'document_photo', cnh: '12345678901', name: 'Maria de Souza' } },
-  ], { ...state, customer_name: '' });
+    { extracted: { kind: 'document', cnh: '12345678901', cpf: '', name: 'Maria de Souza', birth_date: '' } },
+  ], splitState);
   assert.equal(split.full_name_received, true);
   assert.equal(split.birth_date_received, true);
   assert.equal(split.identity_document_photo_received, true);
+  assert.deepEqual([...split.identity_document_types], ['cnh']);
+  assert.equal(core.salesFinancingCollection(official, splitState, split, product).ready, true);
 });

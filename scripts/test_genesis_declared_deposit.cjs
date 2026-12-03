@@ -69,7 +69,7 @@ test('avanço para documentos respeita financing_require_deposit_for_progress; o
     financing: { qualification_enabled: true, collection_enabled: true, offered_by_business: true, offered_by_business_status: 'enabled', hot_lead_percent: 30, deposit_required_for_progress: required,
       required_documents: ['full_name', 'birth_date', 'identity_document_photo'],
       required_information: { full_name: { required: true }, birth_date: { required: true }, identity_document_photo: { required: true, one_of: ['cnh', 'cpf'], format: 'photo' } } } } } });
-  const state = deposit => ({ transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Cliente Teste Silva', name_evidence: 'evt-1', deposit_cents: deposit });
+  const state = deposit => ({ transaction_mode: 'buy', payment_mode: 'financing', customer_name: 'Cliente Teste Silva', name_evidence: 'evt-1', name_verified: true, deposit_cents: deposit });
   const notRequired = core.salesFinancingCollection(financing(false), state(null), {}, product);
   assert.equal(notRequired.next_field, 'birth_date', 'sem exigência configurada, a coleta segue para documentos mesmo sem entrada');
   assert.ok(!notRequired.missing_fields.includes('deposit'));

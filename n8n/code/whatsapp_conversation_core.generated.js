@@ -94,8 +94,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_03',
-  built_at: '2026-12-03T19:26:27.852Z',
-  core_sha256: 'c936d73d57527e3ac9759d82de7f3f0aa1b2759a1cd2d6858e861e0f7cc29395',
+  built_at: '2026-12-03T19:59:03.646Z',
+  core_sha256: '7f4e956b607308adec58fff5de7f2ff95b2cfcc28298a5e3ac52b75340f1d879',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -7701,7 +7701,7 @@ function salesNameVerified(state = {}) {
   return state.name_verified === true;
 }
 function salesFinancingDocumentSatisfied(field, state = {}, documentStatus = {}, requiredInformation = {}) {
-  if (field === 'full_name') return groundingIsFullName(state.customer_name) || documentStatus.full_name_received === true;
+  if (field === 'full_name') return (groundingIsFullName(state.customer_name) && salesNameVerified(state)) || documentStatus.full_name_received === true;
   if (field === 'identity_document_photo') {
     if (documentStatus.identity_document_photo_received !== true) return false;
     const allowed = Array.isArray(requiredInformation[field]?.one_of) ? requiredInformation[field].one_of : [];
@@ -16275,16 +16275,22 @@ async function salesClassifyImages(context, rows, history = []) {
 function salesDocumentStatus(documents = [], state = {}) {
   const empty = {
     cpf_received: false, cnh_received: false, birth_date_received: false, full_name_received: false,
+    identity_document_photo_received: false, identity_document_types: [],
     identity_conflict: false, identity_unbound: false
   };
   const rows = (Array.isArray(documents) ? documents : []).filter(row => row && row.readable !== false)
-    .map(row => row.extracted || row).filter(Boolean).map(d => ({
-      cpf: salesValidCpf(d.cpf) || '',
-      cnh: /^\d{11}$/.test(String(d.cnh || '').replace(/\D/g, '')) ? String(d.cnh).replace(/\D/g, '') : '',
-      name: groundingIsFullName(d.name) ? normalizeText(d.name).trim().replace(/\s+/g, ' ') : '',
-      birth_date: salesBirthDate(d.birth_date) || '',
-      scoped_text: d.source === 'customer_text' && d.identity_scope === 'current_applicant',
-    })).filter(d => d.cpf || d.cnh || d.name || d.birth_date);
+    .map(row => {
+      const d = row.extracted && typeof row.extracted === 'object' ? row.extracted : row;
+      const customerText = row.source === 'customer_text' || d.source === 'customer_text';
+      return {
+        cpf: salesValidCpf(d.cpf) || '',
+        cnh: /^\d{11}$/.test(String(d.cnh || '').replace(/\D/g, '')) ? String(d.cnh).replace(/\D/g, '') : '',
+        name: groundingIsFullName(d.name) ? normalizeText(d.name).trim().replace(/\s+/g, ' ') : '',
+        birth_date: salesBirthDate(d.birth_date) || '',
+        customer_text: customerText,
+        scoped_text: customerText && (d.identity_scope === 'current_applicant' || row.identity_scope === 'current_applicant'),
+      };
+    }).filter(d => d.cpf || d.cnh || d.name || d.birth_date);
   if (!rows.length) return empty;
   // Never assemble separate persons into one ready application. A conflict needs
   // review/correction; the workflow cannot choose which document belongs to whom.
@@ -16307,22 +16313,19 @@ function salesDocumentStatus(documents = [], state = {}) {
     }
   }
   if (linked.size !== rows.length) return { ...empty, identity_unbound: true };
-  const identityTypes = [];
-  if (rows.some(d => d.cnh)) identityTypes.push('cnh');
-  if (rows.some(d => d.cpf)) identityTypes.push('cpf');
   // Dado digitado no chat (CPF ou nascimento) também vira linha kind 'document', mas não é foto:
   // não cumpre identity_document_photo, que o tenant configura com format 'photo'.
-  const hasPhotoDoc = (Array.isArray(documents) ? documents : []).some(row =>
-    row && row.readable !== false && (row.extracted || row).source !== 'customer_text'
-    && (row.kind === 'document' || row.source === 'document_photo' || (row.extracted && (row.extracted.cnh || row.extracted.cpf)))
-  );
+  const photoRows = rows.filter(d => !d.customer_text);
+  const identityTypes = [];
+  if (photoRows.some(d => d.cnh)) identityTypes.push('cnh');
+  if (photoRows.some(d => d.cpf)) identityTypes.push('cpf');
   return {
     ...empty,
     cpf_received: rows.some(d => d.cpf),
     cnh_received: rows.some(d => d.cnh),
     birth_date_received: rows.some(d => d.birth_date),
     full_name_received: rows.some(d => d.name),
-    identity_document_photo_received: hasPhotoDoc && identityTypes.length > 0,
+    identity_document_photo_received: identityTypes.length > 0,
     identity_document_types: identityTypes,
   };
 }
