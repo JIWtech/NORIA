@@ -195,6 +195,45 @@ test('C2: Appointments renderiza sem erro quando schedule.units e schedule.servi
   }
 });
 
+// Regressão 21/11 (890af06): sem appointment_scheduling, a aba trocava o formulário por "Agenda não configurada" e o
+// I&C Salon, que usa agenda manual, deixou de lançar agendamentos. O banco aceita o lançamento manual nesse caso
+// (magia_appointment_capacity_guard só atua com a agenda configurada).
+test('agenda manual: sem agenda configurada a aba mostra o formulário com título, início e fim', () => {
+  const { Appointments } = loadAppointmentsModule();
+  schedulingCacheByTenant.set('tenant-manual', { enabled: false, tenantId: 't-manual' });
+  try {
+    const html = renderToStaticMarkup(
+      React.createElement(Appointments, { appointments: [], conversations: [], tenantSlug: 'tenant-manual', ready: true }),
+    );
+    assert.doesNotMatch(html, /Agenda não configurada/);
+    assert.match(html, /Título/);
+    assert.match(html, /Início/);
+    assert.match(html, /Fim/);
+    assert.match(html, /Salvar agendamento/);
+    assert.doesNotMatch(html, /Unidade/);
+  } finally {
+    schedulingCacheByTenant.delete('tenant-manual');
+  }
+});
+
+test('agenda manual: o envio exige título e início; com agenda configurada exige unidade, serviço, horário livre e contato', () => {
+  const { appointmentFormReady } = loadAppointmentsModule();
+  const manual = { schedule: { enabled: false }, title: 'Corte', startsAt: '2026-12-04T10:00' };
+  assert.equal(appointmentFormReady(manual), true);
+  assert.equal(appointmentFormReady({ ...manual, startsAt: '' }), false);
+  assert.equal(appointmentFormReady({ ...manual, title: '   ' }), false);
+  assert.equal(appointmentFormReady({ ...manual, schedule: null }), false);
+
+  const scheduled = {
+    schedule: { enabled: true }, unitId: 'u1', serviceId: 's1', localDate: '2026-12-04', localTime: '10:00',
+    availableTimes: ['10:00'], contactName: 'Maria Silva',
+  };
+  assert.equal(appointmentFormReady(scheduled), true);
+  assert.equal(appointmentFormReady({ ...scheduled, localTime: '11:00' }), false);
+  assert.equal(appointmentFormReady({ ...scheduled, contactName: ' ' }), false);
+  assert.equal(appointmentFormReady({ ...scheduled, unitId: '' }), false);
+});
+
 test('C2: select de conversas diferencia canais com o mesmo externalConversationId sem quebrar o salvamento', () => {
   const {
     conversationSelectKey,

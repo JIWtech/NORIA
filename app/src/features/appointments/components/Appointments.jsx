@@ -72,6 +72,16 @@ export function findConversationForInitialData(conversations = [], initialData =
   return matches.length === 1 ? matches[0] : null;
 }
 
+// Com agenda configurada, a reserva exige unidade, serviço, um horário livre e o contato. Sem ela, vale a agenda manual
+// (título e início), que o banco aceita: magia_appointment_capacity_guard só atua com appointment_scheduling ligado.
+export function appointmentFormReady({
+  schedule, title = '', startsAt = '', unitId = '', serviceId = '', localDate = '', localTime = '', availableTimes = [], contactName = '',
+}) {
+  if (!schedule) return false;
+  if (!schedule.enabled) return Boolean(title.trim() && startsAt);
+  return Boolean(unitId && serviceId && localDate && localTime && availableTimes.includes(localTime) && contactName.trim());
+}
+
 export function buildAppointmentPayloadFromSelection({
   title = '',
   contactName = '',
@@ -197,6 +207,9 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
     [appointments, timeZone, searchQuery, appointmentNow],
   );
   const visibleCount = sections.reduce((total, section) => total + section.items.length, 0);
+  const formReady = appointmentFormReady({
+    schedule, title, startsAt, unitId, serviceId, localDate, localTime, availableTimes, contactName,
+  });
 
   async function finishDialog(message) {
     setEditing(null);
@@ -268,7 +281,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!schedule?.enabled || !unitId || !serviceId || !localDate || !localTime || !availableTimes.includes(localTime) || !contactName.trim()) return;
+    if (!formReady) return;
     setSaving(true);
     setStatus('');
     try {
@@ -318,8 +331,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
             <small className="muted">Carregando agenda…</small>
           </div>
         )}
-        {schedule && !schedule.enabled && <p role="status">Agenda não configurada. Configure a agenda antes de criar uma reserva.</p>}
-        {schedule?.enabled &&
+        {schedule &&
         <form className="form-grid" onSubmit={handleSubmit}>
           {schedule?.enabled ? <div className="form-row-two">
             <label className="appointment-field-label"><span className="appointment-label-text">Unidade</span><NoriaSelect value={unitId} onValueChange={setUnitId} options={Object.entries(schedule.units || {}).map(([id, unit]) => ({ value: id, label: unit?.name || id }))} placeholder="Selecione" icon={Building2} className="appointment-select" /></label>
@@ -356,7 +368,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
           </div>}
           <label className="textarea-label appointment-field-label"><span className="appointment-label-text">Observações</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Detalhes internos do atendimento." /></label>
           <div className="header-actions appointment-save-row">
-            <button className="primary-button" type="submit" disabled={saving || checking || !unitId || !serviceId || !localDate || !availableTimes.includes(localTime) || !contactName.trim()}><CalendarCheck size={16} /> Salvar agendamento</button>
+            <button className="primary-button" type="submit" disabled={saving || checking || !formReady}><CalendarCheck size={16} /> Salvar agendamento</button>
             <small>{status}</small>
           </div>
         </form>}
