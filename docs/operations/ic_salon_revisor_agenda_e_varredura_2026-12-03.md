@@ -1,12 +1,12 @@
 # I&C Salon: revisor, aba de agendamentos e varredura de todos os tenants — 03/12/2026
 
-Horários em Brasília. As consultas de produção (Supabase, logs e n8n) foram só de leitura. Nenhuma mensagem foi reenviada, nenhuma fila foi liberada, nenhuma configuração ou função do banco foi alterada e nenhum workflow foi publicado.
+Horários em Brasília. As consultas de produção (Supabase, logs e n8n) foram só de leitura. Nenhuma mensagem foi reenviada, nenhuma fila foi liberada e nenhuma configuração ou função do banco foi alterada. A única escrita em produção foi a publicação do workflow do I&C Salon, autorizada pelo responsável (ver [Publicação do I&C Salon](#publicação-do-ic-salon-14h48)).
 
 ## O que foi feito
 
 | Commit | Mudança | Situação |
 | --- | --- | --- |
-| `1e8b936` | `clients/ic_saloon/conversation_adapter.cjs`: as revisões do turno somam no máximo 40 s, contados do início do nó | Em `dev` (origin). **Workflows do I&C Salon (`yxdKP0PeskDMUFSo`) e do Rharo (`dH6kDxJtiAIKjK0r`) ainda não publicados no n8n** |
+| `1e8b936` | `clients/ic_saloon/conversation_adapter.cjs`: as revisões do turno somam no máximo 40 s, contados do início do nó | Em `dev` (origin). **I&C Salon (`yxdKP0PeskDMUFSo`) publicado às 14h48.** Rharo (`dH6kDxJtiAIKjK0r`) ainda não publicado |
 | `37f0647` | Aba Agendamentos: tenant sem agenda configurada volta a ter o formulário manual (título, início e fim) | Em `dev` (origin). Painel ainda não promovido para `prod` |
 
 ### Revisor do I&C Salon e do Rharo
@@ -68,8 +68,21 @@ Os registros em revisão do NB Bronze (6) e do Gênesis (102) são de outubro e 
 - `test_build_noria_workflows.cjs`, `test_noria_engine_subworkflow.cjs` e `test_export_fixes_salon_nubia.cjs` dependem dos exports locais, que estão no `.gitignore` e ausentes nesta máquina. Com os exports baixados do n8n, o primeiro acusa uma divergência anterior: `binaryMode: 'separate'` existe no workflow do salão e não no do Rharo. A comparação do build com a versão ativa do salão mostra só o perfil do tenant, o prazo de 40 s e metadados.
 - A tela de agendamentos não foi conferida visualmente: o preview exige login.
 
-## Publicação e rollback
+## Publicação do I&C Salon (14h48)
 
-- **Publicar (exige autorização):** gerar com `scripts/build_noria_workflows.cjs` e publicar `yxdKP0PeskDMUFSo` e `dH6kDxJtiAIKjK0r`. Depois, conferir em `gemini_tenant_budget_reservations` e em `channel_events` se o `technical_error` parou no I&C Salon e no Rharo.
+Autorizada pelo responsável só para o I&C Salon. Rharo, migração do banco e painel ficaram de fora.
+
+- **Build:** `scripts/build_noria_workflows.cjs` a partir de `677842b`, com `NORIA_BUILD_OUT_DIR` numa pasta de trabalho que recebeu os exports baixados do n8n. Os exports do repositório estão ausentes nesta máquina.
+- **Conferência antes de publicar:**
+  - Conexões, settings e os 2 nós iguais à versão no ar; só muda o jsCode de "CORE | Motor conversacional".
+  - O código novo compila.
+  - A versão no ar era a mesma do backup, sem rascunho pendente.
+- **O que entrou além do prazo de 40 s:** a refatoração por perfil de tenant (`aa4e106`), que ainda não rodava em produção, nem no Rharo. Ela troca os valores fixos (tenant, slug, `ic_saloon`, rótulo "I&C SALON", prefixo `ic_salon_extra:`) pelos mesmos valores lidos de `SALON_TENANT_PROFILE`. Também mudaram os metadados do build (`core_revision` de 01/12), que só vão para a auditoria. O restante do código é idêntico.
+- **Versões:** `2f94ee7f-ab06-4333-8fc0-52a9430b26f9` → `bafb38a4-d724-4b5d-a3ce-63582ab7b1d7`. Depois do PUT, a versão foi ativada e o código ativo conferido por hash (`eb8b7796cd0f` → `6eb46cf5201c`). Esta é a versão esperada para a próxima publicação (`--expect=yxdKP0PeskDMUFSo:bafb38a4`).
+- **Rollback:** reativar `2f94ee7f-ab06-4333-8fc0-52a9430b26f9` no histórico do n8n.
+
+## Próximas publicações e rollback
+
+- **Rharo (exige autorização):** gerar com `scripts/build_noria_workflows.cjs` e publicar `dH6kDxJtiAIKjK0r`. Depois, conferir em `gemini_tenant_budget_reservations` e em `channel_events` se o `technical_error` parou.
 - **Rollback dos workflows:** reativar no histórico do n8n a versão ativa anterior à publicação.
 - **Rollback do código:** `git revert 1e8b936` (revisor) e `git revert 37f0647` (agenda). Nenhum dos dois toca schema ou dados.
