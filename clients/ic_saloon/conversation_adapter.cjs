@@ -1,9 +1,16 @@
 const { createPriceGuard } = require('./price_guard.cjs');
+const { validateTenantProfile } = require('./tenant_profiles.cjs');
 
 // Tenant-side adapter. The shared engine is embedded verbatim by the local builder.
-function createSalonHelpers(helpers, input, env) {
-  const tenant = '76aff8a0-0466-42b9-a80d-db186ff3d8bd';
-  if (input.tenant_id !== tenant || input.tenant_slug !== 'ic_salon' || input.instance !== 'ic_saloon'
+function createSalonHelpers(helpers, input, env, profile) {
+  // Validação repetida de tenant_profiles.cjs: createSalonHelpers é serializada com toString() para o n8n, sem require.
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)
+      || ['tenant_id', 'tenant_slug', 'instance', 'label', 'extra_lease_prefix'].some(
+        key => typeof profile[key] !== 'string' || !profile[key].trim())) {
+    throw Error('TENANT_ENGINE_PROFILE_INVALID');
+  }
+  const tenant = profile.tenant_id;
+  if (input.tenant_id !== tenant || input.tenant_slug !== profile.tenant_slug || input.instance !== profile.instance
       || input.noria_engine_phase !== 'single' || !input.remoteJid) {
     throw Error('IC_SALON_ADAPTER_SCOPE_INVALID');
   }
@@ -397,7 +404,7 @@ function createSalonHelpers(helpers, input, env) {
     const query = options.method === 'GET' && [db + '/rest/v1/channel_events', db + '/rest/v1/tenant_settings'].includes(address)
       ? splitAddress(options.url).query : null;
     if (options.method === 'GET' && address === db + '/rest/v1/channel_events'
-        && query.get('tenant_slug') === 'eq.ic_salon'
+        && query.get('tenant_slug') === 'eq.' + profile.tenant_slug
         && query.get('channel_type') === 'eq.whatsapp'
         && query.get('external_conversation_id') === 'eq.' + input.remoteJid
         && query.get('select') === '*' && ['50', '251'].includes(query.get('limit'))) {
@@ -471,7 +478,7 @@ function createSalonHelpers(helpers, input, env) {
     const parts = options.body.system_instruction.parts;
     // No reparo a regra "devolva somente a tag" sai do contexto: com ela o modelo repetia a tag e o reparo voltava vazio.
     const buildContext = repair => [
-      'REGRA DO I&C SALON PARA ESTE TURNO: antes de perguntar o nome, confira as falas do cliente no bloco NOMES DO ATENDIMENTO.',
+      'REGRA DO ' + profile.label + ' PARA ESTE TURNO: antes de perguntar o nome, confira as falas do cliente no bloco NOMES DO ATENDIMENTO.',
       'Nome com pelo menos um sobrenome já é nome completo (duas ou mais palavras de nome, como “Maria Souza” ou “Ana Paula Lima”): não peça de novo o nome nem o sobrenome.',
       'Quando o pedido atual for para a própria pessoa, uma fala anterior que contém o nome completo pode preencher o campo nome',
       'da tag mesmo fora das últimas mensagens. A mensagem atual prevalece para terceiros e correções.',
@@ -898,12 +905,21 @@ function createSalonHelpers(helpers, input, env) {
   });
 }
 
-function wrapSalonEngine(coreCode) {
+function wrapSalonEngine(coreCode, profile) {
+  const resolved = validateTenantProfile(profile);
   if (!coreCode.includes('const NORIA_NODE_PHASE') || !coreCode.includes('const helpers = this.helpers;')) {
     throw Error('IC_SALON_ENGINE_SOURCE_INCOMPATIBLE');
   }
-  return createPriceGuard.toString() + '\n' + createSalonHelpers.toString()
-    + '\nconst salonHelpers = createSalonHelpers(this.helpers, $json, $env);\n'
+  const embeddedProfile = {
+    tenant_id: resolved.tenant_id,
+    tenant_slug: resolved.tenant_slug,
+    instance: resolved.instance,
+    label: resolved.label,
+    extra_lease_prefix: resolved.extra_lease_prefix,
+  };
+  return 'const SALON_TENANT_PROFILE = Object.freeze(' + JSON.stringify(embeddedProfile) + ');\n'
+    + createPriceGuard.toString() + '\n' + createSalonHelpers.toString()
+    + '\nconst salonHelpers = createSalonHelpers(this.helpers, $json, $env, SALON_TENANT_PROFILE);\n'
     + 'return await (async function () {\n' + coreCode + '\n}).call({helpers: salonHelpers});\n';
 }
 

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { wrapSalonEngine } = require('./conversation_adapter.cjs');
+const { wrapSalonEngine, createSalonHelpers } = require('./conversation_adapter.cjs');
+const { TENANT_PROFILES } = require('./tenant_profiles.cjs');
 
 const tenant = '76aff8a0-0466-42b9-a80d-db186ff3d8bd';
 const chat = '5511000000000@s.whatsapp.net';
@@ -43,7 +44,7 @@ const input = {
   },
 };
 const AsyncFn = Object.getPrototypeOf(async function () {}).constructor;
-const execute = AsyncFn('$json', '$env', wrapSalonEngine(core));
+const execute = AsyncFn('$json', '$env', wrapSalonEngine(core, TENANT_PROFILES.ic_salon));
 // Variante com o orçamento diário do motor (geminiRateRpc / geminiTenantBudget), como no script publicado.
 // O motor roda numa função interna: só enxerga o adaptador por helpers e registra a reserva por setGeminiExtraReservation.
 const budgetCore = core.replace('const helpers = this.helpers;', [
@@ -58,7 +59,7 @@ const budgetCore = core.replace('const helpers = this.helpers;', [
   '}',
   'helpers.setGeminiExtraReservation(reserveGeminiExtraCall);',
 ].join('\n'));
-const executeWithBudget = AsyncFn('$json', '$env', wrapSalonEngine(budgetCore));
+const executeWithBudget = AsyncFn('$json', '$env', wrapSalonEngine(budgetCore, TENANT_PROFILES.ic_salon));
 const reply = (text, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] });
 const okVerdict = { allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
   claims_registration: false, claims_availability: false, price_unrequested: false,
@@ -1229,4 +1230,155 @@ test('sinal por falta anterior chega ao modelo sem a chave Pix e o titular do ca
   const system = result.generations[0].map(part => part.text).join(' ');
   assert.match(system, /sinal de 50% via Pix/);
   assert.doesNotMatch(system, /sentinela@example\.invalid|Titular Sentinela/);
+});
+
+test('adaptador exige perfil válido em wrapSalonEngine e createSalonHelpers (sem caminho implícito)', () => {
+  for (const badProfile of [undefined, null, {}, { tenant_id: 'x' }, { ...TENANT_PROFILES.ic_salon, label: '   ' }]) {
+    assert.throws(() => wrapSalonEngine(core, badProfile), /TENANT_ENGINE_PROFILE_INVALID/);
+    assert.throws(() => createSalonHelpers({ httpRequest: async () => [] }, input, { SUPABASE_URL: base }, badProfile),
+      /TENANT_ENGINE_PROFILE_INVALID/);
+  }
+  // Mesmo dentro do código gerado (com SALON_TENANT_PROFILE no escopo), createSalonHelpers sem o 4º argumento falha fechado.
+  const wrapped = wrapSalonEngine(core, TENANT_PROFILES.ic_salon);
+  const helpersSrc = wrapped.slice(0, wrapped.indexOf('const salonHelpers = createSalonHelpers('));
+  const m = { exports: {} };
+  new Function('module', helpersSrc + '\nmodule.exports = { createSalonHelpers };')(m);
+  assert.throws(() => m.exports.createSalonHelpers({ httpRequest: async () => [] }, input, { SUPABASE_URL: base }),
+    /TENANT_ENGINE_PROFILE_INVALID/);
+});
+
+test('perfil Rharo: isola identidade, filtra evidência por tenant_slug=eq.rharo, usa rótulo próprio e mantém prazo do revisor (55 s / 120 s)', async () => {
+  const rharo = TENANT_PROFILES.rharo;
+  const rharoExecute = AsyncFn('$json', '$env', wrapSalonEngine(core, rharo));
+  const rharoInput = {
+    tenant_id: rharo.tenant_id, tenant_slug: rharo.tenant_slug, instance: rharo.instance,
+    remoteJid: chat, noria_engine_phase: 'single',
+    calls: [
+      { method: 'GET', url: base + '/rest/v1/tenant_settings?select=*&tenant_id=eq.' + rharo.tenant_id },
+      { method: 'GET', url: base + '/rest/v1/channel_events?select=*&tenant_slug=eq.rharo&channel_type=eq.whatsapp'
+        + '&external_conversation_id=eq.' + encodeURIComponent(chat) + '&created_at=gt.2026-11-10T00%3A00%3A00Z&limit=50' },
+    ],
+    modelRequest: {
+      method: 'POST', url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent',
+      body: {
+        system_instruction: { parts: [{ text: 'AGENDAMENTOS CONHECIDOS PELO SISTEMA\nREGRAS OPERACIONAIS CURTAS' }] },
+        contents: [{ role: 'user', parts: [{ text: 'Quero marcar corte para mim.' }] }],
+      },
+    },
+  };
+
+  // Isolamento cruzado: Rharo rejeita Salon e Salon rejeita Rharo.
+  await assert.rejects(rharoExecute.call({ helpers: { httpRequest: async () => [] } },
+    { ...rharoInput, tenant_id: TENANT_PROFILES.ic_salon.tenant_id, tenant_slug: 'ic_salon', instance: 'ic_saloon' },
+    { SUPABASE_URL: base }), /IC_SALON_ADAPTER_SCOPE_INVALID/);
+  await assert.rejects(execute.call({ helpers: { httpRequest: async () => [] } },
+    rharoInput, { SUPABASE_URL: base }), /IC_SALON_ADAPTER_SCOPE_INVALID/);
+
+  const seenEvidenceQueries = [];
+  const seenInstructions = [];
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
+  const isReview = options => String(options.body?.system_instruction?.parts?.[0]?.text || '').startsWith('Valide a resposta do salão');
+
+  const runRharo = async (stepMs) => {
+    const realNow = Date.now;
+    let clock = realNow.call(Date);
+    Date.now = () => clock;
+    const timeouts = [];
+    let repairIndex = 0;
+    const repairs = ['Seja bem-vinda de novo! Qual horário?', 'Bem-vinda! Qual horário?'];
+    try {
+      const output = await rharoExecute.call({ helpers: { async httpRequest(options) {
+        const url = new URL(options.url);
+        if (url.pathname.endsWith('tenant_settings')) return [{ settings }];
+        if (url.pathname.endsWith('channel_events')) {
+          if (url.searchParams.get('limit') === '50') return [];
+          seenEvidenceQueries.push(url.searchParams);
+          assert.equal(url.searchParams.get('tenant_id'), 'eq.' + rharo.tenant_id);
+          assert.equal(url.searchParams.get('tenant_slug'), 'eq.rharo');
+          return [{ id: 'ev-rharo-1', message_text: name }];
+        }
+        if (url.pathname.endsWith('appointments')) return [];
+        const system = options.body.system_instruction.parts[0].text;
+        if (isReview(options)) {
+          timeouts.push(options.timeout);
+          clock += stepMs;
+          return reply(JSON.stringify({ ...okVerdict, style_violation: true }));
+        }
+        seenInstructions.push(system);
+        if (options.body.system_instruction.parts.length === 2) {
+          return reply('Seja muito bem-vinda! Qual horário você prefere para o corte?');
+        }
+        return reply(repairs[Math.min(repairIndex++, repairs.length - 1)]);
+      } } }, rharoInput, { SUPABASE_URL: base });
+      assert.equal(output.diagnostics.adapter_outcome, 'review_handoff');
+    } finally {
+      Date.now = realNow;
+    }
+    return timeouts;
+  };
+
+  assert.deepEqual(await runRharo(0), [55000, 55000, 55000]);
+  assert.deepEqual(await runRharo(50000), [55000, 55000, 20000]);
+  assert.ok(seenEvidenceQueries.length >= 1);
+  assert.match(seenInstructions[0], /REGRA DO RHARO PARA ESTE TURNO:/);
+  assert.doesNotMatch(seenInstructions[0], /REGRA DO I&C SALON PARA ESTE TURNO:/);
+});
+
+test('salon_engine.js reserveGeminiExtraCall usa o prefixo do lease extra do perfil embutido e falha fechado sem perfil', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const engineSource = fs.readFileSync(path.join(__dirname, 'salon_engine.js'), 'utf8').replace(/\r\n/g, '\n');
+  const startErr = engineSource.indexOf('function geminiControlError(');
+  const endErr = engineSource.indexOf('\nfunction checkGeminiCircuitBreaker(', startErr);
+  const startRes = engineSource.indexOf('let geminiExtraReservations = 0;');
+  const endRes = engineSource.indexOf('\nasync function releaseGeminiConcurrencySlot(', startRes);
+  const reserveSnippet = [
+    'const NORIA_NODE_PHASE = $json.noria_engine_phase;',
+    'const helpers = this.helpers;',
+    'const geminiTenantBudget = { tenant_id: $json.tenant_id, daily_limit: 100 };',
+    "async function geminiRateRpc(name, body) { return helpers.httpRequest({ method: 'POST', url: 'https://db.test/rest/v1/rpc/' + name, body }); }",
+    engineSource.slice(startErr, endErr),
+    engineSource.slice(startRes, endRes),
+    'helpers.setGeminiExtraReservation(reserveGeminiExtraCall);',
+    'for (const options of $json.calls) await helpers.httpRequest(options);',
+    'return await helpers.httpRequest($json.modelRequest);',
+  ].join('\n');
+
+  for (const [profile, expectedPrefix] of [[TENANT_PROFILES.ic_salon, /^ic_salon_extra:/], [TENANT_PROFILES.rharo, /^rharo_extra:/]]) {
+    const fn = AsyncFn('$json', '$env', wrapSalonEngine(reserveSnippet, profile));
+    const leases = [];
+    await fn.call({ helpers: { async httpRequest(options) {
+      const url = String(options.url);
+      if (url.includes('/rpc/magia_gemini_reserve')) {
+        leases.push(options.body.p_lease_id);
+        return { allowed: true };
+      }
+      if (url.includes('/rest/v1/tenant_settings')) return [{ settings: { appointment_request: {}, price_rejection_template: priceFallback } }];
+      if (url.includes('/rest/v1/')) return [];
+      if (options.body.system_instruction.parts[0].text.startsWith('Valide a resposta do salão')) {
+        return reply(JSON.stringify(okVerdict));
+      }
+      return reply('Tudo bem, como posso ajudar?');
+    } } }, {
+      tenant_id: profile.tenant_id, tenant_slug: profile.tenant_slug, instance: profile.instance,
+      remoteJid: chat, noria_engine_phase: 'single',
+      calls: [
+        { method: 'GET', url: base + '/rest/v1/tenant_settings?select=*&tenant_id=eq.' + profile.tenant_id },
+        { method: 'GET', url: base + '/rest/v1/channel_events?select=*&tenant_slug=eq.' + profile.tenant_slug + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeURIComponent(chat) + '&limit=50' },
+      ],
+      modelRequest: input.modelRequest,
+    }, { SUPABASE_URL: base });
+    assert.ok(leases.length >= 1, profile.tenant_slug);
+    assert.ok(leases.every(id => expectedPrefix.test(id)), JSON.stringify(leases));
+  }
+
+  // Sem SALON_TENANT_PROFILE embutido, reserveGeminiExtraCall falha fechado (sem padrão silencioso).
+  const standalone = AsyncFn('$json', [
+    'const geminiTenantBudget = { tenant_id: "t", daily_limit: 100 };',
+    'const geminiRateRpc = async () => ({ allowed: true });',
+    engineSource.slice(startErr, endErr),
+    engineSource.slice(startRes, endRes),
+    'return await reserveGeminiExtraCall("gemini-test", 10);',
+  ].join('\n'));
+  await assert.rejects(standalone({}), /GEMINI_RATE_CONTROL_UNAVAILABLE/);
 });

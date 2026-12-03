@@ -10,4 +10,5 @@ module.exports = {
   // Motor próprio, sem EXT de decisão: o nó do Salon é o motor + o adaptador do tenant (adaptadores/salon.cjs).
   // A pasta do cliente no repositório tem outro nome que o slug.
   ic_salon: { ext: null, pasta: 'ic_saloon' },
+  rharo: { ext: null, pasta: 'rharo' },
 };

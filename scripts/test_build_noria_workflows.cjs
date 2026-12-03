@@ -3,7 +3,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
+const { createRequire } = require('node:module');
 
 const root = path.resolve(__dirname, '..');
 const exportsDir = process.env.NORIA_TEST_EXPORTS_DIR || path.join(root, 'n8n/workflows');
@@ -30,7 +33,8 @@ try {
     'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
     'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js',
     'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
-    'n8n/sources/joyeria_extension.js', 'clients/ic_saloon/salon_engine.js', 'clients/ic_saloon/conversation_adapter.cjs',
+    'n8n/sources/joyeria_extension.js', 'clients/ic_saloon/salon_engine.js', 'clients/ic_saloon/tenant_profiles.cjs',
+    'clients/ic_saloon/conversation_adapter.cjs',
     'clients/ic_saloon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
     'n8n/sources/shared/tenant_identity.js', 'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
@@ -39,6 +43,18 @@ try {
   ];
   assert.deepEqual(Object.keys(manifest.source_sha256).sort(), expected.sort());
   for (const file of expected) assert.equal(manifest.source_sha256[file], sha(path.join(root, file)), file);
+  const rharoRel = 'n8n/workflows/NORIA-EXT-Rharo-Atendimento-e-Agendamentos--dH6kDxJtiAIKjK0r.json';
+  assert.ok(manifest.artifacts.includes(rharoRel), 'manifesto deve incluir o workflow do Rharo');
+  const rharoWf = JSON.parse(fs.readFileSync(path.join(out, rharoRel), 'utf8'));
+  const salonWf = JSON.parse(fs.readFileSync(path.join(out, 'n8n/workflows/NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json'), 'utf8'));
+  assert.equal(rharoWf.id, 'dH6kDxJtiAIKjK0r');
+  assert.equal(rharoWf.name, 'NORIA EXT | Rharo | Atendimento e Agendamentos');
+  assert.deepEqual(rharoWf.settings, salonWf.settings);
+  assert.deepEqual(rharoWf.connections, salonWf.connections);
+  assert.deepEqual(rharoWf.nodes.map(n => n.name), salonWf.nodes.map(n => n.name));
+  const routerWf = JSON.parse(fs.readFileSync(path.join(out, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
+  const selector = routerWf.nodes.find(n => n.name === 'CORE | Motor conversacional único')?.parameters?.workflowId?.value;
+  assert.ok(selector && selector.includes('yxdKP0PeskDMUFSo') && selector.includes('dH6kDxJtiAIKjK0r'));
   const first = fs.readFileSync(manifestPath, 'utf8');
   run();
   assert.equal(fs.readFileSync(manifestPath, 'utf8'), first, 'Build repetido alterou metadados');
@@ -46,3 +62,55 @@ try {
 } finally {
   fs.rmSync(out, { recursive: true, force: true });
 }
+
+test('um perfil extra em tenant_profiles gera o workflow e a rota sem nenhuma outra edição no build', () => {
+  const builderPath = path.join(root, 'scripts/build_noria_workflows.cjs');
+  const builder = fs.readFileSync(builderPath, 'utf8');
+  const builderRequire = createRequire(builderPath);
+  const profilesModule = require('../clients/ic_saloon/tenant_profiles.cjs');
+  const extraProfile = Object.freeze({
+    tenant_id: 'cccccccc-1111-4222-8333-444444444444',
+    tenant_slug: 'extra_teste',
+    instance: 'inst_extra',
+    label: 'EXTRA TESTE',
+    extra_lease_prefix: 'extra_teste_extra:',
+    workflow_id: 'WfExtraTeste1234',
+    workflow_name: 'NORIA EXT | Extra Teste | Atendimento e Agendamentos',
+    workflow_file: 'n8n/workflows/NORIA-EXT-Extra-Teste--WfExtraTeste1234.json',
+  });
+  const writes = new Map();
+  const fileKey = file => path.resolve(String(file));
+  const virtualFs = {
+    existsSync: file => writes.has(fileKey(file)) || fs.existsSync(file),
+    readFileSync(file, options) {
+      if (!writes.has(fileKey(file))) return fs.readFileSync(file, options);
+      const bytes = writes.get(fileKey(file));
+      const encoding = typeof options === 'string' ? options : options?.encoding;
+      return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+    },
+    writeFileSync(file, value) { writes.set(fileKey(file), Buffer.from(value)); },
+  };
+  vm.runInNewContext(builder, {
+    __dirname: path.join(root, 'scripts'), __filename: builderPath, Date, process: { env: { NORIA_RETAIL_EXT_WORKFLOW_ID: 'vE8rPAAdzkkVzPBG' } },
+    console: { log() {}, warn() {} },
+    require: name => name === 'node:fs' ? virtualFs
+      : name === '../clients/ic_saloon/tenant_profiles.cjs'
+        ? { ...profilesModule, TENANT_PROFILES: Object.freeze({ ...profilesModule.TENANT_PROFILES, extra_teste: extraProfile }) }
+        : builderRequire(name),
+  }, { filename: builderPath, timeout: 15000 });
+
+  const extraWf = JSON.parse(virtualFs.readFileSync(path.join(root, extraProfile.workflow_file), 'utf8'));
+  assert.equal(extraWf.id, extraProfile.workflow_id);
+  assert.equal(extraWf.name, extraProfile.workflow_name);
+  const extraCode = extraWf.nodes.find(n => n.name === 'CORE | Motor conversacional')?.parameters?.jsCode || '';
+  assert.match(extraCode, /"tenant_slug":"extra_teste"/);
+  assert.match(extraCode, /"extra_lease_prefix":"extra_teste_extra:"/);
+
+  const routerWf = JSON.parse(virtualFs.readFileSync(path.join(root, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
+  const expr = routerWf.nodes.find(n => n.name === 'CORE | Motor conversacional único')?.parameters?.workflowId?.value || '';
+  const choose = new Function('$json', 'return ' + expr.slice(3, -2));
+  assert.equal(choose({ tenant_id: extraProfile.tenant_id, tenant_slug: 'extra_teste', instance: 'inst_extra' }), extraProfile.workflow_id);
+
+  const manifest = JSON.parse(virtualFs.readFileSync(path.join(root, 'n8n/build_manifest.json'), 'utf8'));
+  assert.ok(manifest.artifacts.includes(extraProfile.workflow_file));
+});

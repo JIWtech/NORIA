@@ -240,8 +240,8 @@ function salonAdapter() {
   const code = engineCode(EXPORTS.salon);
   const src = code.slice(0, code.indexOf('const salonHelpers = createSalonHelpers('));
   const m = { exports: {} };
-  new Function('module', src + '\nmodule.exports = { createSalonHelpers };')(m);
-  return m.exports.createSalonHelpers;
+  new Function('module', src + '\nmodule.exports = { createSalonHelpers, SALON_TENANT_PROFILE };')(m);
+  return m.exports;
 }
 
 async function runSalonCreation({ limit }) {
@@ -286,7 +286,8 @@ async function runSalonCreation({ limit }) {
     },
   };
   const input = { tenant_id: tenant, tenant_slug: 'ic_salon', instance: 'ic_saloon', noria_engine_phase: 'single', remoteJid: jid };
-  const salon = salonAdapter()(helpers, input, { SUPABASE_URL: db });
+  const { createSalonHelpers, SALON_TENANT_PROFILE } = salonAdapter();
+  const salon = createSalonHelpers(helpers, input, { SUPABASE_URL: db }, SALON_TENANT_PROFILE);
   const history = db + '/rest/v1/channel_events?select=*&tenant_slug=eq.ic_salon&channel_type=eq.whatsapp&external_conversation_id=eq.'
     + encodeURIComponent(jid) + '&or=(ai_provider.is.null,ai_provider.neq.buffer)&order=created_at.desc,id.desc&limit=' + limit;
   await salon.httpRequest({ method: 'GET', url: history, headers: {} });
