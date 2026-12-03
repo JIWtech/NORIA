@@ -1,221 +1,273 @@
-# Instagram da Noria atendido pela IA, com o Chatwoot como ponte
+# Instagram dos clientes da Noria atendido pela IA, com o Chatwoot como ponte
 
-Data: 02/12/2026. Decisões do dono na conversa de 02/12: Chatwoot como peça fixa da Noria ("ok, pode seguir"),
-fluxo separado do motor do WhatsApp ("então montamos algo separado para o instagram"), primeira versão só no
-Instagram da própria Noria, como modelo ("por enquanto deixaria só no insta da Noria como modelo"), e este
-desenho ("pode seguir com esse plano").
+Decisões do dono:
+- 02/12: Chatwoot como peça fixa da Noria ("ok, pode seguir"); fluxo separado do motor do WhatsApp
+  ("então montamos algo separado para o instagram"); teste local buscando as mensagens no Chatwoot ("2").
+- 03/12: o foco é o cliente, não o Instagram da Noria ("o foco aqui é o cliente conectar ao instagram e ter as
+  mensagens respondidas igual ao whatsapp"); a IA "responde com o prompt e o catálogo de cada cliente e
+  aparece no painel e no Kanban".
+- 03/12: o dono prefere evitar a Meta ao máximo. Sem a API oficial, o único caminho é o login não oficial, com
+  risco alto de bloqueio da conta do cliente; com a API oficial, a Meta fica só do lado da Noria (um app,
+  aprovado uma vez) e o cliente não faz nada na Meta. Este desenho segue a API oficial pelo Chatwoot.
 
 ## Intenção
 
-A Noria quer oferecer atendimento por IA no direct do Instagram, como o ManyChat, sem a API paga de terceiros.
-Antes de abrir para os clientes, o Instagram da própria Noria vira o modelo: as mensagens do direct são
-atendidas pela mesma recepcionista virtual que já atende o WhatsApp da Noria (coleta nome, cargo, setor e
-número de funcionários do comercial e passa para a equipe), as conversas aparecem no painel da Noria e a
-equipe responde por lá.
+Cada cliente da Noria conecta o próprio Instagram profissional pelo painel, como no ManyChat, e as mensagens do
+direct passam a ser respondidas pela IA com o prompt e o catálogo da empresa, aparecendo no painel e no Kanban
+como as do WhatsApp. O cliente não cria nada na Meta nem tem login no Chatwoot.
 
 ## Metas
 
-- Mensagem no direct do Instagram da Noria recebe resposta da IA com o prompt que a Noria já usa no WhatsApp
-  (`tenant_settings.settings.system_prompt`, revisão `noria_recepcao_v1`).
-- A conversa aparece no painel da Noria (Conversas e Kanban) com o ícone do Instagram, em tempo real.
-- Quando a IA marca `[HUMANO_SOLICITADO]`, a conversa vai para "Aguardando humano" e a IA para de responder.
-- A equipe responde pelo painel; a resposta sai no direct e a IA fica parada naquela conversa até ela ser
-  encerrada.
-- Desligar o Instagram da Noria sem mexer no WhatsApp.
+- Cartão "Instagram" em Configurações, ao lado do WhatsApp: status, @ conectado, "Conectar Instagram" e
+  "Desconectar". Só os papéis `owner` e `admin`, e só nas empresas com o Instagram liberado no plano
+  (`settings.instagram_enabled = true`, ligado pela equipe da Noria). *Decisão do construtor:* até a Meta
+  aprovar o app, um cliente comum que clicasse em "Conectar" ganharia uma conta no Chatwoot e um erro da Meta.
+- Conectar: o cliente entra com a conta profissional do Instagram e autoriza. Nada mais.
+- Mensagem no direct recebe resposta da IA com o prompt ativo e o catálogo da empresa.
+- A conversa aparece em Conversas e no Kanban, com o ícone do Instagram, em tempo real.
+- A equipe responde pelo painel; a IA para naquela conversa, como no WhatsApp.
+- Desconectar ou desligar o Instagram de um cliente sem afetar o WhatsApp dele nem os outros clientes.
 
 ## Fora do escopo (primeira versão)
 
-- Cartão "Conectar Instagram" no painel para os clientes. O Instagram da Noria é conectado pelo dono
-  direto no Chatwoot. O cartão entra quando a Noria abrir o canal para clientes, o que também depende da
-  aprovação do app pela Meta (App Review e verificação da empresa).
-- Outros tenants.
-- Agendamento, follow-up, envio de foto do catálogo, áudio e mudanças de coluna além de "Aguardando humano"
-  e "Com humano".
-- Anexos enviados pela equipe no Instagram (o roteador já recusa anexo fora do WhatsApp; continua assim).
+- Funções específicas do motor do WhatsApp: agendamento, follow-up, envio de foto do catálogo, áudio, políticas
+  das EXT (ex.: visita ao showroom da Joyería, sinal do salão).
+- Anexos enviados pela equipe no Instagram (o roteador já recusa anexo fora do WhatsApp).
+- Campanhas para contatos do Instagram.
+- Acompanhar falha de entrega informada pela Meta depois do envio.
+- Importar mensagens anteriores à conexão.
+- O que a Meta pede para aprovar o app (página de política de privacidade, instruções de exclusão de dados,
+  vídeo): fica com o dono, fora deste plano.
+- `n8n/code/broadcast_campaign_worker.js`: não é alterado; o painel deixa de oferecer o Instagram nas campanhas.
 
 ## Anti-metas (falha mesmo que funcione)
 
 - Qualquer mudança no motor do WhatsApp (`n8n/sources/noria_core.js` e o workflow 3N5oN6sxtir9lFrA, exceto
-  o roteador de comandos, ver abaixo) ou no atendimento dos tenants de WhatsApp.
-- Uma mensagem de uma conta ou caixa do Chatwoot chegar a um tenant que não é o dono dela.
-- A IA responder depois que a equipe assumiu, ou responder várias vezes a uma pessoa que mandou a pergunta
-  em pedaços.
-- Campanha (Broadcasts) para contatos do Instagram. A Meta só permite responder até 24 h depois da última
-  mensagem do contato.
-- Token do Chatwoot ou da Meta no navegador, no repositório ou no chat.
-- A IA informar preço ou inventar dado (o prompt já proíbe; o fluxo não pode contornar isso).
+  o roteador de comandos) ou no atendimento de WhatsApp de qualquer tenant.
+- Mensagem, conta ou caixa do Chatwoot de um cliente chegar a outro tenant.
+- A IA responder depois que a equipe assumiu, ou responder a cada pedaço de uma pergunta.
+- A IA prometer o que o Instagram não faz aqui (mandar foto, agendar) ou informar preço fora do catálogo.
+- Token do Chatwoot, da Meta ou do Supabase no navegador, no repositório, no banco ou no chat.
+- Campanha para contatos do Instagram (a Meta só permite responder até 24 h depois da última mensagem do
+  contato).
 
 ## Restrições
 
-- Isolamento por tenant (AGENTS.md, regra 2): o tenant vem do cadastro do canal no Supabase, nunca de um
-  parâmetro da URL ou do corpo da mensagem.
-- Sem hardcode conversacional (regra 3): o que a IA diz vem do prompt da empresa; o código só faz parsing
-  técnico e aplica a marcação `[HUMANO_SOLICITADO]`.
-- Publicar workflow, alterar o Supabase de produção, aplicar migração e mandar mensagem real no Instagram
-  só com autorização explícita do dono, a cada vez.
+- Isolamento por tenant (AGENTS.md, regra 2): o tenant vem do cadastro do canal no Supabase, nunca da URL ou
+  do corpo do webhook.
+- Sem hardcode conversacional (regra 3): o que a IA diz vem do prompt e do catálogo da empresa. O código só
+  acrescenta um aviso técnico do canal (o que ele faz e o limite de tamanho), igual para todos os tenants.
+- Segredos só em variáveis de ambiente do n8n e do Chatwoot.
+- Publicar workflow, alterar o Supabase de produção, aplicar migração e mandar mensagem real no Instagram só
+  com autorização explícita do dono, a cada vez.
 - Gemini real custa dinheiro: testes automatizados usam Gemini falso; testes reais são poucos e em sequência.
-- Regras da Meta: conta do Instagram profissional; resposta só até 24 h depois da última mensagem do contato;
-  enquanto o app da Meta estiver em modo de desenvolvimento, só contas testadoras funcionam.
+- Meta: um app da Noria. Enquanto ele estiver em modo de desenvolvimento, só contas cadastradas como
+  testadoras conectam e são atendidas. Clientes reais dependem da aprovação do app (verificação da empresa
+  pelo CNPJ, política de privacidade publicada, vídeo do atendimento). A conta do cliente precisa ser
+  profissional (empresa ou criador).
 
 ## Abordagens consideradas
 
-1. **Fluxo próprio no n8n, no modelo do Telegram (escolhida pelo dono).** O Chatwoot avisa o n8n, um fluxo
-   separado carrega o prompt e o histórico da empresa, chama o Gemini, responde pelo Chatwoot e grava em
-   `channel_events` com `channel_type = 'instagram'`. Troca: uma lógica de conversa paralela e mais simples
-   que a do WhatsApp, mantida à parte.
-2. **Robô do próprio Chatwoot** (automação por palavra-chave ou a IA dele, paga). Descartada: não usa o
-   prompt da Noria e o atendimento ficaria fora do painel.
-3. **Motor do WhatsApp com o canal parametrizado.** Descartada pelo dono: o motor tem `whatsapp` fixo em ~45
-   consultas e envia direto pela Evolution; mudar isso mexe no atendimento de todos os tenants.
+1. **Fluxo próprio no n8n, no modelo do Telegram (escolhida).** O escopo pedido (prompt, catálogo, painel e
+   Kanban) cabe num fluxo separado; o motor do WhatsApp não é tocado. Troca: as funções específicas do
+   WhatsApp não vêm junto, e há uma lógica de conversa paralela para manter.
+2. **Motor do WhatsApp atendendo também o Instagram.** Necessário só se o Instagram precisar das funções
+   específicas (agendamento, fotos, EXT). Descartada para esta versão: `whatsapp` fixo em ~45 consultas e
+   envio direto pela Evolution; mexe no atendimento de todos os tenants.
+3. **Robô do próprio Chatwoot.** Descartada: não usa o prompt nem o catálogo da empresa, e o atendimento
+   ficaria fora do painel.
+4. **Login não oficial no Instagram (sem a Meta).** Descartada: contra as regras do Instagram, bloqueio
+   frequente das contas automatizadas a partir de servidores e bibliotecas que quebram a cada atualização.
 
 ## Como funciona hoje (o que o desenho aproveita)
 
 - **Banco multicanal.** `channels` tem `type`, `external_id`, `config` e `status`; o WhatsApp tem trava contra
-  instância de dois tenants (`20261127145455_channel_instance_isolation.sql`, função
-  `magia_resolve_whatsapp_channel`, só `service_role`).
+  instância de dois tenants e uma função de resolução só para `service_role`
+  (`20261127145455_channel_instance_isolation.sql`).
 - **Painel.** Lê `channel_events` agrupado por `(channel_type, external_conversation_id)`
   (`conversation_latest_events_light`) e escuta o Realtime de `channel_events`. Já tem filtro, ícone e chip do
   Instagram em Conversas e no Kanban, mostrados quando `instagram` está em `settings.enabled_channels`. A
-  coluna do card vem do último evento (`app/src/services/kanban/cardRouting.js`): `handoff = true` ou
-  `ai_provider = 'human_lock'` leva a "Aguardando humano"; `sender_type = 'agent'` ou
-  `service = 'manual_reply'` leva a "Com humano".
-- **Precedente.** `n8n/code/telegram_multitenant_process.js` (gerado por
-  `scripts/build_telegram_multitenant_workflow.js`): histórico pelos últimos eventos, trava humana
-  (`conversationControl`), fronteira de conversa encerrada, chamada ao Gemini e marcação
-  `[HUMANO_SOLICITADO]`. Serve de modelo de estrutura, não de código a copiar: ele pega o tenant da URL, o que
-  aqui é proibido.
-- **Envio manual.** `n8n/code/command_router.js` já aceita `channel_type = 'instagram'`, mas envia pela Graph
-  API com `INSTAGRAM_PAGE_ACCESS_TOKEN_<SLUG>` (`sendInstagram`). Esse caminho muda para o Chatwoot.
-- **Noria.** Tenant `noria` ativo, WhatsApp ativo, `ai_model = gemini-3.5-flash-lite`,
-  `gemini_daily_limit = 200`, `debounce_window_ms = 12000`, `enabled_channels = ["whatsapp"]`.
-- **Chatwoot.** 4.13.0 em `https://auton8n-chatwoot.tplv5d.easypanel.host`, com onboarding concluído. A
-  caixa do Instagram é criada pelo login empresarial do Instagram; o callback não exige login no Chatwoot e,
-  se a conta já existir, só atualiza o token (conferido no código-fonte).
+  coluna do card vem do último evento (`app/src/services/kanban/cardRouting.js`).
+- **Cartão do WhatsApp** (`app/src/features/integrations/components/WhatsAppConnectionCard.jsx`, comandos
+  `whatsapp_*` no roteador): modelo de cartão, de consulta de status a cada 3 s, de papéis e de mensagens de
+  erro amigáveis.
+- **Precedente de fluxo separado:** `n8n/code/telegram_multitenant_process.js` (histórico, trava humana,
+  fronteira de conversa encerrada, Gemini, `[HUMANO_SOLICITADO]`). Modelo de estrutura, não código a copiar:
+  ele pega o tenant da URL.
+- **Envio manual** (`n8n/code/command_router.js`): já aceita `channel_type = 'instagram'`, mas envia pela Graph
+  API com `INSTAGRAM_PAGE_ACCESS_TOKEN_<SLUG>`. Esse caminho muda para o Chatwoot.
+- **Chatwoot 4.13.0** em `https://auton8n-chatwoot.tplv5d.easypanel.host` (conferido no código-fonte):
+  - A caixa do Instagram é criada pelo login empresarial do Instagram. `POST /api/v1/accounts/:id/instagram/authorization`
+    (usuário administrador da conta) devolve a URL em JSON; o `state` vale 15 minutos; o callback não exige
+    login no Chatwoot; conta do Instagram já conectada só atualiza o token.
+  - A Platform API (token de uma Platform App) cria conta, usuário, vínculo do usuário à conta como
+    administrador e agent bot global (sem conta, ligável a caixa de qualquer conta), e devolve o
+    `access_token` do usuário em `GET /platform/api/v1/users/:id`. Ela só enxerga o que ela mesma criou e não
+    lista caixas nem mensagens: isso exige o token de um usuário da conta.
+  - `POST /api/v1/accounts/:id/inboxes/:inbox_id/set_agent_bot` liga o robô à caixa (usuário administrador).
 
 ## Desenho
 
 ### Peças
 
-1. **Chatwoot (configuração, feita pelo dono).** A conta já criada no onboarding vira a conta da Noria. Nela:
-   - a caixa de entrada do Instagram da Noria;
-   - um robô (Agent Bot) ligado a essa caixa, só para avisar o n8n (URL do webhook com o segredo);
-   - um usuário dedicado, "Noria IA", administrador **só da conta da Noria**. O token de acesso dele vai para
-     as variáveis do n8n e é o único usado para ler e enviar mensagens. *Decisão do construtor:* o token do
-     Agent Bot não lê mensagens nem conversas, e o token do administrador geral alcançaria todas as contas
-     (todos os clientes, no futuro); o usuário dedicado por conta mantém o isolamento.
-2. **Cadastro do canal (Supabase).** Uma linha em `channels` para a Noria: `type = 'instagram'`,
-   `external_id` identificando a caixa no Chatwoot (conta + caixa), `config` com `chatwoot_account_id`,
-   `chatwoot_inbox_id` e o @ do Instagram, `status = 'active'`. `instagram` entra em
-   `settings.enabled_channels` da Noria.
-3. **Migração.** Trava para que uma mesma caixa do Chatwoot não pertença a dois tenants (como a do WhatsApp)
-   e uma função só para `service_role` que resolve o canal a partir de `(conta, caixa)` do Chatwoot,
-   devolvendo tenant e configuração. Com arquivo de rollback.
-4. **Fluxo novo no n8n: "NORIA - Instagram (Chatwoot)".** Código em `n8n/code/instagram_chatwoot_process.js`,
+1. **Meta (Noria, uma vez).** App da Noria com o login empresarial do Instagram; webhook e callback apontando
+   para o Chatwoot; `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` e `INSTAGRAM_VERIFY_TOKEN` nos serviços
+   `chatwoot` e `chatwoot-sidekiq`; pedido de aprovação quando o fluxo estiver funcionando.
+2. **Chatwoot (Noria, uma vez).** Uma Platform App criada no painel de super administrador; o token dela vai
+   para o n8n. Um agent bot global, criado uma vez pela Platform API, com a URL do webhook do n8n (com o
+   segredo).
+3. **Chatwoot (por cliente, automático na primeira conexão).** Uma conta do Chatwoot e um usuário "Noria IA",
+   administrador só dessa conta, criados pelo roteador com a Platform API.
+4. **Supabase.** Um canal `type = 'instagram'` por tenant em `channels`. `config` guarda só ids e dados
+   públicos: `chatwoot_account_id`, `chatwoot_user_id`, `chatwoot_inbox_id`, `instagram_username`,
+   `instagram_id`. Nenhum token no banco: o token do usuário "Noria IA" de cada conta é lido na Platform API na
+   hora do uso (*decisão do construtor*: evita guardar segredo por cliente no banco ou criar variável de
+   ambiente a cada cliente).
+5. **Migração.** Trava para que uma conta ou caixa do Chatwoot não pertença a dois tenants (como a do
+   WhatsApp), no máximo um canal `instagram` por tenant, e função só para `service_role` que resolve o canal a
+   partir de `(conta, caixa)`. Com rollback. Em 03/12 nenhum tenant de produção tinha canal ou evento de
+   Instagram, então não há dado antigo para migrar.
+6. **Roteador de comandos** (`n8n/code/command_router.js`): comandos `instagram_connection_status`,
+   `instagram_connect` e `instagram_disconnect` (recusados se `settings.instagram_enabled` não for `true`);
+   envio manual para `instagram` pelo Chatwoot. O envio antigo pela Graph API (`sendInstagram`,
+   `INSTAGRAM_PAGE_ACCESS_TOKEN_<SLUG>`) sai: nenhum tenant o usa.
+7. **Fluxo novo no n8n: "NORIA - Instagram (Chatwoot)".** Código em `n8n/code/instagram_chatwoot_process.js`,
    gerador em `scripts/build_instagram_chatwoot_workflow.cjs`, workflow em `n8n/workflows/`.
-5. **Roteador de comandos.** O envio manual para `instagram` passa a usar a API do Chatwoot. O caminho da
-   Graph API com token de página sai. O encerramento não muda (só grava o evento).
-6. **Painel.** Broadcasts não oferece Instagram como canal de campanha, mesmo com `instagram` em
-   `enabled_channels`. Nada mais muda: filtros, ícones e colunas já existem.
+8. **Painel.** Cartão "Instagram" em Configurações, ao lado do WhatsApp, só com `settings.instagram_enabled`.
+   Broadcasts não oferece Instagram como canal de campanha.
+
+### Conectar
+
+1. O cliente (owner ou admin) clica em "Conectar Instagram".
+2. `instagram_connect`: se o tenant ainda não tem conta no Chatwoot, cria conta, usuário "Noria IA" e vínculo
+   de administrador pela Platform API e grava o canal `instagram` com `status = 'pending'`. Se já tem, reusa
+   (idempotente; dois cliques seguidos não criam duas contas).
+3. Pede ao Chatwoot a URL de autorização do Instagram com o token do usuário "Noria IA" e devolve ao painel.
+4. O painel abre a URL em outra aba. O cliente entra com a conta profissional e autoriza. Ao final, o Chatwoot
+   mostra uma tela própria; o cartão avisa "Depois de autorizar, pode fechar a aba do Instagram".
+5. Com a aba aberta, o cartão consulta `instagram_connection_status` a cada 3 s. Quando a caixa do Instagram
+   aparece na conta, o roteador liga o robô global a ela, grava caixa, @ e id do Instagram no canal, muda o
+   canal para `active` e inclui `instagram` em `enabled_channels`. O cartão mostra "Conectado" e o @.
+6. Reconectar (token vencido ou revogado): mesmo botão; o Chatwoot atualiza a caixa existente.
+7. A mesma conta do Instagram não pode ficar ligada a dois tenants: o roteador recusa com mensagem amigável.
+
+### Desconectar
+
+- Confirmação no cartão ("A IA deixa de responder o direct deste Instagram até ele ser conectado de novo.").
+- `instagram_disconnect` apaga a caixa no Chatwoot e muda o canal para `inactive`. O histórico continua no
+  painel; `instagram` continua em `enabled_channels` para o filtro seguir mostrando as conversas antigas.
 
 ### Recebimento (fluxo novo)
 
-1. O Chatwoot chama o webhook do n8n com o evento `message_created`.
-2. **Autenticidade.** O webhook só aceita requisições com o segredo configurado no n8n. Os dados usados
-   (texto, remetente, conversa) são conferidos na API do Chatwoot com o token do usuário "Noria IA", e não
-   lidos só do corpo recebido.
-3. **Tenant.** `(conta, caixa)` do Chatwoot → função de resolução → tenant e canal. Canal inexistente,
-   inativo ou de tenant inativo: registra no log de execução e não responde.
-4. **Filtro.** Só mensagens recebidas do contato (`incoming`) disparam a IA. Mensagens enviadas pelo usuário
-   "Noria IA" (IA e roteador) são ignoradas (sem eco). Mensagem enviada por alguém direto na tela do Chatwoot é
-   gravada como resposta humana (`sender_type = 'agent'`), para o painel mostrar e a IA parar.
-5. **Gravação.** Toda mensagem recebida vira um evento em `channel_events` com `tenant_id`, `tenant_slug`,
+1. O robô global chama o webhook do n8n com `message_created`.
+2. **Autenticidade.** O webhook só aceita requisições com o segredo. Texto, remetente e conversa são
+   conferidos na API do Chatwoot com o token do usuário "Noria IA" da conta.
+3. **Tenant.** `(conta, caixa)` → função de resolução → tenant e canal. Canal inexistente ou de tenant
+   inativo: grava no log de execução e não responde. Canal não `active` ou IA da empresa pausada
+   (`settings.ai_enabled = false`): grava a mensagem e não responde (*decisão do construtor*: quem pausa a IA
+   espera que ela pare em todos os canais).
+4. **Filtro.** Só mensagens recebidas do contato disparam a IA. As enviadas pelo usuário "Noria IA" (IA e
+   roteador) são ignoradas. Mensagem enviada por alguém direto no Chatwoot vira resposta humana.
+5. **Gravação.** Toda mensagem recebida vira evento em `channel_events` com `tenant_id`, `tenant_slug`,
    `channel_type = 'instagram'`, `external_conversation_id` estável por contato, `external_message_id` do
-   Chatwoot (sem duplicar em reenvio), nome e @ do contato e os ids do Chatwoot em `raw_payload`.
-6. **Espera de mensagens em pedaços.** Antes de responder, o fluxo espera a janela de agrupamento da empresa
-   (`debounce_window_ms`). Se chegou mensagem mais nova do mesmo contato nesse tempo, esta execução não
-   responde; a última responde considerando todas.
-7. **Trava humana.** Mesmo comportamento do WhatsApp (*decisão do construtor*, porque o dono pediu "como no
-   WhatsApp"; a regra do Telegram ignora ações do painel e não serve):
-   - travam a IA: resposta da equipe (pelo painel ou direto no Chatwoot), pedido de humano
-     (`[HUMANO_SOLICITADO]`), "Assumir" no painel e card movido para uma coluna humana;
-   - liberam a IA: card devolvido para "Conversas IA" (`resume_ai`) e conversa encerrada ou reiniciada.
-   Vale o evento mais recente entre os que travam e os que liberam. Com a IA travada, o evento fica marcado
-   como `human_lock` e nada é enviado. O construtor confere no painel e no motor do WhatsApp os nomes exatos
-   desses eventos.
-8. **IA.** Prompt da empresa + histórico recente da conversa no Instagram → Gemini (modelo e limite diário
-   da empresa). Se a resposta trouxer `[HUMANO_SOLICITADO]`, a marcação sai do texto e o evento fica com
-   `handoff = true`.
-9. **Resposta.** Enviada pela API do Chatwoot na conversa de origem e gravada no evento (`response_text`).
-10. **Mensagem só com mídia** (foto, áudio, figurinha, resposta a story sem texto): gravada com a referência
-    do anexo; a IA não responde e a conversa vai para a equipe (`handoff = true`).
-11. **Falhas.** Erro no Gemini, no limite diário ou no Chatwoot: grava o erro no evento, não envia texto
-    improvisado e deixa a conversa visível para a equipe (`handoff = true`).
+   Chatwoot (sem duplicar em reenvio), nome e @ do contato e ids do Chatwoot em `raw_payload`.
+6. **Agrupamento.** Espera a janela da empresa (`debounce_window_ms`); se chegou mensagem mais nova do mesmo
+   contato, esta execução não responde.
+7. **Trava humana**, igual ao WhatsApp (*decisão do construtor*): travam a resposta da equipe (painel ou
+   Chatwoot), `[HUMANO_SOLICITADO]`, "Assumir" e card movido para coluna humana; liberam o card devolvido para
+   "Conversas IA" (`resume_ai`) e a conversa encerrada ou reiniciada. Vale o mais recente. Travada, o evento
+   fica `human_lock` e nada é enviado.
+8. **IA.** Prompt ativo da empresa + catálogo da empresa (mesma fonte que o WhatsApp usa para responder em
+   texto) + histórico recente → Gemini com o modelo e o limite diário da empresa. Um aviso técnico do canal,
+   igual para todos, diz que no Instagram a resposta é só texto, sem fotos e sem agendamento, e que, quando a
+   pessoa pedir algo assim ou quiser falar com alguém, a resposta termina com `[HUMANO_SOLICITADO]`
+   (*decisão do construtor*: os prompts escritos para o WhatsApp não prometem o que o canal não faz, e a
+   passagem para a equipe funciona mesmo nos prompts que não usam a marcação; é contrato do canal, não regra
+   comercial). A marcação sai do texto e marca `handoff = true`.
+9. **Resposta** pelo Chatwoot na conversa de origem, respeitando o limite de 1000 caracteres por mensagem do
+   Instagram, e gravada no evento.
+10. **Só mídia** (foto, áudio, figurinha, resposta a story sem texto): gravada com a referência do anexo; a IA
+    não responde; `handoff = true`.
+11. **Falhas** (Gemini, limite diário, Chatwoot): grava o erro, não envia texto improvisado, `handoff = true`.
 
 ### Resposta da equipe (roteador)
 
-- `manual_reply` com `channel_type = 'instagram'`: confere tenant e membro como hoje, resolve o canal
-  Instagram do tenant, envia pela API do Chatwoot na conversa guardada no último evento recebido daquele
-  contato e grava `sender_type = 'agent'`, `service = 'manual_reply'` (card vai para "Com humano" e a IA
-  para).
-- Janela de 24 h: antes de enviar, o roteador confere a hora da última mensagem recebida do contato. Fora da
-  janela, não envia e o painel mostra "O Instagram só permite responder até 24 h depois da última mensagem
-  do cliente." (*Decisão do construtor:* o Chatwoot aceita a mensagem na hora e a recusa da Meta só aparece
-  depois; conferir antes evita mostrar "enviado" no caso mais comum.)
-- `close_conversation` continua só gravando o evento de encerramento; a conversa não é resolvida no
-  Chatwoot (*decisão do construtor*: mantém a mesma conversa do Chatwoot para as respostas). A IA volta a
-  responder na próxima mensagem do contato.
+- `manual_reply` com `channel_type = 'instagram'`: confere tenant e membro como hoje; resolve o canal Instagram
+  do tenant; confere a janela de 24 h pela última mensagem recebida do contato (fora dela, não envia e mostra
+  "O Instagram só permite responder até 24 h depois da última mensagem do cliente."); envia pelo Chatwoot e
+  grava `sender_type = 'agent'`, `service = 'manual_reply'`.
+- `close_conversation` só grava o evento de encerramento; a conversa não é resolvida no Chatwoot.
 
 ### Variáveis no n8n (nomes; valores nunca no chat)
 
 - `CHATWOOT_BASE_URL`
-- `CHATWOOT_API_TOKEN_NORIA` (token do usuário "Noria IA", só da conta da Noria)
+- `CHATWOOT_PLATFORM_TOKEN` (Platform App)
+- `CHATWOOT_AGENT_BOT_ID` (robô global; não é segredo)
 - `INSTAGRAM_CHATWOOT_WEBHOOK_SECRET`
-
-### Limitações conhecidas
-
-- Falha de entrega que a Meta informa depois do envio (ex.: conta do contato bloqueou mensagens) não aparece
-  no painel nesta versão: o evento fica como enviado. Acompanhar o status das mensagens (`message_updated`)
-  fica para a versão dos clientes.
 
 ### Ligar e desligar
 
-- Ligado: canal `instagram` da Noria com `status = 'active'` e robô ligado à caixa no Chatwoot.
-- Desligar a IA do Instagram: `status` do canal diferente de `active`. As mensagens continuam gravadas e
-  visíveis no painel; a IA não responde. O WhatsApp não é afetado.
-- Rollback completo: desligar o robô no Chatwoot, desativar o workflow, remover `instagram` de
-  `enabled_channels` e rodar o rollback da migração.
+- Por cliente: canal `instagram` com `status = 'active'` e IA da empresa ligada. Fora disso: mensagens
+  gravadas, IA calada.
+- Liberar o cartão para um cliente: `settings.instagram_enabled = true` (alteração em produção, com
+  autorização).
+- Geral: desativar o workflow ou desligar o robô global no Chatwoot.
+- Rollback: desativar o workflow, desconectar os canais, remover o envio pelo Chatwoot do roteador e rodar o
+  rollback da migração.
+
+## Limitações conhecidas
+
+- Até a Meta aprovar o app, só contas testadoras conectam.
+- Ao fim da autorização, o cliente vê uma tela do Chatwoot e precisa fechar a aba.
+- Falha de entrega informada pela Meta depois do envio não aparece no painel.
+- O token do Platform App alcança todas as contas que a Noria criou no Chatwoot; fica só no n8n.
 
 ## Testes
 
-- Unidade (`scripts/test_instagram_chatwoot_*.cjs`, Chatwoot e Gemini falsos): resolução do tenant e recusa
-  de caixa desconhecida; webhook sem segredo recusado; eco ignorado; mensagem humana pelo Chatwoot grava
-  `agent`; trava e liberação pelas ações do painel (assumir, coluna humana, `resume_ai`, encerramento);
-  agrupamento de mensagens; `[HUMANO_SOLICITADO]` → `handoff`; só mídia → `handoff`; falha do Gemini e do
-  Chatwoot; sem duplicar em reenvio; tokens fora das respostas e dos eventos.
-- Roteador: envio manual para Instagram pelo Chatwoot; recusa fora da janela de 24 h sem chamar o Chatwoot;
-  encerramento sem chamada ao Chatwoot; WhatsApp e Telegram inalterados (testes existentes do roteador).
-- Painel: Broadcasts sem Instagram; `npm test` completo.
+- Roteador (`scripts/test_instagram_connection_commands.cjs`, Chatwoot falso): papéis; empresa sem
+  `instagram_enabled` recusada; primeira conexão cria
+  conta, usuário e vínculo uma vez só (idempotente); URL de autorização devolvida; status pendente →
+  conectado liga o robô e grava o canal; Instagram já ligado a outro tenant recusado; desconectar; Chatwoot
+  fora do ar vira mensagem amigável; nenhum token na resposta.
+- Envio manual para Instagram pelo Chatwoot; recusa fora da janela de 24 h sem chamar o Chatwoot;
+  encerramento sem chamar o Chatwoot; WhatsApp e Telegram inalterados (testes existentes).
+- Fluxo (`scripts/test_instagram_chatwoot_*.cjs`, Chatwoot e Gemini falsos): resolução do tenant e recusa de
+  caixa desconhecida; webhook sem segredo recusado; eco ignorado; mensagem pelo Chatwoot grava `agent`; trava e
+  liberação pelas ações do painel; agrupamento; `[HUMANO_SOLICITADO]`; só mídia; falhas; sem duplicar; limite
+  de 1000 caracteres; aviso do canal no prompt; tokens fora das respostas e dos eventos.
+- Painel: cartão do Instagram (estados, botões, papéis); Broadcasts sem Instagram; `npm test` completo.
 - Migração: teste SQL da trava entre tenants e da função de resolução.
-- Local, antes de publicar: fluxo rodando no harness local contra o Chatwoot real com a conta testadora, com
-  autorização do dono para mandar mensagens reais.
+- Local (aprovado pelo dono): o fluxo busca as mensagens novas no Chatwoot a cada poucos segundos e roda o
+  mesmo código de produção, sem túnel e sem publicar; grava no Supabase de produção só no tenant `noria`
+  (IA ligada em 03/12), com autorização do dono na hora. O isolamento entre tenants é provado nos testes
+  automatizados (roteador, fluxo e SQL), sem precisar de um segundo tenant real.
 
-## Decisões do dono sobre as perguntas da revisão (02/12)
+## Pré-requisitos do dono (antes do teste local)
 
-1. **Critério de pronto da primeira versão.** *Assumido, a confirmar:* pronta quando funcionar com as
-   contas testadoras do app da Meta; o pedido de aprovação (verificação da empresa, política de privacidade
-   publicada, vídeo do atendimento) corre em paralelo, assim que o fluxo funcionar. O código do fluxo é o
-   mesmo nos dois casos.
-2. **Teste local (aprovado pelo dono).** No teste local, o fluxo busca as mensagens novas no Chatwoot a cada
-   poucos segundos e roda o mesmo código de produção (sem túnel e sem publicar); grava no Supabase de
-   produção só na Noria, com autorização do dono na hora.
+- App da Noria na Meta com o login empresarial do Instagram, webhook e callback apontando para o Chatwoot, e
+  uma conta profissional do Instagram cadastrada como testadora.
+- `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` e `INSTAGRAM_VERIFY_TOKEN` nos serviços `chatwoot` e
+  `chatwoot-sidekiq`.
+- Platform App criada no painel de super administrador do Chatwoot; token no `.env` local e, na publicação,
+  no n8n.
+
+## Critério de pronto
+
+- *Assumido, a confirmar pelo dono:* pronta quando o teste local passar com uma conta testadora (conectar pelo
+  cartão, receber e responder no direct, aparecer no painel e no Kanban, equipe assumir e responder). O
+  caminho pelo webhook do robô é construído e coberto pelos testes automatizados.
+- Publicar (roteador no workflow 3N5oN6sxtir9lFrA, fluxo novo, criação do robô global, migração e liberação
+  da Noria) é um passo seguinte, com autorização do dono a cada item.
+- O pedido de aprovação à Meta corre em paralelo, assim que o fluxo funcionar.
 
 ## O que fica para o construtor
 
-- Formato exato do evento do Agent Bot do Chatwoot 4.13 e como distinguir mensagem do robô, do roteador e de
-  pessoa na tela do Chatwoot (conferir no código-fonte ou numa chamada real).
-- Como implementar a espera de agrupamento no n8n (nó Wait ou nova execução agendada) sem segurar
-  execuções em excesso.
-- Qual id usar como `external_conversation_id` estável (id do contato no Chatwoot ou id do Instagram), desde
-  que não mude quando o Chatwoot abrir uma conversa nova para o mesmo contato.
-- Contagem do limite diário do Gemini para o Instagram (mesmo limite da empresa).
-- Formato do `external_id` do canal.
+- Formato do evento do agent bot no Chatwoot 4.13 e como distinguir mensagem do contato, do "Noria IA" e de
+  pessoa na tela do Chatwoot.
+- Implementação do agrupamento no n8n sem segurar execuções em excesso.
+- `external_conversation_id` estável por contato (não pode mudar quando o Chatwoot abrir conversa nova).
+- Contagem do limite diário do Gemini do Instagram (mesmo limite da empresa).
+- Formato do `external_id` do canal e nomes exatos dos eventos de "Assumir", coluna humana e `resume_ai`.
+- Fonte do catálogo por tenant (a mesma que o WhatsApp usa para responder em texto).
+- Se apagar a caixa no Chatwoot cancela a assinatura do webhook na Meta.
+- Onde fica a criação única do robô global (script de configuração em `scripts/`, rodado com autorização).
