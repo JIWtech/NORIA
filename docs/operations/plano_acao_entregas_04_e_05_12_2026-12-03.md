@@ -1,0 +1,118 @@
+# Entregas de 04 e 05/12: situação e plano de ação — 03/12/2026
+
+Horários em Brasília. Investigação só de leitura: nada foi alterado no Supabase, no n8n nem nos testes do repositório. As sondas rodaram em cópias na pasta temporária.
+
+## Situação dos cards
+
+| Prazo | Card | Situação |
+| --- | --- | --- |
+| 05/12 | NÚBIA · Auditoria barra a promessa de passar para a equipe e o bloco do Jato no Bojo | **Feito.** Motor e Núbia v2 publicados em 28/11 (`fc3ea5c`); proposta 09 aplicada em 28/11 (`c642506`). Em produção, `bronze_jato_bojo.team_follow_up = true`. Card movido para "Publicado em produção" |
+| 04/12 | JOYERÍA · Resposta com cara de IA | **Feito.** Já estava em "Publicado em produção" |
+| 04/12 | KANBAN · Corrigir testes quebrados | Pendente. Causa achada; ver abaixo |
+| 04/12 | GÊNESIS · Leads mornos e frios fora dos follow-ups | Pendente. Não é decisão nova: o painel diverge da regra que o banco já aplica |
+| 04/12 | KANBAN · Limpar quadros inconsistentes (Núbia e Gênesis) | Pendente. Depende de decisão e de autorização |
+
+## Achados
+
+### 1. Os testes quebrados estão fora do runner oficial
+
+`scripts/validate_noria_release.cjs` roda 839 testes, todos verdes. Nenhum dos testes do card está na lista. Dos 163 `scripts/test_*.cjs`, 90 estão fora do release. Fora do runner, quebram sem aviso. Esse é o problema de fundo; os dois testes do card são sintomas.
+
+### 2. `test_kanban_column_presentation.cjs`: só o caminho do pglite
+
+- O teste busca o pglite em `os.tmpdir()/magia-diag-tools/node_modules` (linhas 7-10).
+- Os outros testes com banco usam `process.env.MAGIA_TEST_MODULES || app/node_modules`. O `@electric-sql/pglite` já é devDependency de `app/package.json`.
+- Com `MAGIA_TEST_MODULES=app/node_modules`: **6/6 passam**. A migração 032 está coberta e correta.
+
+### 3. `test_financing_silence_kanban.cjs`: teste desatualizado, não regressão do CORE
+
+- **TEST 2:** desde `4abb3e9` (20/10), `salesFinancingPolicy` (`noria_core.js:7665-7671`) só aceita documento marcado em `business_facts.financing.required_information[campo].required === true`. É a regra certa: a EXT e a configuração decidem, o CORE não presume. A fixture do teste não tem `required_information`. Completando a fixture, o TEST 2 passa.
+- **TEST 3 em diante:** o teste recorta funções do CORE com regex (linhas 63-83) e não acompanha dependências novas. Quebra com `ReferenceError: salesFinancingDocumentSatisfied is not defined`. Já existe `scripts/lib/core_test_harness.cjs`, que carrega as funções por AST.
+
+### 4. `test_noria_financing_collection.cjs` também está quebrado (fora do card)
+
+- 10 das 20 falham. Completando a fixture, sobram 9:
+  - **3 de ordem da coleta** (espera `customer_name` ou `cnh`, recebe `cpf`): o CORE segue a ordem de `required_financing_documents` e só exige o nome se `full_name` estiver na lista (`noria_core.js:7706-7719`). O teste presume ordem e nome fixos.
+  - **3 de trechos do CORE recortados por texto** (`source.indexOf("if(financingCollection.active ...")`): as âncoras não existem mais no CORE, então o trecho é vazio e o teste não testa nada.
+  - **2 de dependências fora do contexto do teste** (`salesDialogueTopics`, `selection_status`).
+  - **1 de contrato da EXT** (`require_full_name` vem de `requiredDocuments.includes('full_name')`, `genesis_extension.js:1676`).
+- O contrato real da Gênesis em produção é `full_name`, `birth_date` e `identity_document_photo`, todos `required = true`. Os testes ainda usam o antigo `cpf`, `cnh` e `birth_date`.
+- Os testes da Gênesis com o contrato novo passam: `test_genesis_cnh_name_trade` 10/10, `declared_deposit` 4/4, `deposit_ext_core` 5/5, `commercial_policy_contract` 1/1. `test_p0_financing_contract` falha 2/2 e também está fora do release.
+
+### 5. Gênesis: leads mornos e frios — o painel diverge do banco
+
+- **A regra já está decidida no banco.** A função de follow-up (`supabase/migrations/20261024143922_sales_followup_configured_stages.sql:35-38`) agenda follow-up para as etapas `initial`, `qualifying`, `warm` e `cold` de `sales.stage_keys`, desde que a etapa tenha `allow_ai = true`. Na Gênesis isso dá `sales_new`, `sales_qualifying`, `sales_warm` e `sales_cold`. `sales_hot` tem `allow_ai = false` e fica de fora.
+- **O painel faz outra conta:** `sales_new`, `sales_qualifying` e `sales_hot`, numa lista fixa repetida em dois lugares, `eventsToKanban.js:757` (carga) e `applyIncomingEvent.js:41` (tempo real). Morno e frio ficam fora, e quente entra mesmo sem nunca receber follow-up (a EXT faz handoff do lead quente, `genesis_extension.js:1435-1437`).
+- A EXT já roteia temperatura `warm`/`cold` para `sales_warm`/`sales_cold` (`genesis_extension.js:1428-1431`), e o quadro tem as duas colunas.
+- Em produção, **nenhum lead da Gênesis jamais ficou em morno ou frio**: 740 em humano, 153 fechados, 132 em qualificação, 55 em retoma, 32 novos, 8 em financiamento, 2 em pós-venda. O tenant não recebe mensagens desde 04/11. A divergência ainda não afetou ninguém.
+
+### 6. Quadros inconsistentes
+
+- **`clinica_nubia` (legado só Telegram, segundo `.agents/context/estrutura-atual-2026-11-21.md`; sem eventos desde 11/09):** o quadro padrão `9c1070f7` tem 10 colunas com posições 1,1,2,2,3,3,4,4,5,7 e três colunas para o mesmo conceito ("Aguardando humano", "Conversas com humanos", "Com humano"). Há um segundo quadro, `200b7511`, com 4 colunas e posições corretas.
+- **`wesley_automoveis`:** `kanban_boards.settings.stages` não tem `sales_warm`/`sales_cold`, mas as colunas existem e o painel só lê `settings.capability`. É campo morto, sem efeito.
+
+## Plano de ação
+
+Ordem pelo que destrava mais com menos risco. Cada item é um commit no `dev`, com o teste vermelho antes da correção.
+
+### Fase 1 — testes do card (amanhã, sem produção)
+
+1. **column_presentation e guarda contra órfãos (um commit):**
+   - Trocar o fallback do pglite para `MAGIA_TEST_MODULES || app/node_modules`, como os demais testes com banco, e incluir o teste no `validate_noria_release.cjs`.
+   - No mesmo runner, falhar quando existir `scripts/test_*.cjs` fora da lista e fora de uma lista explícita de exceções, cada uma com o motivo (Gemini real, rede, produção, quebrado com card). Os 90 de hoje entram nas exceções; a lista só pode encolher.
+   - Acompanhar o `timeout: 60000` do runner ao somar testes com PGlite (cada um leva cerca de 15 s).
+2. **Fixture canônica da Gênesis:** `scripts/lib/genesis_test_fixture.cjs` gera a política pelo bootstrap real da `genesis_extension.js`, como já faz `test_genesis_commercial_policy_contract.cjs`, em vez de montar `settings` à mão. O contrato vem da mesma fonte que produção usa (`noria_business_context.commercial_policy.financing`), e o próximo ajuste de contrato quebra um ponto só, de forma visível.
+3. **financing_silence:**
+   - Converter para `node:test` (hoje é um script de `assert` solto que para no primeiro erro) e carregar o CORE pelo `core_test_harness.cjs`, sem regex.
+   - Usar a fixture do item 2.
+   - Mover o TEST 6 (projeção do Kanban, que importa `eventsToKanban.js` e `commercialStages.js` do painel) para `app/tests/`, onde roda no `npm test`.
+   - Aposentar o que já é coberto por `financing_collection` e pelos testes `genesis_*`. Ficam as partes únicas: parsing de `salesAmount` e eliminação de silêncio.
+   - Tirar das exceções do runner.
+
+### Fase 2 — financiamento da Gênesis (baixa urgência enquanto o tenant está parado)
+
+4. **financing_collection e p0_financing_contract:**
+   - Migrar para a fixture e o harness.
+   - Triar falha por falha com `git log -L` na função envolvida e decidir entre evolução de contrato e regressão.
+   - Os recortes por `indexOf` (linhas 32-35) procuram `tenantSlug==='wesley_automoveis'`, que não existe mais no CORE. Hoje o trecho recortado é vazio. Trocar por chamadas a funções.
+   - Tirar das exceções do runner.
+
+### Fase 3 — correção do painel e decisões do responsável
+
+5. **Gênesis morno e frio no Follow Ups (correção, não decisão nova):**
+   - Primeiro, um teste de caracterização nos dois caminhos do painel (carga e tempo real) que mostre a divergência com a função do banco.
+   - Depois, extrair um único predicado "etapa elegível para follow-up", usado por `eventsToKanban.js` e `applyIncomingEvent.js`. Ele lê a mesma configuração que o banco: `tenant_settings.sales.stage_keys` (`initial`, `qualifying`, `warm`, `cold`) com `sales.stages[etapa].allow_ai = true`. Não criar flag nova: `allow_ai` já é a fonte da verdade.
+   - Confirmar com o responsável que o quente deve mesmo sair do Follow Ups, já que no banco ele nunca recebe follow-up.
+   - Push na `dev` publica o painel na Vercel; combinar o momento.
+6. **Quadros (só com autorização):**
+   - `clinica_nubia`: antes de mexer, confirmar que não há webhook nem bot de Telegram ativo usando o tenant. Se estiver abandonado, desativar o tenant em vez de reordenar colunas. Se for mantido, migração idempotente que normaliza posições e funde as colunas duplicadas, com teste em PGlite e rollback.
+   - Gênesis `kanban_boards.settings.stages`: antes de remover, procurar leitores em funções, gatilhos e políticas do Supabase, não só no painel. Depois, remover ou sincronizar com `tenant_settings.sales.stages`, com rollback.
+
+### Fase 4 — higiene contínua
+
+7. **Esvaziar as exceções do runner.** Classificar os 90 testes fora do release em: offline e verde (entra), offline e vermelho (card próprio), usa Gemini, rede ou produção (fica, com o motivo) ou obsoleto (remover). Não rodar em lote antes de classificar: há testes que chamam o Gemini real.
+8. Se alguma triagem revelar regressão no CORE ou na EXT: corrigir na fonte, rodar `build_noria_workflows.cjs` e `audit_anti_hardcode.cjs`. Publicar só com autorização.
+
+## Prazos sugeridos
+
+- 04/12: itens 1 a 3 (fecham o card dos testes).
+- Card da Gênesis: virou correção do painel (item 5). Prazo realista após os testes, sem urgência enquanto o tenant está parado.
+- Card dos quadros: prazo depois da decisão sobre o `clinica_nubia`.
+
+## Segunda opinião
+
+O plano foi revisado pelo Gemini 4 Neon (High) pelo Antigravity CLI, só com leitura do repositório. Pontos incorporados depois de conferidos nas fontes:
+- A divergência entre o painel e a função de follow-up do banco.
+- Os dois caminhos do painel com a mesma lista fixa.
+- Gerar a fixture pelo bootstrap da EXT.
+- Converter o `financing_silence` para `node:test` e levar o TEST 6 para `app/tests/`.
+- A guarda contra órfãos no próprio runner.
+- Conferir o Telegram do `clinica_nubia` e os leitores de `settings.stages` no banco antes de mexer.
+
+## Verificação feita
+
+- `node scripts/validate_noria_release.cjs`: 839/839.
+- `test_kanban_column_presentation.cjs` com `MAGIA_TEST_MODULES=app/node_modules`: 6/6.
+- `test_financing_silence_kanban.cjs` com a fixture completada: TEST 1 e 2 passam; TEST 3 quebra no recorte por regex.
+- `test_noria_financing_collection.cjs`: 10/20 falham; com a fixture completada, 9/20.
+- Supabase de produção: só consultas de leitura.
