@@ -137,3 +137,22 @@ Pendências (precisam do responsável):
 - **Revalidação do produto antes do encaminhamento de financiamento:** desde `eb59e32`, roda só no caminho não estruturado. A Gênesis usa o estruturado e encaminha sem conferir preço nem status atuais. Decidir se a EXT deve revalidar.
 - **Quente fora do Follow Ups:** segue o banco (`allow_ai = false`). Confirmar que é o comportamento desejado.
 - **Quadros (item 6):** sem mudança; dependem da decisão sobre o `clinica_nubia`.
+
+## Publicação de 03/12/2026, 20h08 (autorizada pelo responsável)
+
+O push da `dev` (até `7bef5e7`) saiu antes, também autorizado. Antes de publicar, os 10 workflows ativos do n8n foram baixados e comparados nó a nó com os exports de `n8n/workflows/`. A regra era publicar só onde a diferença fosse de correções já commitadas.
+
+| Workflow | Diferença no ar × local | Decisão |
+| --- | --- | --- |
+| CORE `mlKNPv862H2g3Gap` | Financiamento (`c85d3f0`, `ea8ff64`); `showroom_visit` e `team_handoff` do retail (`fa58e60`, de 01/12: a EXT da Joyeria no ar já dependia dele); metadados do build | Publicado: `12599ec8` → `4452b453` |
+| Rharo `dH6kDxJtiAIKjK0r` | Prazo de 40 s do revisor (`1ef48a0`, `1e8b936`); perfil por tenant (`aa4e106`, mesmos valores que estavam fixos); metadados | Publicado: `a588e4e7` → `fae5a6ee` |
+| Roteador `3N5oN6sxtir9lFrA` | Só o rótulo `core_revision` | Não publicado (sem efeito) |
+| I&C Salon `yxdKP0PeskDMUFSo` | Só metadados do build | Não publicado (sem efeito) |
+| Gênesis EXT, Joyeria EXT, NORIA EXT, Núbia v1 e v2, Fotos de Perfil | Iguais | Nada a fazer |
+
+- Nos dois workflows publicados, só o `jsCode` do nó "CORE \| Motor conversacional" mudou. Conexões, settings e os demais nós continuam os do n8n, e o código ativo foi conferido por hash depois da ativação.
+- No Rharo, os IDs dos nós no ar diferem dos do export local, então a troca foi feita pelo nome do nó.
+- Os comandos da aba Integrações (`command_router.js`, `9c90dc3`) não estão em nenhum dos workflows exportados, nem no ar nem no local. Continuam pendentes de publicação, fora desta rodada.
+- Limitação: até 20h10 não havia execução registrada pela API desde a publicação para verificar com tráfego real.
+
+Rollback: os JSON completos dos workflows no ar antes da troca estão em `Desktop\backup_n8n_no_ar_2026-12-03_2007`, com `receipts.json`. Os recibos também estão em `.local/deploy_backups/core-rharo-*`. Para reverter, devolva o `jsCode` do nó "CORE \| Motor conversacional" a partir do backup e reative o workflow.
