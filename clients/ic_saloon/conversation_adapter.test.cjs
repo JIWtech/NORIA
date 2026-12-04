@@ -342,8 +342,8 @@ test('a IA não vê a agenda: afirmar ou sugerir horário livre é reprovado pel
   const ask = await run({ draft: 'Qual dia e horário você prefere?', verdict: availabilityAware });
   assert.equal(ask.text, 'Qual dia e horário você prefere?');
   assert.equal(ask.diagnostics.adapter_outcome, 'passed');
-  // A regra também vai ao Gemini que escreve o rascunho.
-  assert.match(ask.generations[0][0].text, /não vê a agenda/);
+  // A regra do rascunho é do motor (scripts/test_salon_alinhamento_regras.cjs); o adaptador não a repete.
+  assert.doesNotMatch(ask.generations[0][0].text, /vê a agenda/);
 });
 
 test('o tratamento da pessoa atendida é neutro: nada no motor ou no adaptador injeta o feminino', async () => {
@@ -351,7 +351,8 @@ test('o tratamento da pessoa atendida é neutro: nada no motor ou no adaptador i
   const path = require('node:path');
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const sent = result.generations[0].map(part => part.text).join('\n');
-  assert.match(sent, /homem ou mulher/);
+  // O tratamento neutro, com exemplos, é do prompt do salão (scripts/test_salon_alinhamento_regras.cjs).
+  assert.doesNotMatch(sent, /homem ou mulher|flexão de gênero/);
   assert.equal(/bem-vind[ao]/iu.test(sent), false);
   const sources = ['conversation_adapter.cjs', 'salon_engine.js'].map(file => fs.readFileSync(path.join(__dirname, file), 'utf8'));
   for (const source of sources) {
@@ -444,8 +445,8 @@ test('preço reprovado: o reparo corrige só a afirmação de preço e preserva 
   assert.equal(stubborn.text, priceFallback);
   assert.equal(stubborn.diagnostics.adapter_outcome, 'price_fallback');
   assert.deepEqual(stubborn.diagnostics.adapter_trail, ['price_rejected', 'repair_price_rejected', 'repair_price_rejected', 'repair_price_rejected', 'repair_price_rejected']);
-  // A geração só informa o preço quando a mensagem atual pede o valor.
-  assert.match(repaired.generations[0][0].text, /Informe preço somente se a pessoa pedir valor ou orçamento na mensagem atual/);
+  // "Preço só a pedido" é regra do motor (scripts/test_salon_alinhamento_regras.cjs); o adaptador não a repete.
+  assert.doesNotMatch(repaired.generations[0][0].text, /Informe preço somente/);
 
   // Auditor indisponível (429, timeout, resposta truncada, JSON inválido) não é preço reprovado.
   const cases = [['http429', 'error_429'], ['timeout', 'timeout'], ['truncated', 'finish_MAX_TOKENS'], ['invalid_json', 'invalid_json']];
@@ -581,8 +582,10 @@ test('após falta o novo registro exige sinal acordado e a marca sinal_exigido �
   assert.equal(asked.text, repairText);
   assert.deepEqual(asked.diagnostics.adapter_trail, ['deposit_not_acknowledged']);
   assert.equal(asked.reviews[0].booking.deposit_required, true);
-  assert.match(asked.generations[0][0].text, /SINAL OBRIGATÓRIO/);
-  assert.match(asked.generations.at(-1).at(-1).text, /exige sinal de 50% via Pix/);
+  // O adaptador informa quem faltou; o percentual e a forma do sinal são da regra do salão (prompt), não do código.
+  assert.match(asked.generations[0][0].text, /FALTAS REGISTRADAS DESTE CONTATO \(dado do sistema\): \["João Victor Santos"\]/);
+  assert.match(asked.generations.at(-1).at(-1).text, /exige o sinal que a regra do salão prevê após falta, sem valor em reais/);
+  assert.doesNotMatch(JSON.stringify(asked.generations), /50%/);
 
   const agreed = await run({ appointments: noShow });
   assert.equal(agreed.text, tag.replace(/\]$/, '|sinal_exigido=sim]'));
@@ -595,7 +598,7 @@ test('após falta o novo registro exige sinal acordado e a marca sinal_exigido �
   const cleared = await run({ appointments: later, draft: tag.replace(/\]$/, '|sinal_exigido=sim]') });
   assert.equal(cleared.text, tag);
   assert.equal(cleared.reviews[0].booking.deposit_required, false);
-  assert.equal(cleared.generations[0][0].text.includes('SINAL OBRIGATÓRIO'), false);
+  assert.match(cleared.generations[0][0].text, /FALTAS REGISTRADAS DESTE CONTATO: nenhuma/);
 });
 
 test('nome só de reserva anterior exige confirmação explícita do cliente', async () => {
@@ -1030,13 +1033,14 @@ test('boas-vindas ou nome do salão na resposta são reescritos (regressão Gemi
   assert.notEqual(stubborn.text, welcome);
 });
 
-test('instrução do adaptador não manda passar desistência de pedido pendente para a equipe (contradizia o cancelamento do motor)', async () => {
+test('instrução do adaptador não contradiz o cancelamento do motor: a desistência de pedido pendente fica só no motor', async () => {
   const pending = [{ id: 'p1', status: 'pending_confirmation', title: 'Corte - Maria', contact_name: 'Maria Souza', starts_at: '2099-09-29T13:00:00Z',
     created_at: '2026-11-01T10:00:00Z', metadata: { services: ['Corte'] } }];
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict, appointments: pending });
   const sent = result.generations[0].map(part => part.text).join('\n');
   assert.doesNotMatch(sent, /somente para alterar ou cancelar uma reserva existente/);
-  assert.match(sent, /pedido pendente[^.]*CANCELAR_PEDIDO/);
+  assert.doesNotMatch(sent, /CANCELAR_PEDIDO|HUMANO_SOLICITADO/);
+  assert.match(sent, /RESERVAS FUTURAS DESTE CONTATO[^\n]*"Maria Souza"/);
 });
 
 test('"retirei" sem a marcação: a IA refaz uma vez com a marcação de cancelamento e o motor recebe a ação (regressão Gemini real)', async () => {
@@ -1187,12 +1191,12 @@ test('rascunho que passa para a equipe e cai em reescrita por outro motivo conti
   assert.equal(denied.text, tpl.review + handoff);
 });
 
-test('instrução do atendimento: o que só a equipe resolve vai com [HUMANO_SOLICITADO] e aviso claro, sem apresentação', async () => {
+// Casos e aviso da passagem para a equipe são do prompt do salão, que o revisor também lê (scripts/test_salon_alinhamento_regras.cjs).
+// Repetidos aqui, divergiam do prompt (o prompt pedia que a pessoa insistisse; o adaptador passava já).
+test('instrução do atendimento: a política de passagem para a equipe não é repetida pelo adaptador', async () => {
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const sent = result.generations[0].map(part => part.text).join('\n');
-  assert.match(sent, /Use \[HUMANO_SOLICITADO\] somente quando for necessário: .*quando a resposta deixa para a equipe\s+confirmar ou resolver algo da mensagem atual/s);
-  assert.match(sent, /passou a conversa para a equipe e que alguém vai responder por aqui/);
-  assert.match(sent, /Confirmar o horário de um agendamento em coleta não é passar para a equipe/);
+  assert.doesNotMatch(sent, /HUMANO_SOLICITADO|passar para a equipe|passou a conversa/);
 });
 
 test('id do pedido dentro da tag não aciona o auditor de preço (regressão Gemini real: cancelamento virou "manda de novo")', async () => {
@@ -1355,16 +1359,16 @@ test('dia fechado tem prioridade sobre rejeição geral e usa o texto do salão 
   assert.equal(result.generations.length, 1);
 });
 
-test('sinal por falta anterior chega ao modelo sem a chave Pix e o titular do cadastro', async () => {
+test('falta anterior chega ao modelo como fato, sem a chave Pix, o titular nem a regra de pagamento do cadastro', async () => {
   const result = await run({
     draft: 'Para reagendar, o sinal é de metade do valor via Pix. Você concorda?',
     verdict: okVerdict,
     appointments: [past('missed', 'no_show', '2026-01-01T13:00:00Z')],
-    settings: { payment: { pix_key: 'sentinela@example.invalid', pix_holder: 'Titular Sentinela' } },
+    settings: { payment: { pix_key: 'sentinela@example.invalid', pix_holder: 'Titular Sentinela', deposit_rule: 'Regra sentinela de sinal.' } },
   });
   const system = result.generations[0].map(part => part.text).join(' ');
-  assert.match(system, /sinal de 50% via Pix/);
-  assert.doesNotMatch(system, /sentinela@example\.invalid|Titular Sentinela/);
+  assert.match(system, /FALTAS REGISTRADAS DESTE CONTATO \(dado do sistema\): \["Maria"\]/);
+  assert.doesNotMatch(system, /sentinela@example\.invalid|Titular Sentinela|Regra sentinela/);
 });
 
 test('adaptador exige perfil válido em wrapSalonEngine e createSalonHelpers (sem caminho implícito)', () => {
@@ -1518,15 +1522,16 @@ test('salon_engine.js reserveGeminiExtraCall usa o prefixo do lease extra do per
   await assert.rejects(standalone({}), /GEMINI_RATE_CONTROL_UNAVAILABLE/);
 });
 
-test('regras de faixa de horário e handoff proíbem converter faixa em hora exata no prompt principal, no reparo e no revisor', async () => {
+test('regras de faixa de horário e handoff proíbem converter faixa em hora exata no reparo e no revisor (no rascunho, é do prompt)', async () => {
   const result = await run({
     currentText: 'Quero saber o preço e marcar pra sexta depois das 3h [HUMANO_SOLICITADO]',
     draft: 'Passei para a equipe. [HUMANO_SOLICITADO]',
     verdict: { ...okVerdict, handoff_notice_clear: false },
     repairs: ['Passei a conversa para a equipe, que vai responder por aqui.'],
   });
+  // No rascunho principal, a regra da faixa é do prompt do salão (scripts/test_salon_alinhamento_regras.cjs).
   const principalSystem = result.generations[0].map(p => p.text).join('\n');
-  assert.match(principalSystem, /nunca emita a tag de registro nem converta uma faixa em um horário exato/);
+  assert.doesNotMatch(principalSystem, /faixa/i);
   const repairSystem = result.generations.at(-1).map(p => p.text).join('\n');
   assert.match(repairSystem, /acolher brevemente uma reclamação pode/);
   assert.match(repairSystem, /sem transformar faixa de horário/);
@@ -1567,27 +1572,13 @@ test('recusa sem base nas regras ("não trabalhamos com X") vira confirmação c
 });
 
 // Gemini real (04/12): com reclamação e pedido de atendente, a IA só avisava a passagem e deixava sem resposta o preço
-// cadastrado que a pessoa pediu na mesma mensagem (pé e mão e progressiva). A regra do rascunho principal agora pede o valor.
-test('passagem para a equipe: o rascunho principal responde o preço cadastrado pedido e não recusa o que as regras não recusam', async () => {
+// cadastrado que a pessoa pediu na mesma mensagem; e o adaptador ampliava a passagem para qualquer reclamação, pacote e
+// desconto. Os casos de passagem, o conteúdo do aviso (inclusive o preço pedido) e a recusa sem base agora são do prompt
+// do salão, que o revisor também lê (scripts/test_salon_alinhamento_regras.cjs). O adaptador não os repete.
+test('passagem para a equipe e recusa sem base: o rascunho principal segue o prompt do salão, sem cópia no adaptador', async () => {
   const result = await run({ ...priceQuestion, draft: 'Passei a conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]', verdict: okVerdict });
   const principal = result.generations[0].map(part => part.text).join('\n');
-  const rule = principal.slice(principal.indexOf('Use [HUMANO_SOLICITADO] somente quando for necessário'));
-  assert.ok(rule.length > 0 && principal.includes('Use [HUMANO_SOLICITADO] somente quando for necessário'));
-  assert.match(rule.slice(0, 1800), /pediu preço de um serviço cadastrado, informe o valor oficial desse serviço/);
-  assert.match(rule.slice(0, 1800), /acolha brevemente uma reclamação/);
-  assert.match(principal, /nunca diga que o salão não faz algo que as regras do salão não dizem que ele não faz/);
-});
-
-// Pedido do responsável (04/12): a IA só passa para a equipe quando é necessário. As regras do I&C Salon já dizem quando
-// ("apenas se": atendimento humano pedido, queixa de resultado ou reação, fato ausente com insistência); o adaptador ampliava
-// para qualquer reclamação, pacote, promoção e desconto. O que o catálogo e as regras respondem, a IA responde.
-test('passagem para a equipe segue os casos das regras do salão; reclamação comum é acolhida e o atendimento segue', async () => {
-  const result = await run({ draft: repairText, verdict: okVerdict });
-  const principal = result.generations[0].map(part => part.text).join('\n');
-  assert.doesNotMatch(principal, /Além de reclamação e pedido explícito de atendente/);
-  assert.match(principal, /nos casos em que as regras do salão mandam passar para a equipe/);
-  assert.match(principal, /Tudo o que o catálogo e as regras respondem \(por exemplo, preço cadastrado, pagamento, sinal e pedido de desconto\) você mesma responde/);
-  assert.match(principal, /Uma reclamação que as regras não mandam para a equipe é acolhida em uma frase curta e o atendimento segue normalmente/);
+  assert.doesNotMatch(principal, /HUMANO_SOLICITADO|Além de reclamação e pedido explícito de atendente|o salão não faz/);
 });
 
 // Gemini real (04/12): mesmo sabendo o item, a reescrita (flash-lite) repetia "não trabalhamos com botox capilar" e o turno
@@ -1879,8 +1870,7 @@ test('preço de outro serviço no lugar do que a pessoa pediu conta como preço 
   const result = await run({ currentText: 'Quanto custa o botox capilar?', priceRequestQuote: 'Quanto custa o botox capilar?', draft: swapped,
     verdict: body => ({ ...okVerdict, price_unrequested: body.draft === swapped }) });
   assert.equal(result.diagnostics.adapter_trail[0], 'price_unrequested');
-  const principal = result.generations[0].map(part => part.text).join('\n');
-  assert.match(principal, /para um serviço que não está no catálogo, não cite o preço de outro serviço no lugar dele/);
+  // No rascunho, a regra é do prompt do salão ("para serviço fora do catálogo, nunca cite o preço de outro").
   const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
   const rule = reviewSystem.slice(reviewSystem.indexOf('Em price_unrequested'));
   assert.match(rule.slice(0, 900), /preço de um serviço diferente do que a pessoa pediu/);

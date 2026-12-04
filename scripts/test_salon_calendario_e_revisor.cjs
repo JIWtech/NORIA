@@ -73,21 +73,23 @@ const calls = [
 const execute = Object.getPrototypeOf(async function () {}).constructor('$json', '$env', wrapSalonEngine(core, TENANT_PROFILES.ic_salon));
 const reply = text => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] });
 
-async function capture({ draftText = 'Para qual dia e horário você prefere?', customer = 'Quero marcar uma escova' } = {}) {
-  const seen = { reviewer: '', draft: '', auditor: null };
+async function capture({ draftText = 'Para qual dia e horário você prefere?', customer = 'Quero marcar uma escova', settings = {}, generationConfig } = {}) {
+  const seen = { reviewer: '', draft: '', auditor: null, reviewerBody: null };
   const input = { tenant_id: tenant, tenant_slug: 'ic_salon', instance: 'ic_saloon', remoteJid: chat, noria_engine_phase: 'single', calls,
     modelRequest: { method: 'POST', url: 'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent', body: {
       system_instruction: { parts: [{ text: 'AGENDAMENTOS CONHECIDOS PELO SISTEMA\nREGRAS OPERACIONAIS CURTAS' }] },
-      contents: [{ role: 'user', parts: [{ text: customer }] }] } } };
+      contents: [{ role: 'user', parts: [{ text: customer }] }], ...(generationConfig ? { generationConfig } : {}) } } };
   // Só as instruções enviadas interessam aqui; o desfecho do turno com respostas falsas não é verificado.
   await execute.call({ helpers: { async httpRequest(options) {
     const url = String(options.url);
-    if (url.includes('/rest/v1/tenant_settings')) return [{ settings: { appointment_request: { review_handoff_template: 'A equipe confere.' } } }];
+    if (url.includes('/rest/v1/tenant_settings')) return [{ settings: { appointment_request: { review_handoff_template: 'A equipe confere.' }, ...settings } }];
     if (url.includes('/rest/v1/tenant_service_catalog')) return [{ tenant_id: tenant, active: true, external_id: 'escova', name: 'Escova', price: 50 }];
     if (url.includes('/rest/v1/')) return [];
     const system = options.body.system_instruction.parts[0].text;
     if (system.startsWith('Valide a resposta do salão')) {
       seen.reviewer = system;
+      seen.reviewerBody = options.body;
+      seen.reviewerUrl = url;
       seen.calendar = JSON.parse(options.body.contents[0].parts[0].text).calendar;
       return reply(JSON.stringify({ allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
         claims_registration: false, claims_availability: false, price_unrequested: false, wrong_contact_name: false, recipient_assumed: false,
@@ -122,11 +124,42 @@ test('redator: nome com sobrenome já é nome completo e não é pedido de novo'
 });
 
 // Gemini real (01/12): "fique tranquila", "a cliente", "ficar linda" e a duração da progressiva sem ninguém perguntar.
-test('redator: tratamento sem flexão de gênero com exemplos concretos e sem duração não pedida', async () => {
+// Desde 04/12 cada regra tem um dono (scripts/test_salon_alinhamento_regras.cjs): o tratamento neutro com os exemplos é do
+// prompt do salão e a duração não pedida é do motor. O adaptador não repete nenhuma das duas.
+test('redator: tratamento sem flexão de gênero com exemplos concretos e sem duração não pedida, cada um no seu dono', async () => {
   const { draft } = await capture();
-  assert.match(draft, /Sem flexão de gênero para a pessoa atendida/);
-  assert.match(draft, /“querida”, “linda”, “tranquila” ou “cliente” com artigo feminino/);
-  assert.match(draft, /Não cite a duração do serviço se a pessoa não perguntou/);
+  assert.doesNotMatch(draft, /flexão de gênero|duração/);
+  assert.match(engine, /Não cite a duração do serviço se a pessoa não perguntou/);
+  const prompt = require('node:fs').readFileSync(require('node:path').join(__dirname, '../clients/ic_saloon/27_proposta_prompt_v19_alinhado.sql'), 'utf8');
+  assert.match(prompt, /“querida”, “linda”, “tranquila” ou “cliente” com artigo feminino/);
+});
+
+// Pedido do responsável (04/12): testar o gemini-3.6-flash como redator com raciocínio baixo e o revisor com raciocínio
+// médio, só neste tenant. Os níveis vêm de settings (ai_thinking_level e review_thinking_level); sem eles, nada muda.
+test('raciocínio por tenant: o motor só manda thinkingConfig com ai_thinking_level em gemini-3.*, com limite de pelo menos 2048', () => {
+  const start = engine.indexOf('async function callGemini(');
+  const block = engine.slice(start, engine.indexOf('const geminiHttpElapsed', start));
+  assert.match(block, /\/\^gemini-3\\\.\/\.test\(model\) && \/\^\(minimal\|low\|medium\|high\)\$\/\.test\(String\(settings\.ai_thinking_level \|\| ''\)\)/);
+  assert.match(block, /maxOutputTokens: thinkingLevel \? Math\.max\(2048, tokenLimit\) : tokenLimit/);
+  assert.match(block, /\.\.\.\(thinkingLevel \? \{ thinkingConfig: \{ thinkingLevel \} \} : \{\}\)/);
+});
+
+test('raciocínio por tenant: o revisor usa review_thinking_level e o auditor de preço herda o raciocínio do redator', async () => {
+  const priced = { draftText: 'A escova custa R$ 50,00.', customer: 'Quanto custa a escova?' };
+  const tuned = await capture({ ...priced, settings: { review_model: 'gemini-3.6-flash', review_thinking_level: 'medium' },
+    generationConfig: { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'low' } } });
+  assert.match(tuned.reviewerUrl, /models\/gemini-3\.6-flash:generateContent/);
+  assert.deepEqual(tuned.reviewerBody.generationConfig.thinkingConfig, { thinkingLevel: 'medium' });
+  assert.deepEqual(tuned.auditor.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  // Sem configuração, os pedidos seguem como antes: sem thinkingConfig.
+  const plain = await capture({ ...priced, settings: { review_model: 'gemini-3.6-flash' } });
+  assert.equal(plain.reviewerBody.generationConfig.thinkingConfig, undefined);
+  assert.equal(plain.auditor.generationConfig.thinkingConfig, undefined);
+  // Valor inválido ou modelo fora do gemini-3.* não gera thinkingConfig.
+  const invalid = await capture({ ...priced, settings: { review_model: 'gemini-3.6-flash', review_thinking_level: 'max' } });
+  assert.equal(invalid.reviewerBody.generationConfig.thinkingConfig, undefined);
+  const older = await capture({ ...priced, settings: { review_model: 'gemini-2.5-flash', review_thinking_level: 'medium' } });
+  assert.equal(older.reviewerBody.generationConfig.thinkingConfig, undefined);
 });
 
 test('revisor e reescrita recebem o cumprimento correto da hora local nos fatos do calendário', async () => {
