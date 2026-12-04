@@ -821,6 +821,49 @@ test('contingência persiste candidata final e falhas no evento salvo', async ()
   assert.deepEqual(saved.raw_payload.services_pipeline.rejected_candidates, [{ reply: 'x'.repeat(500), failures: ['AUDIT_REQUEST_NOT_COVERED'] }]);
 });
 
+// Regressão de 04/12 (Núbia, "bronze pra grávida"): a atendente respondeu antes e o envio foi cancelado; como composition_error e
+// rejected_candidates só iam na mensagem de saída, o motivo da contingência se perdeu. O envio cancelado vira registro interno.
+test('envio cancelado grava registro interno com o diagnóstico; falha ao gravar não derruba o turno', async () => {
+  const error = Object.assign(new Error('SERVICES_AUDIT_REJECTED:AUDIT_UNSUPPORTED_ASSERTION:service'), {
+    rejected_candidates: [{ reply: 'Não tenho essa informação confirmada.', failures: ['AUDIT_UNSUPPORTED_ASSERTION:service'] }] });
+  const decision = { status: 'ok', facts: [], actions: { handoff: { required: true, auto_assign: false } }, reason_codes: ['NO_AUTHORIZED_SOURCE_FOR_TOPIC'] };
+  const run = async ({ sent, postFails = false }) => {
+    const posts = [], completed = [];
+    const core = loadCore(['runServicesTurnFinalize', 'servicesShouldAutoAssign', 'servicesRejectedCandidates', 'salesRedactPersonalData', 'servicesCancelledDeliveryRecord'], {
+      inputJson: {}, turnAdContext: () => null, chatId: 'chat@s.whatsapp.net', tenantSlug: 'tenant_x',
+      pipelineIdentity: () => ({ last_event_id: 'e', session_id: 's', request_id: 'e:tok' }), servicesVerifiedDecision: () => decision,
+      servicesAuthorized: () => ({ follow_up: 'none', handoff: true }), servicesVerifiedProof: () => null, commit: async () => true,
+      turn: { messages: [{ event_id: 'e' }] }, servicesFindReceipt: async () => null, servicesApprovedBlocks: () => [],
+      settingsFor: () => ({}), servicesPaymentCommand: () => false, servicesDecisionWithBusinessHours: d => d,
+      servicesComposeAudited: async () => { throw error; }, sessionHandoffMessage: () => 'Encaminhado.',
+      saveEvent: async () => {}, sendChannelMessage: async () => sent,
+      supabasePost: async (pathname, payload) => { if (postFails) throw new Error('duplicate'); posts.push({ pathname, payload }); return [{ id: 'x' }]; },
+      complete: async outcome => { completed.push(outcome); } });
+    const result = await core.runServicesTurnFinalize({ tenant: { id: 'tenant-uuid' } }, { contract: 'pipeline' }, [], {}, {});
+    return { posts, completed, result };
+  };
+
+  const cancelled = await run({ sent: { cancelled: true, reason: 'human_activity' } });
+  assert.equal(cancelled.posts.length, 1);
+  const { pathname, payload: row } = cancelled.posts[0];
+  assert.equal(pathname, '/rest/v1/channel_events');
+  assert.deepEqual([row.tenant_id, row.tenant_slug, row.external_conversation_id], ['tenant-uuid', 'tenant_x', 'chat@s.whatsapp.net']);
+  assert.deepEqual([row.direction, row.sender_type, row.delivery_status, row.message_text, row.handoff], ['outbound', 'system', 'internal', '', false]);
+  assert.equal(row.external_message_id, 'services_delivery_cancelled_e:tok');
+  assert.match(row.ai_error, /AUDIT_UNSUPPORTED_ASSERTION:service/);
+  assert.equal(row.raw_payload.delivery_cancel.reason, 'human_activity');
+  assert.equal(row.raw_payload.delivery_cancel.reply, 'Encaminhado.');
+  assert.deepEqual(row.raw_payload.services_pipeline.rejected_candidates[0].failures, ['AUDIT_UNSUPPORTED_ASSERTION:service']);
+  assert.deepEqual(cancelled.completed, ['done']);
+
+  const sentNormally = await run({ sent: { cancelled: false } });
+  assert.equal(sentNormally.posts.length, 0, 'envio normal não grava registro extra');
+
+  const failing = await run({ sent: { cancelled: true }, postFails: true });
+  assert.deepEqual(failing.completed, ['done'], 'diagnóstico é opcional: falha ao gravar não interrompe o turno');
+  assert.equal(failing.result.ok, true);
+});
+
 // Horário de funcionamento (tenant_settings.business_hours) vira fato citável: antes a IA só sabia se estava aberto agora e
 // "atendem até que horas?" ia para a contingência (AUDIT_UNSUPPORTED_ASSERTION:schedule).
 const hoursCore = () => loadCore(['tenantBusinessHoursSource', 'tenantBusinessHoursFacts', 'servicesDecisionWithBusinessHours', 'resolveTenantDayHours', 'normalizeText'],

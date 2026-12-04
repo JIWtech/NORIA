@@ -85,4 +85,45 @@ Com isso, toda pergunta de saúde ou segurança sem fonte ia para a contingênci
 
 **Rollback.** Reativar a versão `62e8983b-95ce-4b68-9ae4-d856a633f9ad` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`.
 
-**Limitação pendente, não corrigida.** Quando o envio é cancelado (a equipe assumiu, a conversa foi fechada ou houve supressão), `composition_error` e `rejected_candidates` não ficam gravados em nenhum lugar, porque só são salvos na mensagem de saída. Isso não afeta o cliente, mas impede o diagnóstico pelo banco.
+**Limitação.** Quando o envio era cancelado (a equipe assumiu, a conversa foi fechada ou houve supressão), `composition_error` e `rejected_candidates` não ficavam gravados em lugar nenhum, porque só eram salvos na mensagem de saída. Corrigido na seção seguinte.
+
+## 14:27 UTC — Diagnóstico do envio cancelado (pedido pelo responsável)
+
+**Mudança** (`n8n/sources/noria_core.js`). Quando o envio de serviços é cancelado, `runServicesTurnFinalize` grava em `channel_events` um registro interno com estes campos:
+
+- `direction` outbound, `sender_type` system, `delivery_status` internal;
+- `message_text` vazio, `handoff` false;
+- `service` e `ai_provider` = `services_delivery_cancelled`;
+- `ai_error`, quando o turno falhou;
+- `raw_payload.delivery_cancel` com `reason` e `reply` (resposta que seria enviada, com dados pessoais mascarados);
+- `raw_payload.services_pipeline` com o diagnóstico completo.
+
+Comportamento:
+
+- A chave `services_delivery_cancelled_<request_id>` usa o índice único existente, então um retry não duplica o registro.
+- Uma falha ao gravar é ignorada, porque é só diagnóstico.
+- `sendChannelMessage` passou a informar o motivo nos três cancelamentos que não tinham: `conversation_boundary_changed`, `human_activity` e `sales_control_changed`. Nenhum chamador lia `reason`.
+
+**Conferências.**
+
+- Os filtros de histórico (`servicesHasRecentBusiness`, `conversationForModel`) ignoram registros system sem texto, então a redação e a abertura não mudam.
+- Os gatilhos de `channel_events` não reagem ao registro: não cancela follow-up, não captura controle humano, não move lead.
+- Não há restrição `CHECK` na tabela.
+
+**Testes.**
+
+- Novo teste em `scripts/test_noria_services_pipeline.cjs`: cobre o envio cancelado, o envio normal sem registro extra e a falha ao gravar sem derrubar o turno. Falhava antes da mudança. A suíte passa com 73/73.
+- `validate_noria_release`: 1129 testes, 0 falhas.
+- `app`: 1124/1124.
+- `audit_anti_hardcode`: OK.
+- No Gemini real, turno da gestante: aprovado e entregue pelo pipeline. O simulador não cancela envios, então o teste confirma só o fluxo normal; o cancelamento está coberto pelo teste unitário.
+
+**Publicação.**
+
+| Workflow | Antes | Depois |
+| --- | --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE, Motor Conversacional Compartilhado | `07763b67-f75a-4932-adc3-a13fd9240966` | `fb2f8e79-707b-49f0-b908-3d40ccb22b81` |
+
+- Backups: `C:\Users\Admin\Desktop\backup_n8n_core_2026-12-04_1130` e `.local/deploy_backups/2026-12-04T14-26-37-007Z`.
+
+**Rollback.** Reativar a versão `07763b67-f75a-4932-adc3-a13fd9240966` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`. Os registros internos já gravados podem ficar, porque não afetam a conversa.

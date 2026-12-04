@@ -3715,15 +3715,15 @@ async function sendChannelMessage(context, text, event, catalogPhoto = null, med
     + '&or=(service.eq.conversation_closed,ai_provider.eq.conversation_closed,ai_provider.eq.conversation_reset)'
     + '&order=created_at.desc,id.desc&limit=1');
   if (String(boundary[0]?.id || 'initial') !== turn.boundary_id && event.ai_provider !== 'conversation_reset') {
-    return { cancelled: true };
+    return { cancelled: true, reason: 'conversation_boundary_changed' };
   }
   const humanChanges = await supabaseGet('/rest/v1/channel_events?select=id&tenant_slug=eq.' + encodeFilter(tenantSlug)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
     + '&created_at=gt.' + encodeFilter(new Date(workflowStartedAtMs).toISOString())
     + '&or=(service.eq.conversation_assigned,service.eq.appointment_payment_confirmed,sender_type.eq.human)'
     + (salesOwnAssignmentEventId ? '&id=neq.' + encodeFilter(salesOwnAssignmentEventId) : '') + '&limit=1');
-  if (humanChanges.length) return { cancelled: true };
-  if (salesEnabled(context) && !await salesCanSend(context, event)) return { cancelled: true };
+  if (humanChanges.length) return { cancelled: true, reason: 'human_activity' };
+  if (salesEnabled(context) && !await salesCanSend(context, event)) return { cancelled: true, reason: 'sales_control_changed' };
   if (!salesEnabled(context)) {
     const authority = await refreshTurnSuppressionEvidence();
     if (Object.keys(authority).length) return { cancelled: true, reason: 'persisted_suppression' };
@@ -6656,6 +6656,20 @@ function servicesRejectedCandidates(error) {
       quote: salesRedactPersonalData(String(a?.quote || '')).slice(0, 160), text: salesRedactPersonalData(String(a?.text || '')).slice(0, 160) })) } : {}) }));
 }
 
+// Envio cancelado (equipe assumiu, conversa fechada, supressão): a mensagem de saída não existe, então o diagnóstico do turno
+// (composition_error, rejected_candidates, motivo do cancelamento) vai num registro interno, sem texto e sem pausar a IA.
+// Os filtros de histórico ignoram registros system sem texto. A chave por request_id impede duplicar o registro num retry.
+function servicesCancelledDeliveryRecord({ tenantId, tenantSlug, chatId, requestId, sent, event, text }) {
+  return {
+    tenant_id: tenantId, tenant_slug: tenantSlug, channel_type: 'whatsapp', external_conversation_id: chatId,
+    external_message_id: 'services_delivery_cancelled_' + requestId, direction: 'outbound', sender_type: 'system', message_text: '',
+    service: 'services_delivery_cancelled', stage: null, handoff: false, ai_provider: 'services_delivery_cancelled', delivery_status: 'internal',
+    ai_error: event.ai_error || null,
+    raw_payload: { delivery_cancel: { reason: String(sent?.reason || 'unspecified').slice(0, 80), reply: salesRedactPersonalData(String(text || '')).slice(0, 500) },
+      services_pipeline: event.raw_payload?.services_pipeline || null },
+  };
+}
+
 async function runServicesTurnFinalize(context, pipeline, history, event, control) {
   const identity = pipelineIdentity(context);
   inputJson.ad_context = turnAdContext([...history.filter(row => row.direction === 'inbound' && row.sender_type === 'contact'), ...turn.messages]);
@@ -6750,6 +6764,13 @@ async function runServicesTurnFinalize(context, pipeline, history, event, contro
   // 4. Persistence and delivery follow the existing lifecycle: begin -> provider -> confirm; uncertain deliveries are never resent.
   await saveEvent(event);
   const sent = await sendChannelMessage(context, text, event);
+  if (sent?.cancelled) {
+    // Só diagnóstico: uma falha ao gravar (inclusive registro já existente) não muda o resultado do turno.
+    try {
+      await supabasePost('/rest/v1/channel_events', servicesCancelledDeliveryRecord({ tenantId: context.tenant.id, tenantSlug, chatId,
+        requestId: identity.request_id, sent, event, text }));
+    } catch (_) { /* registro opcional */ }
+  }
   let assignmentStatus = 'not_requested';
   if (servicesShouldAutoAssign(decision, sent)) {
     try {
