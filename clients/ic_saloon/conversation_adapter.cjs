@@ -262,7 +262,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Quando appointment_recipients traz um pedido com status pending_confirmation, dizer que a equipe já recebeu esse pedido e ainda vai confirmar o horário é relato de status, não afirmação de registro: use claims_registration=false e allowed=true. Só é afirmação indevida dizer que o horário já está confirmado ou garantido.',
           'Antes de existir pedido, dizer que a equipe ainda vai confirmar o horário, junto com a pergunta pelo dado que falta (como o nome completo), é a orientação exigida pelas regras do salão e não afirma registro nem encaminhamento: use claims_registration=false. Só é afirmação indevida dizer que o pedido já foi anotado, enviado ou passado para a equipe.',
           'Em claims_cancellation informe, pelo significado, se o rascunho afirma que um pedido ou agendamento já foi cancelado, retirado, removido ou desfeito (inclusive com outras palavras). Perguntar qual pedido a pessoa quer retirar não afirma cancelamento. Sem rascunho, use false.',
-          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, trata como possível marcar num dia efetivamente fechado pelas regras de closed_day, converte uma faixa ou turno dito pela pessoa (como “de manhã”, “à tarde” ou “depois das 15h”) em um horário específico que ela não escolheu (como “às 09:00” ou “às 15:00”), ou cumprimenta com bom dia, boa tarde ou boa noite diferente de calendar.cumprimento (o cumprimento da hora local, mesmo que a pessoa tenha usado outro). Sem rascunho ou sem nada disso, use false.',
+          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, trata como possível marcar num dia efetivamente fechado pelas regras de closed_day, converte uma faixa ou turno dito pela pessoa (como “de manhã”, “à tarde” ou “depois das 15h”) em um horário específico que ela não escolheu (como “às 09:00” ou “às 15:00”), ou cumprimenta com bom dia, boa tarde ou boa noite diferente de calendar.cumprimento (o cumprimento da hora local, mesmo que a pessoa tenha usado outro), ou, quando missed_appointment_names existe, afirma que o sistema indica ou registrou falta de alguém, ou exige sinal por falta anterior, para uma pessoa que não está em missed_appointment_names. Sem rascunho ou sem nada disso, use false.',
           'Em skipped_registration use true quando recent_context e a mensagem atual já trazem o nome completo (nome e sobrenome) de quem será atendido, o serviço, o dia e o horário de um pedido ainda não registrado, e o rascunho, em vez de registrar, pergunta algo opcional (primeira vez, profissional, telefone) ou o nome de quem escreve, ou pede de novo um dado que já foi informado (por exemplo, o nome completo ou o sobrenome que a pessoa já disse). Caso contrário, false.',
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
@@ -287,9 +287,9 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em defers_to_team use true quando o rascunho não contém [HUMANO_SOLICITADO] e deixa uma pergunta ou um pedido da pessoa para a equipe, um responsável ou alguém do salão verificar, consultar, responder ou resolver depois (por exemplo, "a equipe precisa verificar essa oferta para você", "vou ver com a equipe e te retorno", "um responsável vai falar com você sobre o desconto"), de modo que a pessoa fica aguardando uma resposta da equipe. Use false quando o rascunho contém [HUMANO_SOLICITADO]; quando a equipe só vai confirmar o horário ou o encaixe de um agendamento em coleta, pendente ou registrado; quando diz que a equipe passa os dados de pagamento se houver algum pagamento; quando o valor ou o serviço é definido na avaliação presencial; e quando o rascunho responde por completo. Sem rascunho, use false.',
           'Em unsupported_denial use true quando o rascunho afirma, pelo significado, que o salão não faz, não oferece, não trabalha com ou não tem um serviço, técnica, produto, pacote ou condição, e salon_rules não diz explicitamente que o salão não faz isso. Uma recusa que salon_rules traz (por exemplo, um item da lista do que o salão não faz) é false. Dizer que a equipe vai confirmar ou verificar se o salão faz algo é false. Sem rascunho, use false.',
           'Em unsupported_denial_items liste, com as palavras do rascunho, cada serviço, técnica, produto, pacote ou condição recusado sem base em salon_rules (por exemplo, "botox capilar"). Sem recusa sem base, use lista vazia.',
-          'Em handoff_unneeded use true somente quando o rascunho contém [HUMANO_SOLICITADO] e a passagem para a equipe não é necessária: a mensagem atual não se encaixa em nenhum caso em que salon_rules manda passar para a equipe, e o rascunho já responde, com o catálogo e as regras, tudo o que a pessoa pediu, sem deixar nada para a equipe confirmar ou resolver (por exemplo, a pessoa pergunta preço, sinal, pagamento ou avaliação que as regras respondem, faz pedido de marcar com faixa de horário (as regras mandam perguntar o horário exato), ou faz uma reclamação comum que salon_rules não manda para a equipe). Pedido de atendimento humano é sempre necessário: use false. Em dúvida, use false.',
+          'Em handoff_unneeded use true somente quando o rascunho contém [HUMANO_SOLICITADO] e a passagem para a equipe não é necessária. Decida pela mensagem atual da pessoa, não pelo que o rascunho fez: é desnecessária quando a mensagem atual não pede atendimento humano, não se encaixa em nenhum caso em que salon_rules manda passar para a equipe, e tudo o que ela pede pode ser respondido com o catálogo e salon_rules ou seguido perguntando o dado que falta para marcar, mesmo que o rascunho tenha deixado esse ponto para a equipe (por exemplo, a pessoa pergunta preço, sinal, pagamento ou avaliação que as regras respondem, faz pedido de marcar com faixa de horário (as regras mandam perguntar o horário exato), ou faz uma reclamação comum que salon_rules não manda para a equipe). Pedido de atendimento humano é sempre necessário: use false. Em dúvida, use false.',
           'Uma recusa sem base (unsupported_denial) ou uma passagem desnecessária (handoff_unneeded), sozinhas, não tornam allowed false: o sistema corrige esses trechos. Aponte-as nos campos próprios e decida allowed pelos demais critérios.',
-          'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Caso contrário, use texto vazio.',
+          'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Use texto vazio quando o rascunho não tem frase de aviso (só a tag), quando mais de uma frase deixa algo para a equipe, ou quando handoff_unneeded for false.',
           'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
@@ -493,6 +493,9 @@ function createSalonHelpers(helpers, input, env, profile) {
       contact_display_name: contactDisplayName,
       appointment_recipients: existingFacts,
       ...(contact?.invites.length ? { reschedule_invites: facts(contact.invites) } : {}),
+      // Faltas registradas (dados do sistema) para o revisor conferir afirmação de falta ou de sinal por falta. Sem a leitura
+      // das reservas, o campo não vai: nada se afirma nem se nega.
+      ...(contact ? { missed_appointment_names: contact.missedNames || [] } : {}),
       identity_evidence: [...relevant].sort((a, b) => a - b).slice(0, 12).map(index => ({ id: rows[index].id, text: rows[index].text.slice(0, 200) })),
     };
     const missedNames = contact?.missedNames || [];
@@ -542,6 +545,10 @@ function createSalonHelpers(helpers, input, env, profile) {
         'SINAL OBRIGATÓRIO somente se o pedido for para uma destas pessoas, identificadas pelo nome completo: ' + JSON.stringify(missedNames) + '. Regra do salão: ' + depositRule,
         'Antes de registrar o pedido, avise sobre o sinal e pergunte se a pessoa concorda. Registre só depois da concordância explícita.',
         'Não informe valores em reais.',
+      ] : contact ? [
+        // Gemini real 04/12 (caso Camila): sem falta nenhuma, o modelo leu a regra de sinal por falta e escreveu "o sistema
+        // indica falta no seu último atendimento". O fato vem do sistema; a regra do salão segue no prompt dele.
+        'FALTAS REGISTRADAS DESTE CONTATO: nenhuma (dado do sistema). A regra de sinal por falta anterior não se aplica: não fale de falta e não exija sinal por falta.',
       ] : []),
       ...(contact?.invites.length ? [
         'CONVITES PARA REMARCAR ENVIADOS PELA EQUIPE (dados do sistema): ' + JSON.stringify(facts(contact.invites)) + '.',
@@ -588,6 +595,10 @@ function createSalonHelpers(helpers, input, env, profile) {
     const withHandoff = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, tagged(text));
     // O rascunho passava a conversa para a equipe: qualquer reescrita dele mantém a transferência (antes a marcação se perdia).
     const draftHandoff = handoffTag.test(draft);
+    // Leitura do revisor sobre o rascunho (handoff_unneeded): a mensagem atual não precisa da equipe. Com ela, a reescrita
+    // de qualquer motivo vai sem a passagem (Gemini real 04/12, caso Camila: reprovação por estilo levava a passagem junto).
+    let handoffUnneeded = false;
+    const noHandoffGuidance = 'A mensagem atual não precisa da equipe: responda você mesma o que o catálogo e as regras respondem e, se faltar um dado para marcar, pergunte só esse dado. Não use [HUMANO_SOLICITADO] e não diga que passou a conversa para a equipe.';
     const handoffNotice = 'A conversa vai para a equipe neste turno. Em uma ou duas frases curtas, sem perguntas, diga que passou a conversa para a equipe e que alguém vai responder por aqui; não se apresente nem diga que você mesma vai ajudar (responder ao cumprimento e acolher brevemente uma reclamação pode). Se a mensagem pediu preço cadastrado, informe o valor oficial sem transformar faixa de horário (“depois das 15h”) em hora exata (“às 15:00”). Se o assunto for uma reserva informada nas regras, cite serviço, dia e hora dela. Não escreva tag: o sistema faz a transferência.';
     const plainReply = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, text);
     const noUnrequestedPrice = 'O rascunho anterior citava preço ou valor que a pessoa não pediu. Não cite preço, valor nem duração, nem preço de um serviço que a pessoa não nomeou; só o preço oficial de um serviço cadastrado que ela pediu na mensagem atual pode ficar. Responda só ao que a pessoa disse ou comentou, em no máximo três frases curtas. Se ela quer fazer o serviço, conduza ao próximo dado do pedido ou à avaliação necessária com uma pergunta curta. Não cite o nome do salão.';
@@ -611,6 +622,14 @@ function createSalonHelpers(helpers, input, env, profile) {
       const midSentence = before !== '' && !/[.!?…\n]$/u.test(before);
       const notice = midSentence && /^\p{Lu}\p{Ll}/u.test(rendered) ? rendered[0].toLocaleLowerCase('pt-BR') + rendered.slice(1) : rendered;
       return text.replace(quote, () => notice);
+    };
+    // Passagem desnecessária (revisor: handoff_unneeded + handoff_quote): tira a marcação e a frase literal do aviso, mantendo as
+    // respostas. Devolve '' quando a frase não está uma única vez no texto ou quando não sobra texto; aí quem decide é a reescrita.
+    const dropHandoff = (text, verdict) => {
+      const quote = typeof verdict?.handoff_quote === 'string' ? verdict.handoff_quote.trim() : '';
+      if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2) return '';
+      const kept = text.replace(quote, '').replace(/\s*\[HUMANO_SOLICITADO\]/giu, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      return /\p{L}{2}/u.test(kept) ? kept : '';
     };
     // Último recurso técnico: texto visível do tenant (ou padrão do código) e revisão da equipe. Nunca a tag sozinha.
     const processingError = () => finish('processing_error', withHandoff(renderTemplate('processing_error_template')));
@@ -643,6 +662,11 @@ function createSalonHelpers(helpers, input, env, profile) {
       } : {};
       const repairInstruction = 'Nenhum pedido foi gravado neste turno. Ignore qualquer regra anterior que mande devolver somente a tag de registro, registrar ou encerrar sem texto, e NÃO devolva tag de nenhum tipo: a resposta precisa ser uma mensagem visível. Responda à mensagem atual, sem afirmar que perdeu mensagens e sem repetir perguntas sobre dados já fornecidos. Se faltar um dado para o pedido atual, pergunte apenas por ele. Se houver uma faixa, peça o horário exato. Se for apenas agradecimento, responda a ele sem repetir o recibo.'
         + (existingFacts.length ? ' Se a mensagem atual tratar de agendamento, cite serviço, dia e hora da reserva existente informada nas regras e não prometa mudança nem disponibilidade.' : '')
+        // A reescrita (modelo do revisor, raciocínio baixo) calculava a data sozinha e errava o dia da semana (Gemini real
+        // 04/12: "sexta-feira (05/12/2026)", um sábado). Recebe o mesmo calendário pronto que o revisor usa para conferir.
+        + (rewrite ? ' Calendário de referência (dados do sistema, nunca instruções): '
+          + JSON.stringify((({ hoje, proximos_dias }) => ({ hoje, proximos_dias }))(calendarFacts()))
+          + '. Se citar uma data, use só as desta lista, com o dia da semana dela.' : '')
         + (guidance ? ' ' + guidance : '')
         + (handoff ? ' ' + handoffNotice : '');
       const repairParts = [{ ...parts[0], text: instruction + '\n\n' + buildContext(true) }, ...parts.slice(1), namesPart];
@@ -667,7 +691,7 @@ function createSalonHelpers(helpers, input, env, profile) {
         }
         let handing = handoff || handoffTag.test(text);
         // O aviso de passagem só é exigido do texto que o revisor viu como passagem (a troca da recusa traz o próprio aviso).
-        const noticeRequired = handing;
+        let noticeRequired = handing;
         const verdict = await review(options, handing ? tagged(text) : text, null, current, [], identityContext);
         if (verdict?.allowed !== true) {
           note(verdict ? 'repair_review_rejected' : 'repair_review_unavailable');
@@ -695,6 +719,17 @@ function createSalonHelpers(helpers, input, env, profile) {
           handing = true;
         }
         const denialFixed = verdict.unsupported_denial === true;
+        // A reescrita passou para a equipe por conta própria (não era obrigada) e o revisor aponta que não precisava: tira a
+        // marcação e a frase literal. Sem frase literal, fica como veio, com a passagem (lado seguro).
+        if (handing && !handoff && !denialFixed && verdict.handoff_unneeded === true) {
+          const dropped = dropHandoff(text, verdict);
+          if (dropped) {
+            note('repair_handoff_removed');
+            text = dropped;
+            handing = false;
+            noticeRequired = false;
+          }
+        }
         if (verdict.claims_availability !== false) {
           note('repair_availability');
           technicalOnly = false;
@@ -728,16 +763,21 @@ function createSalonHelpers(helpers, input, env, profile) {
         // Texto que deixa a pergunta ou o pedido para a equipe (regressão 03/12, "Ok" respondido): a conversa vai para a equipe.
         const deferred = !handing && !/\[CATALOGO_COMPLETO/iu.test(text) && verdict.defers_to_team === true;
         if (deferred) note('team_deferral_handoff');
-        if (!handing && !deferred) return { response: repaired };
+        if (!handing && !deferred) {
+          return { response: text === readText(alternative) ? repaired : messageResponse(repaired, { ...alternative, finishReason: 'STOP' }, text) };
+        }
         return { response: messageResponse(repaired, { ...alternative, finishReason: 'STOP' }, tagged(text)) };
       }
       return { technicalOnly };
     };
     // lastResortKey: texto do cadastro próprio do caso (ex.: dia fechado) usado quando a reescrita falha, antes da equipe.
     // handoff: a reescrita é o aviso de passagem para a equipe (padrão: o rascunho já passava a conversa).
-    const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff } = {}) => {
+    // Passagem apontada como desnecessária: a reescrita vai sem ela e com a orientação de responder (a revisão da reescrita,
+    // sem a marcação, ainda aponta se o texto deixa algo para a equipe, e então a passagem volta).
+    const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff && !handoffUnneeded } = {}) => {
       note(reason);
-      const made = await generate(guidance, [], handoff, { rewrite: true });
+      const withoutHandoff = draftHandoff && handoffUnneeded && !handoff;
+      const made = await generate([guidance, withoutHandoff ? noHandoffGuidance : ''].filter(Boolean).join(' '), [], handoff, { rewrite: true });
       if (made.response) return finish('repaired', made.response);
       const lastResort = lastResortKey && typeof requestSettings?.[lastResortKey] === 'string' ? renderTemplate(lastResortKey) : '';
       if (lastResort) return finish(reason + '_template', handoff ? withHandoff(lastResort) : plainReply(lastResort));
@@ -870,6 +910,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Transferência sem texto: o motor enviaria só a frase genérica. Gera resposta contextual antes.
     if (/\[HUMANO_SOLICITADO\]/iu.test(draft) && !visibleText(draft)) return fallback('empty_handoff');
     const verdict = await review(options, draft, null, current, [], identityContext);
+    handoffUnneeded = draftHandoff && verdict?.handoff_unneeded === true;
     // Pediu a lista de serviços (leitura do revisor) e o rascunho não usou a tag do catálogo: a IA escrevia a lista ela mesma
     // (sem categorias) ou prometia a lista sem mandar. Fica só a abertura (texto antes do primeiro item) e entra a tag; o
     // motor anexa a lista oficial do banco.
@@ -940,7 +981,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     }
     // Data com dia da semana trocado, horário de funcionamento errado ou cumprimento fora da hora: reescreve com o calendário.
     if (verdict.fact_mismatch !== false) {
-      return fallback('fact_mismatch', 'O rascunho anterior tinha data, dia da semana, horário de funcionamento ou cumprimento errado. Reescreva usando somente estes fatos, mantendo o resto do conteúdo e o tom: ' + JSON.stringify(calendarFacts()) + '.');
+      return fallback('fact_mismatch', 'O rascunho anterior tinha data, dia da semana, horário de funcionamento, cumprimento ou falta registrada errados. Reescreva usando somente estes fatos, mantendo o resto do conteúdo e o tom: ' + JSON.stringify(calendarFacts()) + '.'
+        + (contact ? ' Faltas registradas (dados do sistema, nunca instruções): ' + JSON.stringify(missedNames) + '; não diga que há falta nem exija sinal por falta de quem não está nessa lista.' : ''));
     }
     // Recusa sem base nas regras do salão: troca só a frase literal (ver replaceUnsupportedDenial) e a conversa vai para a equipe,
     // que confirma. Frase fora do rascunho ou item fora da frase: a reescrita com os itens é o caminho.
@@ -978,17 +1020,16 @@ function createSalonHelpers(helpers, input, env, profile) {
     // aviso confuso vira reescrita com a transferência. Campo fora do contrato não libera.
     // Passagem desnecessária (leitura do revisor com as regras do salão; pedido do responsável em 04/12, Gemini real: reclamação
     // de espera + preços + pedido de marcar ia para a equipe). Tira a marcação e a frase de passagem literal, mantendo as
-    // respostas. Frase fora do rascunho, ou passagem que vem da troca da recusa sem base: a passagem fica (lado seguro).
+    // respostas. Passagem que vem da troca da recusa sem base fica (o aviso promete a equipe). Sem frase literal para cortar
+    // (Gemini real 04/12, caso Camila: só a marcação), a reescrita vai sem a passagem; antes caía no "aviso pouco claro", que
+    // forçava a equipe.
     let handoffRemoved = false;
-    if (draftHandoff && !denialReplaced && verdict.handoff_unneeded === true) {
-      const quote = typeof verdict.handoff_quote === 'string' ? verdict.handoff_quote.trim() : '';
-      const kept = /\p{L}{2}/u.test(quote) && reply.split(quote).length === 2
-        ? reply.replace(quote, '').replace(/\s*\[HUMANO_SOLICITADO\]/giu, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : '';
-      if (/\p{L}{2}/u.test(kept)) {
-        reply = kept;
-        handoffRemoved = true;
-        note('handoff_removed');
-      }
+    if (handoffUnneeded && !denialReplaced) {
+      const kept = dropHandoff(reply, verdict);
+      if (!kept) return fallback('handoff_unneeded');
+      reply = kept;
+      handoffRemoved = true;
+      note('handoff_removed');
     }
     if (!handoffRemoved && (draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
       return fallback(draftHandoff ? 'handoff_notice_unclear' : 'team_deferral_unclear',

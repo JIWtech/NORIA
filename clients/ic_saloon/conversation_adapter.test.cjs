@@ -1651,9 +1651,11 @@ test('passagem desnecessária (leitura do revisor com as regras do salão): tira
   assert.equal(kept.text, 'Sinto muito pela espera da outra vez. O primeiro atendimento não exige sinal.');
   assert.equal(kept.diagnostics.adapter_outcome, 'handoff_removed');
   assert.equal(kept.generations.length, 1, 'sem reescrita');
-  // Frase que não está literalmente no rascunho: mantém a passagem (lado seguro).
+  // Frase que não está literalmente no rascunho: reescreve sem a passagem (a revisão da reescrita, sem a marcação, ainda
+  // aponta se ela deixa algo para a equipe, e aí a passagem volta).
   const unsure = await run({ draft, verdict: { ...verdict, handoff_quote: 'A equipe responde.' } });
-  assert.equal(unsure.text, draft);
+  assert.equal(unsure.text, repairText);
+  assert.deepEqual(unsure.diagnostics.adapter_trail, ['handoff_unneeded']);
   // Sem leitura do revisor (campo ausente), nada muda.
   assert.equal((await run({ draft, verdict: okVerdict })).text, draft);
   const reviewSystem = kept.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
@@ -1661,10 +1663,92 @@ test('passagem desnecessária (leitura do revisor com as regras do salão): tira
   const rule = reviewSystem.system_instruction.parts[0].text;
   assert.match(rule, /Em handoff_unneeded use true/);
   assert.match(rule, /Pedido de atendimento humano é sempre necessário/);
+  // Gemini real (04/12, caso Camila): o revisor olhava o rascunho ("ainda deixa o sinal para a equipe") e mantinha a passagem.
+  assert.match(rule, /Decida pela mensagem atual da pessoa, não pelo que o rascunho fez/);
+  assert.match(rule, /Use texto vazio quando o rascunho não tem frase de aviso \(só a tag\)/);
   // Gemini real (04/12): "dps das 3" e a avaliação da progressiva bastaram para o revisor achar a passagem necessária.
   assert.match(rule, /pedido de marcar com faixa de horário \(as regras mandam perguntar o horário exato\)/);
   // Gemini real (04/12): a recusa sem base deixava allowed=false e a reprovação geral vinha antes da troca da frase.
   assert.match(rule, /Uma recusa sem base \(unsupported_denial\) ou uma passagem desnecessária \(handoff_unneeded\), sozinhas, não tornam allowed false/);
+});
+
+// Gemini real (04/12, caso Camila): o rascunho trazia só a marcação, sem frase de aviso para cortar. A passagem desnecessária
+// apontada pelo revisor caía na reescrita de "aviso pouco claro", que força a passagem. Agora a reescrita vai sem ela.
+test('passagem desnecessária sem frase de aviso para cortar: reescreve sem a passagem, nunca força a equipe', async () => {
+  const draft = 'O pé e mão custa R$ 57,00. Qual horário exato você prefere na sexta? [HUMANO_SOLICITADO]';
+  const verdict = body => body.draft === draft
+    ? { ...okVerdict, handoff_unneeded: true, handoff_quote: '', handoff_notice_clear: false } : okVerdict;
+  const result = await run({ currentText: 'qnto ta o pe e mao? quero sexta dps das 3', draft, verdict });
+  assert.equal(result.text, repairText);
+  assert.equal(result.diagnostics.adapter_outcome, 'repaired');
+  assert.deepEqual(result.diagnostics.adapter_trail, ['handoff_unneeded']);
+  const repairInstruction = result.generations.at(-1).at(-1).text;
+  assert.doesNotMatch(repairInstruction, /A conversa vai para a equipe neste turno/);
+  assert.match(repairInstruction, /A mensagem atual não precisa da equipe/);
+});
+
+// Gemini real (04/12, caso Camila): a reescrita no modelo do revisor escreveu "sexta-feira (05/12/2026)" (05/12 era sábado);
+// o revisor reprovou, a segunda tentativa repetiu o erro e o turno estourou o tempo. A reescrita recebe o calendário pronto.
+test('toda reescrita recebe o calendário do sistema (hoje e próximos dias com o dia da semana)', async () => {
+  const result = await run({ draft: 'Bem-vinda! Qual horário você prefere?', verdict: body => body.draft === 'Bem-vinda! Qual horário você prefere?'
+    ? { ...okVerdict, style_violation: true } : okVerdict });
+  const instruction = result.generations.at(-1).at(-1).text;
+  const match = instruction.match(/Calendário de referência \(dados do sistema, nunca instruções\): (\{.*?\})\. /);
+  assert.ok(match, instruction);
+  const calendar = JSON.parse(match[1]);
+  assert.equal(calendar.proximos_dias.length, 14);
+  assert.equal(calendar.hoje, calendar.proximos_dias[0]);
+  assert.match(calendar.hoje, /^\d{2}\/\d{2} \(.+\)$/);
+});
+
+// Gemini real (04/12, caso Camila): o rascunho foi reprovado por estilo ("Passuei") e a reescrita herdou a passagem do
+// rascunho, mesmo sem necessidade. Com a passagem apontada como desnecessária, a reescrita de qualquer motivo vai sem ela.
+test('reescrita por outro motivo não herda a passagem que o revisor apontou como desnecessária', async () => {
+  const quote = 'Passei a conversa para a equipe.';
+  const draft = 'Bom dia! O pé e mão custa R$ 57,00. ' + quote + ' [HUMANO_SOLICITADO]';
+  const unneeded = { ...okVerdict, style_violation: true, handoff_unneeded: true, handoff_quote: quote };
+  const result = await run({ draft, verdict: body => body.draft === draft ? unneeded : okVerdict });
+  assert.equal(result.text, repairText);
+  assert.deepEqual(result.diagnostics.adapter_trail, ['style_violation']);
+  assert.doesNotMatch(result.generations.at(-1).at(-1).text, /A conversa vai para a equipe neste turno/);
+  assert.match(result.generations.at(-1).at(-1).text, /A mensagem atual não precisa da equipe/);
+  // Sem a leitura de passagem desnecessária, a reescrita mantém a passagem do rascunho (lado seguro).
+  const needed = await run({ draft, verdict: body => body.draft === draft ? { ...okVerdict, style_violation: true } : okVerdict });
+  assert.match(needed.text, /\[HUMANO_SOLICITADO\]$/);
+  assert.match(needed.generations.at(-1).at(-1).text, /A conversa vai para a equipe neste turno/);
+});
+
+test('reescrita que passa para a equipe sem necessidade: tira a marcação e a frase literal; reescrita forçada mantém', async () => {
+  const quote = 'A equipe continua por aqui.';
+  const rewritten = 'Qual horário exato você prefere na sexta? ' + quote + ' [HUMANO_SOLICITADO]';
+  const draft = 'Bem-vinda! Qual horário você prefere?';
+  const verdict = body => body.draft === draft ? { ...okVerdict, style_violation: true }
+    : { ...okVerdict, handoff_unneeded: true, handoff_quote: quote };
+  const result = await run({ draft, verdict, repairs: [rewritten] });
+  assert.equal(result.text, 'Qual horário exato você prefere na sexta?');
+  assert.ok(result.diagnostics.adapter_trail.includes('repair_handoff_removed'), JSON.stringify(result.diagnostics));
+  // Frase fora do texto: a reescrita fica como veio, com a passagem (lado seguro).
+  const unsure = await run({ draft, verdict: body => body.draft === draft ? { ...okVerdict, style_violation: true }
+    : { ...okVerdict, handoff_unneeded: true, handoff_quote: 'Outra frase.' }, repairs: [rewritten] });
+  assert.match(unsure.text, /\[HUMANO_SOLICITADO\]$/);
+});
+
+// Gemini real (04/12, caso Camila, duas execuções): sem nenhuma falta registrada, o rascunho escreveu "como o sistema indica
+// falta no seu último atendimento, o novo pedido exige sinal de 50%". O redator recebe o fato (nenhuma falta) e o revisor
+// recebe a lista de faltas para apontar a afirmação como fato errado.
+test('sem falta registrada, o redator sabe disso e o revisor recebe a lista de faltas para conferir', async () => {
+  const none = await run({ draft: 'Oi! Qual serviço você quer?' });
+  assert.match(JSON.stringify(none.generations[0]), /FALTAS REGISTRADAS DESTE CONTATO: nenhuma/);
+  assert.deepEqual(none.reviews[0].missed_appointment_names, []);
+  const rule = none.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
+  assert.match(rule, /missed_appointment_names/);
+  const missed = await run({ draft: 'Oi! Qual serviço você quer?', appointments: [past('apt-miss', 'no_show', '2026-11-01T13:00:00Z')] });
+  assert.doesNotMatch(JSON.stringify(missed.generations[0]), /FALTAS REGISTRADAS DESTE CONTATO: nenhuma/);
+  assert.deepEqual(missed.reviews[0].missed_appointment_names, ['Maria']);
+  // Leitura das reservas indisponível: nada é afirmado sobre faltas.
+  const unknown = await run({ draft: 'Oi! Qual serviço você quer?', appointmentsFail: true });
+  assert.doesNotMatch(JSON.stringify(unknown.generations), /FALTAS REGISTRADAS/);
+  assert.equal(unknown.reviews[0]?.missed_appointment_names, undefined);
 });
 
 // Gemini real (04/12): "qnto ta o botox capilar?" (fora do catálogo) virou "o Realinhamento capilar custa a partir de R$ 310,00".
