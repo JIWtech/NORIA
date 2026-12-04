@@ -24,6 +24,8 @@ function createSalonHelpers(helpers, input, env, profile) {
   // para auditoria de preço, envio e gravação antes dos 60 s.
   const JUDGE_TIMEOUT_MS = 40000;
   const judgeDeadline = Date.now() + JUDGE_TIMEOUT_MS;
+  // Tempo mínimo que precisa restar para uma reescrita e a revisão dela (reescrita 1,4 a 6 s, revisão 8 a 18 s no Gemini real).
+  const REPAIR_MIN_MS = 10000;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant
@@ -207,7 +209,22 @@ function createSalonHelpers(helpers, input, env, profile) {
     // 2,4 s, mas aprovou recusa sem base ("não oferece botox capilar"), erro de digitação ("Passuei") e recusa de desconto
     // que ninguém pediu. Com 'medium', o tempo ficou igual ao padrão (13 a 18 s, ~4 mil tokens de raciocínio). A proteção de
     // tempo é o prazo único das revisões (JUDGE_TIMEOUT_MS) e menos revisões por turno (trocas literais em vez de reescrita).
-    const response = await geminiExtra({
+    // Falha do provedor (timeout, rede, HTTP) é revisão indisponível (null), com o fluxo de falha de cada chamador; antes o
+    // erro derrubava o turno inteiro (Gemini real 04/12, combo). Controle de cota, circuito e concorrência do motor sobem.
+    let response;
+    try {
+      response = await reviewRequest(options, draft, booking, current, rows, identity);
+    } catch (error) {
+      if (/^GEMINI_(INTERNAL_RATE_LIMIT|CIRCUIT_OPEN|CONCURRENCY_BUSY|RATE_CONTROL_UNAVAILABLE)$/.test(String(error?.message))) throw error;
+      return null;
+    }
+    const candidate = response?.candidates?.[0];
+    if (candidate?.finishReason !== 'STOP') return null;
+    try { return JSON.parse(readText(candidate)); } catch { return null; }
+  }
+
+  function reviewRequest(options, draft, booking, current, rows, identity) {
+    return geminiExtra({
       ...judged(options, 5000),
       body: {
         system_instruction: { parts: [{ text: [
@@ -291,6 +308,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Uma recusa sem base (unsupported_denial) ou uma passagem desnecessária (handoff_unneeded), sozinhas, não tornam allowed false: o sistema corrige esses trechos. Aponte-as nos campos próprios e decida allowed pelos demais critérios.',
           'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Use texto vazio quando o rascunho não tem frase de aviso (só a tag), quando mais de uma frase deixa algo para a equipe, ou quando handoff_unneeded for false.',
           'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
+          'Em corrected_reply, quando o rascunho tem algum problema pelos critérios acima (allowed false ou qualquer campo que aponte problema), escreva a resposta completa corrigida para enviar à pessoa: mantenha o tom e o que estava certo, corrija só os problemas, siga salon_rules e calendar, não use marcação de ação e termine com [HUMANO_SOLICITADO] somente se a passagem para a equipe for necessária pelos critérios de handoff_unneeded e unsupported_denial. Essa resposta é revisada de novo antes de sair. Sem problema ou sem rascunho, use texto vazio.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
@@ -303,7 +321,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           // chegou a 4000 tokens e a resposta veio cortada (MAX_TOKENS, revisão perdida; Gemini real 04/12/2026).
           temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json',
           responseSchema: { type: 'OBJECT', required: ['allowed', 'evidence_id', 'existing_acknowledged', 'deposit_acknowledged', 'remove_suffix',
-            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote'], properties: {
+            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote', 'corrected_reply'], properties: {
             allowed: { type: 'BOOLEAN' }, evidence_id: { type: 'STRING' }, existing_acknowledged: { type: 'BOOLEAN' },
             deposit_acknowledged: { type: 'BOOLEAN' },
             remove_suffix: { type: 'STRING' }, remove_prefix: { type: 'STRING' }, claims_registration: { type: 'BOOLEAN' },
@@ -312,14 +330,11 @@ function createSalonHelpers(helpers, input, env, profile) {
             booking_in_progress: { type: 'BOOLEAN' }, claims_cancellation: { type: 'BOOLEAN' }, shares_payment_or_contact: { type: 'BOOLEAN' }, style_violation: { type: 'BOOLEAN' }, name_implausible: { type: 'BOOLEAN' }, fact_mismatch: { type: 'BOOLEAN' }, closed_day: { type: 'BOOLEAN' }, skipped_registration: { type: 'BOOLEAN' }, wants_service_list: { type: 'BOOLEAN' }, slot_stated: { type: 'BOOLEAN' },
             defers_to_team: { type: 'BOOLEAN' }, handoff_notice_clear: { type: 'BOOLEAN' }, unsupported_denial: { type: 'BOOLEAN' },
             unsupported_denial_items: { type: 'ARRAY', items: { type: 'STRING' } }, unsupported_denial_quote: { type: 'STRING' },
-            handoff_unneeded: { type: 'BOOLEAN' }, handoff_quote: { type: 'STRING' },
+            handoff_unneeded: { type: 'BOOLEAN' }, handoff_quote: { type: 'STRING' }, corrected_reply: { type: 'STRING' },
           } },
         },
       },
     });
-    const candidate = response?.candidates?.[0];
-    if (candidate?.finishReason !== 'STOP') return null;
-    try { return JSON.parse(readText(candidate)); } catch { return null; }
   }
 
   function priceConversationContext(options) {
@@ -598,6 +613,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Leitura do revisor sobre o rascunho (handoff_unneeded): a mensagem atual não precisa da equipe. Com ela, a reescrita
     // de qualquer motivo vai sem a passagem (Gemini real 04/12, caso Camila: reprovação por estilo levava a passagem junto).
     let handoffUnneeded = false;
+    // Resposta corrigida pelo revisor do rascunho (corrected_reply), usada como primeira tentativa da reescrita.
+    let reviewCorrection = '';
+    let priceRequestQuote = '';
     const noHandoffGuidance = 'A mensagem atual não precisa da equipe: responda você mesma o que o catálogo e as regras respondem e, se faltar um dado para marcar, pergunte só esse dado. Não use [HUMANO_SOLICITADO] e não diga que passou a conversa para a equipe.';
     const handoffNotice = 'A conversa vai para a equipe neste turno. Em uma ou duas frases curtas, sem perguntas, diga que passou a conversa para a equipe e que alguém vai responder por aqui; não se apresente nem diga que você mesma vai ajudar (responder ao cumprimento e acolher brevemente uma reclamação pode). Se a mensagem pediu preço cadastrado, informe o valor oficial sem transformar faixa de horário (“depois das 15h”) em hora exata (“às 15:00”). Se o assunto for uma reserva informada nas regras, cite serviço, dia e hora dela. Não escreva tag: o sistema faz a transferência.';
     const plainReply = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, text);
@@ -611,7 +629,11 @@ function createSalonHelpers(helpers, input, env, profile) {
     const replaceUnsupportedDenial = (text, verdict) => {
       const items = denialItems(verdict);
       const quote = typeof verdict?.unsupported_denial_quote === 'string' ? verdict.unsupported_denial_quote.trim() : '';
-      if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2 || !items.length
+      // Frase com preço pedido não é trocada: a troca apagava o valor junto (Gemini real 04/12, combo: "a drenagem custa
+      // R$ 200,00 ... e não trabalhamos com pacotes"); aí vale a correção do revisor ou a reescrita. Preço não pedido na
+      // frase (serviço trocado, price_unrequested) sai com ela, como antes.
+      const requestedPrice = /R\s*\$\s*\d|\d\s*reais\b/iu.test(quote) && verdict?.price_unrequested !== true;
+      if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2 || !items.length || requestedPrice
         || !items.every(item => normalize(quote).includes(normalize(item)))) return '';
       const listed = items.length > 1 ? items.slice(0, -1).join(', ') + ' e ' + items.at(-1) : items[0];
       const rendered = renderTemplate('unsupported_denial_template', { itens: listed });
@@ -671,6 +693,13 @@ function createSalonHelpers(helpers, input, env, profile) {
         + (handoff ? ' ' + handoffNotice : '');
       const repairParts = [{ ...parts[0], text: instruction + '\n\n' + buildContext(true) }, ...parts.slice(1), namesPart];
       for (const retry of [false, true]) {
+        // Sem tempo para revisar a reescrita, ela não começa (Gemini real 04/12: o revisor recebia 1 a 3 s, falhava e o turno
+        // chegava perto dos 60 s em que o n8n encerra o nó). O chamador cai no aviso da equipe.
+        if (judgeDeadline - Date.now() < REPAIR_MIN_MS) {
+          note('repair_no_time');
+          technicalOnly = false;
+          break;
+        }
         const repaired = await geminiExtra({
           ...writer, body: { ...augmented.body, ...writerConfig, system_instruction: { parts: [
             ...repairParts,
@@ -774,9 +803,32 @@ function createSalonHelpers(helpers, input, env, profile) {
     // handoff: a reescrita é o aviso de passagem para a equipe (padrão: o rascunho já passava a conversa).
     // Passagem apontada como desnecessária: a reescrita vai sem ela e com a orientação de responder (a revisão da reescrita,
     // sem a marcação, ainda aponta se o texto deixa algo para a equipe, e então a passagem volta).
+    // A correção do revisor (corrected_reply) vale uma vez, para a reprovação da revisão que a escreveu. Sai sem nova geração
+    // nem nova revisão (teste do responsável em 04/12): o revisor a escreveu com todos os critérios; aqui passam as checagens
+    // técnicas e o auditor de preço. Devolve null quando não há correção ou ela não passa; aí segue o caminho de cada caso.
+    const sendCorrection = async handoff => {
+      const correction = reviewCorrection;
+      reviewCorrection = '';
+      if (!correction) return null;
+      if (!visibleText(correction) || /\[A[CÇ][AÃ]O:/iu.test(correction)) {
+        note('review_correction_invalid');
+        return null;
+      }
+      const audit = await priceAudit(options, correction, priceRequestQuote);
+      lastPriceAuditKind = audit.ok ? '' : audit.kind;
+      if (!audit.ok) {
+        note('review_correction_price');
+        return null;
+      }
+      note('review_correction_sent');
+      const clean = sanitizeTags(correction);
+      return finish('review_correction', handoff || handoffTag.test(clean) ? withHandoff(clean) : plainReply(clean));
+    };
     const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff && !handoffUnneeded } = {}) => {
       note(reason);
       const withoutHandoff = draftHandoff && handoffUnneeded && !handoff;
+      const corrected = await sendCorrection(handoff);
+      if (corrected) return corrected;
       const made = await generate([guidance, withoutHandoff ? noHandoffGuidance : ''].filter(Boolean).join(' '), [], handoff, { rewrite: true });
       if (made.response) return finish('repaired', made.response);
       const lastResort = lastResortKey && typeof requestSettings?.[lastResortKey] === 'string' ? renderTemplate(lastResortKey) : '';
@@ -911,6 +963,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     if (/\[HUMANO_SOLICITADO\]/iu.test(draft) && !visibleText(draft)) return fallback('empty_handoff');
     const verdict = await review(options, draft, null, current, [], identityContext);
     handoffUnneeded = draftHandoff && verdict?.handoff_unneeded === true;
+    reviewCorrection = typeof verdict?.corrected_reply === 'string' ? verdict.corrected_reply.trim().slice(0, 4000) : '';
+    priceRequestQuote = typeof verdict?.price_request_quote === 'string' ? verdict.price_request_quote : '';
     // Pediu a lista de serviços (leitura do revisor) e o rascunho não usou a tag do catálogo: a IA escrevia a lista ela mesma
     // (sem categorias) ou prometia a lista sem mandar. Fica só a abertura (texto antes do primeiro item) e entra a tag; o
     // motor anexa a lista oficial do banco.
@@ -1025,6 +1079,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     // forçava a equipe.
     let handoffRemoved = false;
     if (handoffUnneeded && !denialReplaced) {
+      // Com a correção do revisor, ela vale mais que cortar a frase (Gemini real 04/12: o corte levava junto a pergunta do
+      // horário exato). O fallback a envia; sem ela, a reescrita.
+      if (reviewCorrection) return fallback('handoff_unneeded');
       const kept = dropHandoff(reply, verdict);
       if (!kept) return fallback('handoff_unneeded');
       reply = kept;
@@ -1057,6 +1114,13 @@ function createSalonHelpers(helpers, input, env, profile) {
       }
       const outcome = cut === draft ? 'passed' : cut.length < headless.length ? 'suffix_removed' : 'prefix_removed';
       return finish(outcome, final === draft ? response : messageResponse(response, candidate, final));
+    }
+    // Preço reprovado (o auditor varia: no Gemini real 04/12 separou "R$ 200,00" do nome do serviço): a correção do revisor,
+    // quando há, é auditada antes da reescrita do preço, que pede rascunho e revisão completa (~20 s) e estourava o tempo.
+    if (reviewCorrection) {
+      note('price_rejected_correction');
+      const corrected = await sendCorrection(denialReplaced || deferral || (draftHandoff && !handoffRemoved));
+      if (corrected) return corrected;
     }
     if (audit.reason === 'price_not_requested') return fallback('price_unrequested', noUnrequestedPrice);
     // Auditor sem resposta utilizável (timeout, 429, JSON inválido) é diferente de preço reprovado; os dois guardam um trecho para diagnóstico.

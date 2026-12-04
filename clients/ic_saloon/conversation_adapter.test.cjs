@@ -1236,6 +1236,21 @@ test('preço pedido e reprovado: a reescrita recebe o valor oficial do serviço 
   assert.match(auditPrompt, /começa em/);
 });
 
+// Gemini real (04/12, combo): o auditor marcava como reject "parcelado em até 10x com juros da máquina a partir de 2x e
+// acréscimo percentual sobre o Pix" (condição das regras do salão, sem valor em reais) e reprovava preços oficiais da mesma
+// mensagem. Parcelamento ou taxa com valor em reais continua reject; a guarda segue conferindo toda cifra monetária.
+test('auditor de preço: condição de pagamento sem valor em reais é non_price; com valor em reais, reject', () => {
+  const { auditPrompt, authorizeText } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  assert.match(auditPrompt, /Condição de pagamento sem valor em reais \(número de parcelas, juros da máquina ou acréscimo percentual\) é non_price/);
+  assert.match(auditPrompt, /taxas, descontos e parcelamentos com valor em reais/);
+  // Trecho non_price com cifra em reais continua barrado pela guarda, seja qual for a leitura do auditor.
+  const services = new Map([['corte', { id: 'corte', name: 'Corte', amount_cents: 14000, price_type: 'fixed' }]]);
+  const text = 'Parcelamos em 3x de R$ 50,00.';
+  assert.equal(authorizeText(text, services, { complete: true, segments: [{ kind: 'non_price', text }] }), false);
+  const terms = 'No cartão, até 10x com juros da máquina a partir de 2x.';
+  assert.equal(authorizeText(terms, services, { complete: true, segments: [{ kind: 'non_price', text: terms }] }), true);
+});
+
 test('revisor confere data, dia da semana, horário de funcionamento e cumprimento com um calendário pronto (regressão: "sábado, 15/11")', async () => {
   const settings = { appointment_request: {}, price_rejection_template: priceFallback,
     business_hours: { schedule: { terca: { start: '09:00', end: '18:00' }, segunda: { closed: true } }, holidays: ['11-20'] } };
@@ -1685,6 +1700,112 @@ test('passagem desnecessária sem frase de aviso para cortar: reescreve sem a pa
   const repairInstruction = result.generations.at(-1).at(-1).text;
   assert.doesNotMatch(repairInstruction, /A conversa vai para a equipe neste turno/);
   assert.match(repairInstruction, /A mensagem atual não precisa da equipe/);
+});
+
+// Pedido do responsável (04/12): o turno com reescrita levava 25 a 39 s (revisão, reescrita, nova revisão). O revisor, que
+// já leu tudo, devolve a resposta corrigida quando aponta problema; ela passa pela mesma revisão completa antes de sair.
+// Teste do responsável (04/12): sem segunda revisão. A correção sai depois das checagens do código e do auditor de preço.
+test('revisor devolve a resposta corrigida: sai sem nova geração nem nova revisão, com auditor de preço; falhando, volta a reescrita', async () => {
+  const draft = 'Bem-vinda! Qual horário você prefere?';
+  const corrected = 'Oi! Qual horário exato você prefere na sexta?';
+  const verdict = body => body.draft === draft ? { ...okVerdict, style_violation: true, corrected_reply: corrected } : okVerdict;
+  const used = await run({ draft, verdict });
+  assert.equal(used.text, corrected);
+  assert.equal(used.diagnostics.adapter_outcome, 'review_correction');
+  assert.deepEqual(used.diagnostics.adapter_trail, ['style_violation', 'review_correction_sent']);
+  assert.equal(used.generations.length, 1, 'só o rascunho; a correção veio do revisor');
+  assert.deepEqual(used.reviews.map(body => body.draft), [draft], 'sem segunda revisão');
+  assert.deepEqual(used.audits, [], 'sem número no texto, o auditor de preço nem é chamado');
+  // Preço da correção fora do catálogo: o auditor barra e a reescrita normal segue, como antes.
+  const priced = 'O corte custa R$ 99,00.';
+  const rejected = await run({ ...priceQuestion, draft, verdict: body => body.draft === draft
+    ? { ...okVerdict, style_violation: true, corrected_reply: priced } : okVerdict,
+  priceReport: message => message === priced
+    ? [{ kind: 'catalog_price', text: priced, service_id: 'corte', amount_cents: 9900, price_type: 'fixed' }] : [{ kind: 'non_price', text: message }] });
+  assert.equal(rejected.text, repairText);
+  assert.ok(rejected.diagnostics.adapter_trail.includes('review_correction_price'), JSON.stringify(rejected.diagnostics));
+  assert.equal(rejected.generations.length, 2);
+  // Correção com marcação de ação nunca é usada.
+  const action = await run({ draft, verdict: body => body.draft === draft
+    ? { ...okVerdict, style_violation: true, corrected_reply: 'Combinado! [ACAO: CRIAR_AGENDAMENTO|nome=X]' } : okVerdict });
+  assert.equal(action.text, repairText);
+  assert.ok(action.diagnostics.adapter_trail.includes('review_correction_invalid'), JSON.stringify(action.diagnostics));
+  // Passagem desnecessária com correção: a correção vale mais que cortar a frase (Gemini real 04/12: o corte levava junto
+  // a pergunta do horário exato).
+  const quote = 'A equipe confirma o horário.';
+  const handoffDraft = 'O primeiro atendimento não exige sinal. ' + quote + ' [HUMANO_SOLICITADO]';
+  const better = 'O primeiro atendimento não exige sinal. Qual horário exato você prefere?';
+  const preferred = await run({ draft: handoffDraft, verdict: body => body.draft === handoffDraft
+    ? { ...okVerdict, handoff_unneeded: true, handoff_quote: quote, corrected_reply: better } : okVerdict });
+  assert.equal(preferred.text, better);
+  assert.deepEqual(preferred.diagnostics.adapter_trail, ['handoff_unneeded', 'review_correction_sent']);
+  // Correção com a marcação, quando a passagem é obrigatória, segue com ela.
+  const forced = await run({ draft, verdict: body => body.draft === draft ? { ...okVerdict, unsupported_denial: true,
+    unsupported_denial_items: ['x'], unsupported_denial_quote: 'fora', corrected_reply: 'A equipe confirma o x por aqui. [HUMANO_SOLICITADO]' } : okVerdict });
+  assert.equal(forced.text, 'A equipe confirma o x por aqui. [HUMANO_SOLICITADO]');
+  // Revisão aprovada não traz correção; o campo está no contrato do revisor.
+  const reviewSystem = used.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('corrected_reply'));
+  assert.match(reviewSystem.system_instruction.parts[0].text, /Em corrected_reply/);
+});
+
+// Gemini real (04/12, combo): a revisão da reescrita estourou o tempo e o erro derrubou o turno inteiro (sem resposta ao
+// cliente, a fila refazia tudo depois). Falha do provedor no revisor é revisão indisponível; controle de cota continua subindo.
+test('revisor que estoura o tempo não derruba o turno; erro de controle de cota continua subindo', async () => {
+  const timeout = () => { throw Object.assign(Error('timeout of 15205ms exceeded'), { code: 'ECONNABORTED' }); };
+  const result = await run({ draft: 'Qual horário você prefere?', verdict: timeout });
+  assert.equal(result.text, tpl.processing + ' [HUMANO_SOLICITADO]');
+  assert.equal(result.diagnostics.adapter_outcome, 'processing_error');
+  assert.ok(result.diagnostics.adapter_trail.includes('review_unavailable'), JSON.stringify(result.diagnostics));
+  await assert.rejects(run({ draft: 'Qual horário você prefere?', verdict: () => { throw Error('GEMINI_INTERNAL_RATE_LIMIT'); } }),
+    /GEMINI_INTERNAL_RATE_LIMIT/);
+});
+
+// Gemini real (04/12, combo): o revisor copiou como frase da recusa "a drenagem custa R$ 200,00 e a massagem ... e não
+// trabalhamos com pacotes de 10 sessões"; a troca apagou os preços pedidos. Frase com preço não é trocada: vale a correção.
+test('frase da recusa sem base que traz preço não é trocada; a correção do revisor segue', async () => {
+  const quote = 'O corte custa R$ 140,00 e não trabalhamos com pacotes de 10 sessões.';
+  const draft = 'Oi! ' + quote;
+  const corrected = 'Oi! Sobre pacotes, a equipe confirma por aqui. [HUMANO_SOLICITADO]';
+  const result = await run({ draft, verdict: body => body.draft === draft ? { ...okVerdict, unsupported_denial: true,
+    unsupported_denial_items: ['pacotes de 10 sessões'], unsupported_denial_quote: quote, corrected_reply: corrected } : okVerdict });
+  assert.equal(result.text, corrected);
+  assert.deepEqual(result.diagnostics.adapter_trail, ['unsupported_denial', 'review_correction_sent']);
+});
+
+// Gemini real (04/12, combo): o auditor de preço separou "R$ 200,00" do nome do serviço e reprovou; a reescrita do preço
+// pedia rascunho e revisão completa (~20 s) e estourava o tempo. Com a correção do revisor, ela é auditada antes.
+test('preço reprovado pelo auditor: a correção do revisor é auditada e enviada antes da reescrita do preço', async () => {
+  const priceText = 'O corte custa R$ 140,00.';
+  const draft = 'Bem-vinda! ' + priceText;
+  const corrected = 'Oi! ' + priceText;
+  const good = { kind: 'catalog_price', text: priceText, service_id: 'corte', amount_cents: 14000, price_type: 'fixed' };
+  const result = await run({ ...priceQuestion, draft, verdict: body => body.draft === draft
+    ? { ...okVerdict, corrected_reply: corrected } : okVerdict,
+  priceReport: message => message === draft ? [{ kind: 'non_price', text: 'Bem-vinda! O corte custa ' }, { ...good, text: 'R$ 140,00.' }]
+    : [{ kind: 'non_price', text: 'Oi! ' }, good] });
+  assert.equal(result.text, corrected);
+  assert.ok(result.diagnostics.adapter_trail.includes('review_correction_sent'), JSON.stringify(result.diagnostics));
+  assert.equal(result.generations.length, 1);
+  assert.equal(result.reviews.length, 1);
+});
+
+// Gemini real (04/12): uma reescrita começava sem tempo para a revisão dela (o revisor recebia 1 a 3 s e falhava), levando o
+// turno para perto dos 60 s em que o n8n encerra o nó. Sem tempo, o turno vai direto ao aviso da equipe.
+test('sem tempo para revisar, a reescrita não começa e o turno vai ao aviso da equipe', async () => {
+  const realNow = Date.now;
+  const draft = 'Bem-vinda! Qual horário você prefere?';
+  try {
+    const result = await run({ draft, verdict: body => {
+      if (body.draft === draft) Date.now = () => realNow() + 35000;
+      return body.draft === draft ? { ...okVerdict, style_violation: true } : okVerdict;
+    } });
+    assert.equal(result.text, tpl.review + ' [HUMANO_SOLICITADO]');
+    assert.equal(result.generations.length, 1, 'nenhuma reescrita');
+    assert.ok(result.diagnostics.adapter_trail.includes('repair_no_time'), JSON.stringify(result.diagnostics));
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 // Gemini real (04/12, caso Camila): a reescrita no modelo do revisor escreveu "sexta-feira (05/12/2026)" (05/12 era sábado);
