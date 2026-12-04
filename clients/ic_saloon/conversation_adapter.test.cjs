@@ -1164,7 +1164,7 @@ test('rascunho que passa para a equipe e cai em reescrita por outro motivo conti
 test('instrução do atendimento: o que só a equipe resolve vai com [HUMANO_SOLICITADO] e aviso claro, sem apresentação', async () => {
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const sent = result.generations[0].map(part => part.text).join('\n');
-  assert.match(sent, /use \[HUMANO_SOLICITADO\] quando/);
+  assert.match(sent, /Use \[HUMANO_SOLICITADO\] somente quando for necessário: .*quando a resposta deixa para a equipe\s+confirmar ou resolver algo da mensagem atual/s);
   assert.match(sent, /passou a conversa para a equipe e que alguém vai responder por aqui/);
   assert.match(sent, /Confirmar o horário de um agendamento em coleta não é passar para a equipe/);
 });
@@ -1530,10 +1530,104 @@ test('recusa sem base nas regras ("não trabalhamos com X") vira confirmação c
 test('passagem para a equipe: o rascunho principal responde o preço cadastrado pedido e não recusa o que as regras não recusam', async () => {
   const result = await run({ ...priceQuestion, draft: 'Passei a conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]', verdict: okVerdict });
   const principal = result.generations[0].map(part => part.text).join('\n');
-  const rule = principal.slice(principal.indexOf('Além de reclamação e pedido explícito de atendente'));
-  assert.match(rule.slice(0, 1400), /pediu preço de um serviço cadastrado, informe o valor oficial desse serviço/);
-  assert.match(rule.slice(0, 1400), /acolha brevemente uma reclamação/);
+  const rule = principal.slice(principal.indexOf('Use [HUMANO_SOLICITADO] somente quando for necessário'));
+  assert.ok(rule.length > 0 && principal.includes('Use [HUMANO_SOLICITADO] somente quando for necessário'));
+  assert.match(rule.slice(0, 1800), /pediu preço de um serviço cadastrado, informe o valor oficial desse serviço/);
+  assert.match(rule.slice(0, 1800), /acolha brevemente uma reclamação/);
   assert.match(principal, /nunca diga que o salão não faz algo que as regras do salão não dizem que ele não faz/);
+});
+
+// Pedido do responsável (04/12): a IA só passa para a equipe quando é necessário. As regras do I&C Salon já dizem quando
+// ("apenas se": atendimento humano pedido, queixa de resultado ou reação, fato ausente com insistência); o adaptador ampliava
+// para qualquer reclamação, pacote, promoção e desconto. O que o catálogo e as regras respondem, a IA responde.
+test('passagem para a equipe segue os casos das regras do salão; reclamação comum é acolhida e o atendimento segue', async () => {
+  const result = await run({ draft: repairText, verdict: okVerdict });
+  const principal = result.generations[0].map(part => part.text).join('\n');
+  assert.doesNotMatch(principal, /Além de reclamação e pedido explícito de atendente/);
+  assert.match(principal, /nos casos em que as regras do salão mandam passar para a equipe/);
+  assert.match(principal, /Tudo o que o catálogo e as regras respondem \(por exemplo, preço cadastrado, pagamento, sinal e pedido de desconto\) você mesma responde/);
+  assert.match(principal, /Uma reclamação que as regras não mandam para a equipe é acolhida em uma frase curta e o atendimento segue normalmente/);
+});
+
+// Gemini real (04/12): mesmo sabendo o item, a reescrita (flash-lite) repetia "não trabalhamos com botox capilar" e o turno
+// acabava no template genérico, perdendo os preços certos, com 3 revisões perto do prazo. Agora o revisor copia a frase da
+// recusa sem base e o adaptador troca só essa frase pelo aviso do cadastro, sem reescrita e sem nova revisão.
+test('recusa sem base com a frase literal: troca só a frase pelo aviso do cadastro e passa a conversa, sem reescrita', async () => {
+  const quote = 'Não trabalhamos com botox capilar, mas temos o corte.';
+  const draft = 'Sinto muito pelo ocorrido. ' + quote + ' O corte custa R$ 140,00.';
+  const priceSegment = { kind: 'catalog_price', text: ' O corte custa R$ 140,00.', service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: true };
+  const verdict = { ...okVerdict, unsupported_denial: true, unsupported_denial_items: ['botox capilar'], unsupported_denial_quote: quote };
+  const replaced = await run({ ...priceQuestion, draft, verdict, priceReport: message => [{ kind: 'non_price', text: message.replace(priceSegment.text, ''), service_id: '', price_type: '', amount_cents: 0, contextual_match: false }, priceSegment] });
+  assert.equal(replaced.text, 'Sinto muito pelo ocorrido. Sobre botox capilar, vou pedir para a equipe confirmar com você por aqui. O corte custa R$ 140,00.' + handoff);
+  assert.equal(replaced.generations.length, 1, 'sem reescrita');
+  assert.equal(replaced.reviews.length, 1, 'sem nova revisão');
+  assert.equal(replaced.diagnostics.adapter_outcome, 'unsupported_denial_replaced');
+  // O texto do aviso vem do cadastro quando configurado.
+  const settings = { appointment_request: { unsupported_denial_template: 'A equipe confirma {itens} por aqui.' }, price_rejection_template: priceFallback };
+  const configured = await run({ draft: 'Oi! ' + quote, verdict, settings });
+  assert.equal(configured.text, 'Oi! A equipe confirma botox capilar por aqui.' + handoff);
+  // Frase que não está literalmente no rascunho, ou item que não está na frase: não troca nada e segue para a reescrita.
+  for (const bad of [{ ...verdict, unsupported_denial_quote: 'Não fazemos botox.' }, { ...verdict, unsupported_denial_items: ['progressiva'] }]) {
+    const fallback = await run({ draft: 'Oi! ' + quote, verdict: body => (body.draft === 'Oi! ' + quote ? bad : okVerdict), repairs: ['A equipe confirma isso por aqui.'] });
+    assert.ok(fallback.generations.length > 1, JSON.stringify(fallback.diagnostics));
+    assert.ok(fallback.diagnostics.adapter_trail.includes('unsupported_denial'), JSON.stringify(fallback.diagnostics));
+  }
+  const reviewSystem = replaced.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('unsupported_denial_quote'));
+  assert.match(reviewSystem.system_instruction.parts[0].text, /Em unsupported_denial_quote copie, literalmente/);
+});
+
+// Gemini real (04/12): a frase da recusa sem base trazia um serviço parecido com o valor dele, e o revisor marcava também
+// price_unrequested. Depois da troca, sem nenhum número no texto, não sobra preço a corrigir; com número, a reescrita segue.
+test('preço não pedido que só existia na frase trocada não manda para a reescrita', async () => {
+  const quote = 'Não trabalhamos com botox capilar, mas o realinhamento custa R$ 310,00.';
+  const verdict = { ...okVerdict, unsupported_denial: true, unsupported_denial_items: ['botox capilar'], unsupported_denial_quote: quote, price_unrequested: true };
+  const clean = await run({ draft: 'Sinto muito. ' + quote, verdict });
+  assert.equal(clean.text, 'Sinto muito. Sobre botox capilar, vou pedir para a equipe confirmar com você por aqui.' + handoff);
+  assert.equal(clean.generations.length, 1);
+  const priced = await run({ draft: 'O corte custa R$ 140,00. ' + quote, verdict: body => (body.draft.startsWith('O corte') ? verdict : okVerdict) });
+  assert.ok(priced.diagnostics.adapter_trail.includes('price_unrequested'), JSON.stringify(priced.diagnostics));
+});
+
+// Gemini real (04/12): o rascunho foi para a reescrita por erro de digitação e a reescrita trazia a recusa sem base; ali a
+// troca da frase não existia e a reescrita era reprovada até esgotar. A troca vale também para a reescrita.
+test('recusa sem base numa reescrita também troca só a frase, em vez de reprovar a reescrita', async () => {
+  const quote = 'Não trabalhamos com botox capilar.';
+  const repair = 'Sinto muito pelo ocorrido. ' + quote;
+  const result = await run({ draft: 'Sinto muito pelo ocorrdio. ' + quote, repairs: [repair],
+    verdict: body => (body.draft === repair
+      ? { ...okVerdict, unsupported_denial: true, unsupported_denial_items: ['botox capilar'], unsupported_denial_quote: quote }
+      : { ...okVerdict, style_violation: true }) });
+  assert.equal(result.text, 'Sinto muito pelo ocorrido. Sobre botox capilar, vou pedir para a equipe confirmar com você por aqui.' + handoff);
+  assert.equal(result.generations.length, 2, 'uma reescrita só');
+  assert.ok(result.diagnostics.adapter_trail.includes('repair_unsupported_denial_replaced'), JSON.stringify(result.diagnostics));
+});
+
+// Pedido do responsável (04/12): passar para a equipe só quando necessário. Gemini real: reclamação de espera + preços +
+// pedido de marcar virou "a equipe continua a partir das 9h... [HUMANO_SOLICITADO]". O revisor, com as regras do salão,
+// aponta a passagem desnecessária e a frase dela; o adaptador tira a marcação e essa frase, mantendo as respostas.
+test('passagem desnecessária (leitura do revisor com as regras do salão): tira a marcação e a frase de passagem literal', async () => {
+  const quote = 'A equipe continua por aqui, considerando o expediente.';
+  const draft = 'Sinto muito pela espera da outra vez. O primeiro atendimento não exige sinal. ' + quote + ' [HUMANO_SOLICITADO]';
+  const verdict = { ...okVerdict, handoff_unneeded: true, handoff_quote: quote };
+  const kept = await run({ currentText: 'Da outra vez esperei muito. Precisa de sinal?', draft, verdict });
+  assert.equal(kept.text, 'Sinto muito pela espera da outra vez. O primeiro atendimento não exige sinal.');
+  assert.equal(kept.diagnostics.adapter_outcome, 'handoff_removed');
+  assert.equal(kept.generations.length, 1, 'sem reescrita');
+  // Frase que não está literalmente no rascunho: mantém a passagem (lado seguro).
+  const unsure = await run({ draft, verdict: { ...verdict, handoff_quote: 'A equipe responde.' } });
+  assert.equal(unsure.text, draft);
+  // Sem leitura do revisor (campo ausente), nada muda.
+  assert.equal((await run({ draft, verdict: okVerdict })).text, draft);
+  const reviewSystem = kept.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  for (const field of ['handoff_unneeded', 'handoff_quote']) assert.ok(reviewSystem.generationConfig.responseSchema.required.includes(field), field);
+  const rule = reviewSystem.system_instruction.parts[0].text;
+  assert.match(rule, /Em handoff_unneeded use true/);
+  assert.match(rule, /Pedido de atendimento humano é sempre necessário/);
+  // Gemini real (04/12): "dps das 3" e a avaliação da progressiva bastaram para o revisor achar a passagem necessária.
+  assert.match(rule, /pedido de marcar com faixa de horário \(as regras mandam perguntar o horário exato\)/);
+  // Gemini real (04/12): a recusa sem base deixava allowed=false e a reprovação geral vinha antes da troca da frase.
+  assert.match(rule, /Uma recusa sem base \(unsupported_denial\) ou uma passagem desnecessária \(handoff_unneeded\), sozinhas, não tornam allowed false/);
 });
 
 // Gemini real (04/12): "qnto ta o botox capilar?" (fora do catálogo) virou "o Realinhamento capilar custa a partir de R$ 310,00".
@@ -1560,4 +1654,6 @@ test('revisor segue com o raciocínio padrão do modelo (sem thinkingConfig), in
   const bodies = result.requests.filter(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).map(item => item.body);
   assert.ok(bodies.length);
   for (const body of bodies) assert.equal(body.generationConfig.thinkingConfig, undefined);
+  // Gemini real (04/12): o raciocínio conta no limite de saída; com 4000 a revisão veio cortada (MAX_TOKENS).
+  for (const body of bodies) assert.ok(body.generationConfig.maxOutputTokens >= 8192, String(body.generationConfig.maxOutputTokens));
 });

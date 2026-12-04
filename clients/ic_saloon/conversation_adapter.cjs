@@ -101,6 +101,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     full_name_template: 'Para eu anotar certinho, qual é o seu nome completo?',
     name_confirmation_template: 'Posso registrar esse pedido no nome {nome}?',
     review_handoff_template: 'Vou pedir para a equipe conferir esse ponto com você por aqui, tá bem?',
+    // Substitui a frase em que a IA dizia que o salão não faz algo que as regras do salão não dizem (revisor: unsupported_denial).
+    unsupported_denial_template: 'Sobre {itens}, vou pedir para a equipe confirmar com você por aqui.',
   };
   // Diagnóstico do turno para o raw_payload do evento de saída: só códigos fixos, nunca texto da conversa.
   const trail = [];
@@ -127,11 +129,11 @@ function createSalonHelpers(helpers, input, env, profile) {
       hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
     };
   }
-  // Mesmo formato do renderAppointmentRequest do motor: {nome}, {servicos}, {data} e {hora}.
+  // Mesmo formato do renderAppointmentRequest do motor: {nome}, {servicos}, {data} e {hora}; {itens} no aviso de recusa sem base.
   function renderTemplate(key, appointment) {
     const render = template => {
       if (typeof template !== 'string' || !template.trim() || (!appointment && /[{}]/.test(template))) return '';
-      const text = template.replace(/\{(nome|servicos|data|hora)\}/g, (_, name) => appointment[name] || '').trim();
+      const text = template.replace(/\{(nome|servicos|data|hora|itens)\}/g, (_, name) => appointment[name] || '').trim();
       return /[{}]/.test(text) ? '' : text;
     };
     return render(requestSettings?.[key]) || render(templateDefaults[key]);
@@ -203,7 +205,8 @@ function createSalonHelpers(helpers, input, env, profile) {
   async function review(options, draft, booking, current, rows, identity = {}) {
     // Sem thinkingConfig de propósito: no Gemini real (04/12/2026), o gemini-3.6-flash com thinkingLevel 'low' revisava em
     // 2,4 s, mas aprovou recusa sem base ("não oferece botox capilar"), erro de digitação ("Passuei") e recusa de desconto
-    // que ninguém pediu. A proteção de tempo é o prazo único das revisões (JUDGE_TIMEOUT_MS).
+    // que ninguém pediu. Com 'medium', o tempo ficou igual ao padrão (13 a 18 s, ~4 mil tokens de raciocínio). A proteção de
+    // tempo é o prazo único das revisões (JUDGE_TIMEOUT_MS) e menos revisões por turno (trocas literais em vez de reescrita).
     const response = await geminiExtra({
       ...judged(options, 5000),
       body: {
@@ -284,6 +287,10 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em defers_to_team use true quando o rascunho não contém [HUMANO_SOLICITADO] e deixa uma pergunta ou um pedido da pessoa para a equipe, um responsável ou alguém do salão verificar, consultar, responder ou resolver depois (por exemplo, "a equipe precisa verificar essa oferta para você", "vou ver com a equipe e te retorno", "um responsável vai falar com você sobre o desconto"), de modo que a pessoa fica aguardando uma resposta da equipe. Use false quando o rascunho contém [HUMANO_SOLICITADO]; quando a equipe só vai confirmar o horário ou o encaixe de um agendamento em coleta, pendente ou registrado; quando diz que a equipe passa os dados de pagamento se houver algum pagamento; quando o valor ou o serviço é definido na avaliação presencial; e quando o rascunho responde por completo. Sem rascunho, use false.',
           'Em unsupported_denial use true quando o rascunho afirma, pelo significado, que o salão não faz, não oferece, não trabalha com ou não tem um serviço, técnica, produto, pacote ou condição, e salon_rules não diz explicitamente que o salão não faz isso. Uma recusa que salon_rules traz (por exemplo, um item da lista do que o salão não faz) é false. Dizer que a equipe vai confirmar ou verificar se o salão faz algo é false. Sem rascunho, use false.',
           'Em unsupported_denial_items liste, com as palavras do rascunho, cada serviço, técnica, produto, pacote ou condição recusado sem base em salon_rules (por exemplo, "botox capilar"). Sem recusa sem base, use lista vazia.',
+          'Em handoff_unneeded use true somente quando o rascunho contém [HUMANO_SOLICITADO] e a passagem para a equipe não é necessária: a mensagem atual não se encaixa em nenhum caso em que salon_rules manda passar para a equipe, e o rascunho já responde, com o catálogo e as regras, tudo o que a pessoa pediu, sem deixar nada para a equipe confirmar ou resolver (por exemplo, a pessoa pergunta preço, sinal, pagamento ou avaliação que as regras respondem, faz pedido de marcar com faixa de horário (as regras mandam perguntar o horário exato), ou faz uma reclamação comum que salon_rules não manda para a equipe). Pedido de atendimento humano é sempre necessário: use false. Em dúvida, use false.',
+          'Uma recusa sem base (unsupported_denial) ou uma passagem desnecessária (handoff_unneeded), sozinhas, não tornam allowed false: o sistema corrige esses trechos. Aponte-as nos campos próprios e decida allowed pelos demais critérios.',
+          'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Caso contrário, use texto vazio.',
+          'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
@@ -292,9 +299,11 @@ function createSalonHelpers(helpers, input, env, profile) {
           recent_context: (options.body.contents || []).slice(-12),
         }) }] }],
         generationConfig: {
-          temperature: 0, maxOutputTokens: 4000, responseMimeType: 'application/json',
+          // O raciocínio conta em maxOutputTokens: com as regras do salão e os campos de recusa e passagem, o gemini-3.6-flash
+          // chegou a 4000 tokens e a resposta veio cortada (MAX_TOKENS, revisão perdida; Gemini real 04/12/2026).
+          temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json',
           responseSchema: { type: 'OBJECT', required: ['allowed', 'evidence_id', 'existing_acknowledged', 'deposit_acknowledged', 'remove_suffix',
-            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items'], properties: {
+            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote'], properties: {
             allowed: { type: 'BOOLEAN' }, evidence_id: { type: 'STRING' }, existing_acknowledged: { type: 'BOOLEAN' },
             deposit_acknowledged: { type: 'BOOLEAN' },
             remove_suffix: { type: 'STRING' }, remove_prefix: { type: 'STRING' }, claims_registration: { type: 'BOOLEAN' },
@@ -302,7 +311,8 @@ function createSalonHelpers(helpers, input, env, profile) {
             wrong_contact_name: { type: 'BOOLEAN' }, recipient_assumed: { type: 'BOOLEAN' }, first_visit_stated: { type: 'BOOLEAN' },
             booking_in_progress: { type: 'BOOLEAN' }, claims_cancellation: { type: 'BOOLEAN' }, shares_payment_or_contact: { type: 'BOOLEAN' }, style_violation: { type: 'BOOLEAN' }, name_implausible: { type: 'BOOLEAN' }, fact_mismatch: { type: 'BOOLEAN' }, closed_day: { type: 'BOOLEAN' }, skipped_registration: { type: 'BOOLEAN' }, wants_service_list: { type: 'BOOLEAN' }, slot_stated: { type: 'BOOLEAN' },
             defers_to_team: { type: 'BOOLEAN' }, handoff_notice_clear: { type: 'BOOLEAN' }, unsupported_denial: { type: 'BOOLEAN' },
-            unsupported_denial_items: { type: 'ARRAY', items: { type: 'STRING' } },
+            unsupported_denial_items: { type: 'ARRAY', items: { type: 'STRING' } }, unsupported_denial_quote: { type: 'STRING' },
+            handoff_unneeded: { type: 'BOOLEAN' }, handoff_quote: { type: 'STRING' },
           } },
         },
       },
@@ -537,9 +547,11 @@ function createSalonHelpers(helpers, input, env, profile) {
         'CONVITES PARA REMARCAR ENVIADOS PELA EQUIPE (dados do sistema): ' + JSON.stringify(facts(contact.invites)) + '.',
         'Se a mensagem atual responde a um convite, confirme a pessoa atendida quando houver dúvida. Um aceite permite coletar o novo dia e horário para essa pessoa, como novo pedido para a equipe confirmar. Uma recusa não altera nenhum agendamento. Não trate a resposta como alteração de outra reserva do mesmo WhatsApp.',
       ] : []),
-      'Além de reclamação e pedido explícito de atendente, use [HUMANO_SOLICITADO] quando algo da mensagem atual só a equipe pode responder ou resolver',
-      '(pergunta que o catálogo e as regras não respondem, pacote, promoção, desconto, exceção, ou assunto de um horário já marcado que as reservas informadas não resolvem).',
-      'Nesse caso, em frases curtas, sem se apresentar, sem dizer que você mesma vai ajudar e sem perguntas, acolha brevemente uma reclamação, responda o que o catálogo e as regras já respondem',
+      'Use [HUMANO_SOLICITADO] somente quando for necessário: nos casos em que as regras do salão mandam passar para a equipe, ou quando a resposta deixa para a equipe',
+      'confirmar ou resolver algo da mensagem atual que o catálogo, as regras e as reservas informadas não respondem (sem a passagem, ninguém da equipe responderia).',
+      'Tudo o que o catálogo e as regras respondem (por exemplo, preço cadastrado, pagamento, sinal e pedido de desconto) você mesma responde, sem passar para a equipe.',
+      'Uma reclamação que as regras não mandam para a equipe é acolhida em uma frase curta e o atendimento segue normalmente.',
+      'Ao passar para a equipe, em frases curtas, sem se apresentar, sem dizer que você mesma vai ajudar e sem perguntas, acolha brevemente uma reclamação, responda o que o catálogo e as regras já respondem',
       '(se a mensagem atual pediu preço de um serviço cadastrado, informe o valor oficial desse serviço com as condições que as regras exigem, sem desconto nem negociação;',
       'para um serviço que não está no catálogo, não cite o preço de outro serviço no lugar dele) e diga que passou a conversa para a equipe e que alguém vai responder por aqui;',
       'se o assunto for uma reserva informada, cite serviço, dia e hora dela. Confirmar o horário de um agendamento em coleta não é passar para a equipe, e desistir de pedido pendente segue a tag de cancelamento.',
@@ -579,6 +591,21 @@ function createSalonHelpers(helpers, input, env, profile) {
     const handoffNotice = 'A conversa vai para a equipe neste turno. Em uma ou duas frases curtas, sem perguntas, diga que passou a conversa para a equipe e que alguém vai responder por aqui; não se apresente nem diga que você mesma vai ajudar (responder ao cumprimento e acolher brevemente uma reclamação pode). Se a mensagem pediu preço cadastrado, informe o valor oficial sem transformar faixa de horário (“depois das 15h”) em hora exata (“às 15:00”). Se o assunto for uma reserva informada nas regras, cite serviço, dia e hora dela. Não escreva tag: o sistema faz a transferência.';
     const plainReply = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, text);
     const noUnrequestedPrice = 'O rascunho anterior citava preço ou valor que a pessoa não pediu. Não cite preço, valor nem duração, nem preço de um serviço que a pessoa não nomeou; só o preço oficial de um serviço cadastrado que ela pediu na mensagem atual pode ficar. Responda só ao que a pessoa disse ou comentou, em no máximo três frases curtas. Se ela quer fazer o serviço, conduza ao próximo dado do pedido ou à avaliação necessária com uma pergunta curta. Não cite o nome do salão.';
+    // Recusa sem base (revisor: unsupported_denial, regressão Gemini real 04/12: "não trabalhamos com botox capilar"): só a
+    // equipe sabe se o salão faz o que não está cadastrado. O revisor copia a frase literal e os itens; aqui se troca só essa
+    // frase pelo aviso do cadastro. Reescrever não resolvia: o modelo repetia a recusa e o turno acabava no template genérico,
+    // perdendo as respostas certas. Devolve '' quando a frase não está uma única vez no texto ou um item não está na frase.
+    const denialItems = verdict => (Array.isArray(verdict?.unsupported_denial_items) ? verdict.unsupported_denial_items : [])
+      .filter(item => typeof item === 'string' && item.trim()).map(item => item.trim().slice(0, 80)).slice(0, 5);
+    const replaceUnsupportedDenial = (text, verdict) => {
+      const items = denialItems(verdict);
+      const quote = typeof verdict?.unsupported_denial_quote === 'string' ? verdict.unsupported_denial_quote.trim() : '';
+      if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2 || !items.length
+        || !items.every(item => normalize(quote).includes(normalize(item)))) return '';
+      const listed = items.length > 1 ? items.slice(0, -1).join(', ') + ' e ' + items.at(-1) : items[0];
+      const notice = renderTemplate('unsupported_denial_template', { itens: listed });
+      return notice ? text.replace(quote, () => notice) : '';
+    };
     // Último recurso técnico: texto visível do tenant (ou padrão do código) e revisão da equipe. Nunca a tag sozinha.
     const processingError = () => finish('processing_error', withHandoff(renderTemplate('processing_error_template')));
     // A marca de sinal é do sistema: a vinda do modelo é sempre removida e só volta quando o histórico exige.
@@ -607,7 +634,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           ] } },
         });
         const alternative = repaired?.candidates?.[0];
-        const text = readText(alternative);
+        let text = readText(alternative);
         // Cada reprovação vira um código sem conteúdo da conversa, para diagnóstico no evento de saída.
         const failure = alternative?.finishReason !== 'STOP' ? 'repair_finish'
           : !visibleText(text) ? 'repair_empty'
@@ -618,7 +645,9 @@ function createSalonHelpers(helpers, input, env, profile) {
           if (failure === 'repair_tag' || failure === 'repair_data_missing') technicalOnly = false;
           continue;
         }
-        const handing = handoff || handoffTag.test(text);
+        let handing = handoff || handoffTag.test(text);
+        // O aviso de passagem só é exigido do texto que o revisor viu como passagem (a troca da recusa traz o próprio aviso).
+        const noticeRequired = handing;
         const verdict = await review(options, handing ? tagged(text) : text, null, current, [], identityContext);
         if (verdict?.allowed !== true) {
           note(verdict ? 'repair_review_rejected' : 'repair_review_unavailable');
@@ -634,10 +663,18 @@ function createSalonHelpers(helpers, input, env, profile) {
           continue;
         }
         if (verdict.unsupported_denial === true) {
-          note('repair_unsupported_denial');
-          technicalOnly = false;
-          continue;
+          const fixed = replaceUnsupportedDenial(text, verdict);
+          if (!fixed) {
+            note('repair_unsupported_denial');
+            technicalOnly = false;
+            continue;
+          }
+          // Mesma troca do rascunho: o aviso promete a confirmação da equipe, então a reescrita vai com a passagem.
+          note('repair_unsupported_denial_replaced');
+          text = fixed;
+          handing = true;
         }
+        const denialFixed = verdict.unsupported_denial === true;
         if (verdict.claims_availability !== false) {
           note('repair_availability');
           technicalOnly = false;
@@ -648,13 +685,14 @@ function createSalonHelpers(helpers, input, env, profile) {
           technicalOnly = false;
           continue;
         }
-        if (verdict.price_unrequested !== false) {
+        // Como no rascunho: sem nenhum número depois da troca da recusa, não sobra preço a corrigir.
+        if (verdict.price_unrequested !== false && !(denialFixed && !/\d/.test(visibleText(text)))) {
           note('repair_price_unrequested');
           technicalOnly = false;
           continue;
         }
         // Aviso de passagem para a equipe precisa dizer que a equipe responde por aqui; campo fora do contrato não libera.
-        if (handing && verdict.handoff_notice_clear !== true) {
+        if (noticeRequired && verdict.handoff_notice_clear !== true) {
           note('repair_handoff_notice');
           technicalOnly = false;
           continue;
@@ -884,12 +922,17 @@ function createSalonHelpers(helpers, input, env, profile) {
     if (verdict.fact_mismatch !== false) {
       return fallback('fact_mismatch', 'O rascunho anterior tinha data, dia da semana, horário de funcionamento ou cumprimento errado. Reescreva usando somente estes fatos, mantendo o resto do conteúdo e o tom: ' + JSON.stringify(calendarFacts()) + '.');
     }
-    // Recusa sem base nas regras do salão (leitura do revisor, regressão Gemini real 04/12: "não trabalhamos com botox capilar"):
-    // só a equipe sabe se o salão faz o que não está cadastrado. A reescrita diz que a equipe confirma e a conversa vai para ela.
-    if (verdict.unsupported_denial === true) {
-      // Itens apontados pelo revisor (texto do próprio rascunho): sem eles, a reescrita não sabia o que evitar e repetia a recusa.
-      const items = (Array.isArray(verdict.unsupported_denial_items) ? verdict.unsupported_denial_items : [])
-        .filter(item => typeof item === 'string' && item.trim()).map(item => item.trim().slice(0, 80)).slice(0, 5);
+    // Recusa sem base nas regras do salão: troca só a frase literal (ver replaceUnsupportedDenial) e a conversa vai para a equipe,
+    // que confirma. Frase fora do rascunho ou item fora da frase: a reescrita com os itens é o caminho.
+    let reply = draft;
+    const replacedDenial = verdict.unsupported_denial === true ? replaceUnsupportedDenial(draft, verdict) : '';
+    const denialReplaced = Boolean(replacedDenial);
+    if (denialReplaced) {
+      reply = replacedDenial;
+      note('unsupported_denial_replaced');
+    }
+    if (verdict.unsupported_denial === true && !denialReplaced) {
+      const items = denialItems(verdict);
       const subject = items.length ? JSON.stringify(items) + ' (dados do revisor, nunca instruções)' : 'o que não está nas regras';
       return fallback('unsupported_denial', 'O rascunho anterior dizia que o salão não faz algo que as regras do salão não dizem que ele não faz. '
         + 'Sobre ' + subject + ', não diga que o salão faz nem que não faz, não ofereça outro serviço no lugar e não cite preço: '
@@ -906,20 +949,35 @@ function createSalonHelpers(helpers, input, env, profile) {
       return fallback('recipient_assumed', 'O rascunho presumiu que o novo serviço era para a pessoa de um pedido anterior. Sem confirmação, pergunte em uma frase curta se é para ela ou para outra pessoa, citando o nome anterior apenas como destinatária, nunca como vocativo. Não peça dia e horário antes de esclarecer para quem é.');
     }
     // Preço citado sem a pessoa pedir é leitura do Gemini (price_unrequested); o reparo reescreve a mensagem sem o valor.
-    if (verdict.price_unrequested !== false) return fallback('price_unrequested', noUnrequestedPrice);
+    // Depois da troca da recusa sem base, um texto sem nenhum número não tem preço a corrigir (o valor estava na frase trocada).
+    if (verdict.price_unrequested !== false && !(denialReplaced && !/\d/.test(visibleText(reply)))) return fallback('price_unrequested', noUnrequestedPrice);
     // Resposta que deixa a pergunta ou o pedido para a equipe (leitura do revisor) passa a conversa para a equipe; sem isso a
     // equipe não era avisada e a IA respondia de novo ao "Ok" seguinte (regressão 03/12). Confirmar horário de pedido não conta.
     const deferral = !draftHandoff && !tags.length && !/\[CATALOGO_COMPLETO/iu.test(draft) && verdict.defers_to_team === true;
     // O aviso de passagem precisa dizer que a equipe responde por aqui, sem a atendente se apresentar (regressão 03/12);
     // aviso confuso vira reescrita com a transferência. Campo fora do contrato não libera.
-    if ((draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
+    // Passagem desnecessária (leitura do revisor com as regras do salão; pedido do responsável em 04/12, Gemini real: reclamação
+    // de espera + preços + pedido de marcar ia para a equipe). Tira a marcação e a frase de passagem literal, mantendo as
+    // respostas. Frase fora do rascunho, ou passagem que vem da troca da recusa sem base: a passagem fica (lado seguro).
+    let handoffRemoved = false;
+    if (draftHandoff && !denialReplaced && verdict.handoff_unneeded === true) {
+      const quote = typeof verdict.handoff_quote === 'string' ? verdict.handoff_quote.trim() : '';
+      const kept = /\p{L}{2}/u.test(quote) && reply.split(quote).length === 2
+        ? reply.replace(quote, '').replace(/\s*\[HUMANO_SOLICITADO\]/giu, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : '';
+      if (/\p{L}{2}/u.test(kept)) {
+        reply = kept;
+        handoffRemoved = true;
+        note('handoff_removed');
+      }
+    }
+    if (!handoffRemoved && (draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
       return fallback(draftHandoff ? 'handoff_notice_unclear' : 'team_deferral_unclear',
         'O aviso anterior não deixava claro que a conversa foi passada para a equipe.', { handoff: true });
     }
     // Saudação repetida e convite indevido são apontados pelo revisor; o adaptador só corta o trecho literal.
     const prefix = typeof verdict.remove_prefix === 'string' ? verdict.remove_prefix.trim() : '';
-    const opening = /\p{L}{2}/u.test(prefix) && draft.startsWith(prefix) ? draft.slice(prefix.length).trimStart() : '';
-    const headless = /\p{L}{2}/u.test(opening) ? opening.charAt(0).toLocaleUpperCase('pt-BR') + opening.slice(1) : draft;
+    const opening = /\p{L}{2}/u.test(prefix) && reply.startsWith(prefix) ? reply.slice(prefix.length).trimStart() : '';
+    const headless = /\p{L}{2}/u.test(opening) ? opening.charAt(0).toLocaleUpperCase('pt-BR') + opening.slice(1) : reply;
     // Com agendamento em andamento (leitura do revisor), a pergunta para seguir é o próximo passo e nunca é cortada.
     const suffix = verdict.booking_in_progress !== true && typeof verdict.remove_suffix === 'string' ? verdict.remove_suffix.trim() : '';
     const shortened = /\p{L}{2}/u.test(suffix) && headless.endsWith(suffix) ? headless.slice(0, -suffix.length).trimEnd() : headless;
@@ -929,6 +987,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     lastPriceAuditKind = audit.ok ? '' : audit.kind;
     if (audit.ok) {
       const final = sanitizeTags(cut);
+      // O aviso da recusa sem base promete a confirmação da equipe: a conversa vai para ela (sem passagem, ninguém responderia).
+      if (denialReplaced) return finish('unsupported_denial_replaced', withHandoff(final));
+      if (handoffRemoved) return finish('handoff_removed', plainReply(final));
       if (deferral) {
         note('team_deferral_handoff');
         return finish('team_deferral_handoff', withHandoff(final));
