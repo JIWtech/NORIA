@@ -12,7 +12,10 @@ async function setup() {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role;
     create schema auth; create function auth.role() returns text language sql as $$select coalesce(current_setting('test.role',true),'service_role')$$;
+    create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+    grant usage on schema auth to anon,authenticated,service_role;
     create table tenants(id uuid primary key,slug text,status text,deleted_at timestamptz);
+    create table tenant_members(tenant_id uuid,user_id uuid,status text);
     create table tenant_settings(tenant_id uuid primary key,settings jsonb,updated_at timestamptz);
     create table channels(tenant_id uuid,type text,external_id text,status text);
     create table channel_events(id uuid primary key default gen_random_uuid(),tenant_id uuid,channel_type text,
@@ -25,7 +28,8 @@ async function setup() {
       "whatsapp_processing_mode":"conversation_core_v1","ai_enabled":true,"follow_up_enabled":true,"sales_follow_up":{"enabled":true},
       "sales":{"stage_keys":{"initial":"sales_new","qualifying":"sales_qualifying"},"stages":{"sales_new":{"allow_ai":true},"sales_qualifying":{"allow_ai":true}}}}',now()),
       ('${other}','{}',now());`);
-  for (const name of ['019_follow_up_jobs.sql','026_tenant_ai_contact_exclusions.sql','027_sales_follow_up_guards.sql']) {
+  for (const name of ['019_follow_up_jobs.sql','026_tenant_ai_contact_exclusions.sql','027_sales_follow_up_guards.sql',
+    '20261204030000_panel_contact_exclusion_lookup.sql']) {
     await db.exec(fs.readFileSync(path.join(root, 'supabase/migrations', name), 'utf8'));
   }
   return db;
@@ -53,6 +57,62 @@ test('exclusion is tenant-scoped, handles ninth digit and device JIDs, and fails
     assert.equal((await status(db,'123456789012345@lid')).reason,'contact_excluded');
     await db.exec("set test.role='authenticated'");
     await assert.rejects(status(db,chat),/denied/);
+  } finally { await db.close(); }
+});
+
+// Painel: diz quais conversas na tela são de contatos sem IA, com a mesma avaliação do motor, só para membros ativos.
+const member = '00000000-0000-0000-0000-0000000000aa';
+const stranger = '00000000-0000-0000-0000-0000000000bb';
+async function panel(db, chats, { uid = member, tid = tenant } = {}) {
+  await db.query("select set_config('test.uid',$1,false)", [uid || '']);
+  await db.exec('set role authenticated');
+  try {
+    return (await db.query('select magia_panel_contact_exclusions($1,$2) as value', [tid, chats])).rows[0].value;
+  } finally { await db.exec('reset role'); }
+}
+async function inbound(db, tid, jid, payload = {}) {
+  await db.query(`insert into channel_events(tenant_id,channel_type,external_conversation_id,direction,sender_type,raw_payload)
+    values($1,'whatsapp',$2,'inbound','contact',$3)`, [tid, jid, payload]);
+}
+test('panel marks only excluded conversations, agrees with the engine and is limited to active members', async () => {
+  const db = await setup();
+  const excluded = '5521999998888@s.whatsapp.net';
+  const variant = '552199998888@s.whatsapp.net';
+  const lid = '123456789012345@lid';
+  const unresolvedLid = '999999999999999@lid';
+  const withoutConversation = '5521977776666@s.whatsapp.net';
+  try {
+    await db.query('insert into tenant_members(tenant_id,user_id,status) values($1,$3,$4),($2,$3,$4)', [tenant, other, member, 'active']);
+    for (const jid of [excluded, variant, chat, unresolvedLid]) await inbound(db, tenant, jid);
+    await inbound(db, tenant, lid, { exclusion_phone: excluded });
+    // Exclusão ligada com lista vazia é configuração do tenant (o motor recusa todos), não selo por contato.
+    assert.deepEqual(await panel(db, [excluded, chat]), []);
+    await seed(db);
+    await db.query('insert into tenant_ai_excluded_contacts(tenant_id,phone) values($1,$2)', [tenant, '5521977776666']);
+    assert.deepEqual((await panel(db, [excluded, variant, chat, lid, unresolvedLid, withoutConversation, null, excluded])).sort(),
+      [excluded, lid, variant].sort());
+    for (const jid of [excluded, variant, chat, lid, unresolvedLid]) {
+      assert.equal((await panel(db, [jid])).includes(jid), (await status(db, jid)).reason === 'contact_excluded', jid);
+    }
+    // Tenant com a exclusão desligada não marca nada, mesmo com o número na lista.
+    await db.query('insert into tenant_ai_excluded_contacts(tenant_id,phone) values($1,$2)', [other, '5521999998888']);
+    await inbound(db, other, excluded);
+    assert.deepEqual(await panel(db, [excluded], { tid: other }), []);
+    assert.deepEqual(await panel(db, []), []);
+    assert.deepEqual(await panel(db, null), []);
+    await assert.rejects(panel(db, Array.from({ length: 501 }, (_, i) => `55219${String(i).padStart(8, '0')}@s.whatsapp.net`)), /Too many/);
+    await assert.rejects(panel(db, [excluded], { uid: null }), /denied/);
+    await assert.rejects(panel(db, [excluded], { uid: stranger }), /denied/);
+    await db.query("update tenant_members set status='inactive' where tenant_id=$1", [tenant]);
+    await assert.rejects(panel(db, [excluded]), /denied/);
+    await db.query("update tenants set status='inactive' where id=$1", [other]);
+    await assert.rejects(panel(db, [excluded], { tid: other }), /denied/);
+    // A avaliação interna e a lista de números continuam fora do alcance do painel.
+    await db.exec('set role authenticated');
+    try {
+      await assert.rejects(db.query('select magia_contact_exclusion_evaluate($1,$2)', [tenant, excluded]), /permission denied/);
+      await assert.rejects(db.query('select phone from tenant_ai_excluded_contacts'), /permission denied/);
+    } finally { await db.exec('reset role'); }
   } finally { await db.close(); }
 });
 
