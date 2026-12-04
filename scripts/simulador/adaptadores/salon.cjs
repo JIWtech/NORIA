@@ -250,6 +250,8 @@ function relatorio(textos, r) {
   } else {
     linhas.push('  [tempo] turno ' + formatarSegundos(r.registro.duracaoMs || 0) + ' | sem chamadas Gemini');
   }
+  const tetoErro = detalhes.find((d) => typeof d.erro === 'string' && d.erro.startsWith('SIM_TETO_DE_CHAMADAS_ATINGIDO'));
+  if (tetoErro) linhas.push('  [teto] ' + tetoErro.erro + ' (aumente com SIM_MAX_CHAMADAS)');
   for (const parte of resumoDoAdaptador(ev.raw_payload || {})) linhas.push('  [diag] ' + parte);
   if (process.env.SIM_DETALHE === '1') for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
   for (const p of r.pedidos) {

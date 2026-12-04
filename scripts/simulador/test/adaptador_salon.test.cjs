@@ -135,3 +135,29 @@ test('criarHttpRequest repassa timeout, aborta chamada lenta e registra duraçã
   assert.equal(erro.message, 'timeout of 10ms exceeded');
   assert.match(registro.chamadas.at(-1), /gemini-flash-latest \| Valide a resposta do salão\. \| \d+,\d s \(limite 0,0 s\) \| ERRO timeout of 10ms exceeded/);
 });
+
+test('relatorio exibe linha [teto] explícita quando chamadasDetalhes registra SIM_TETO_DE_CHAMADAS_ATINGIDO mesmo sem SIM_DETALHE', () => {
+  const anterior = process.env.SIM_DETALHE;
+  try {
+    delete process.env.SIM_DETALHE;
+    const registro = {
+      gemini: 6,
+      chamadas: [],
+      chamadasDetalhes: [
+        { modelo: 'gemini-3.5-flash-lite', papelCurto: 'redação', duracaoMs: 1200, limiteMs: 15000, fim: 'STOP', erro: null },
+        { modelo: 'gemini-3.6-flash', papelCurto: 'revisor', duracaoMs: 10, limiteMs: 40000, fim: null, erro: 'SIM_TETO_DE_CHAMADAS_ATINGIDO:5' },
+      ],
+      duracaoMs: 23000,
+      rpcs: [],
+      bloqueadas: [],
+      enviados: [],
+      fila: 'fail:HTTP_REQUEST_FAILED',
+      followups: false,
+    };
+    const texto = adaptadorSalon.relatorio(['oi'], { saida: { ok: false, error: 'HTTP_REQUEST_FAILED' }, registro, resposta: {}, pedidos: [] }).join('\n');
+    assert.match(texto, /\[teto\] SIM_TETO_DE_CHAMADAS_ATINGIDO:5 \(aumente com SIM_MAX_CHAMADAS\)/);
+  } finally {
+    if (anterior === undefined) delete process.env.SIM_DETALHE;
+    else process.env.SIM_DETALHE = anterior;
+  }
+});
