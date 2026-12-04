@@ -35,7 +35,9 @@ function copiaComFotosNoSimulador(copia) {
 function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) {
   const copia = copiaComFotosNoSimulador(copiaGravada);
   const fonte = criarFonteDaCopia(copia);
-  const banco = criarBancoMemoria({ origem: ORIGEM_SUPABASE, fonte, gravaveis: ['conversation_turn_queue', ...gravaveis] });
+  // rpcs: RPCs simuladas, preenchidas pelo adaptador só durante o turno que precisa delas (ex.: consulta de agenda fictícia).
+  const rpcs = {};
+  const banco = criarBancoMemoria({ origem: ORIGEM_SUPABASE, fonte, gravaveis: ['conversation_turn_queue', ...gravaveis], rpcs });
   const tenant = { id: copia.tenant_id, slug: copia.slug };
   const instancia = instanciaDaCopia(copia);
   if (!instancia) throw new Error('SIM_TENANT_SEM_CANAL_WHATSAPP_ATIVO');
@@ -124,7 +126,7 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
   const roteador = criarExecutorExt({ codigo: carregarCodigoExt({ raiz, arquivo: 'n8n/sources/noria_router.js' }), ler: lerParaExt, env: envDaExt });
 
   return {
-    tenant, instancia, banco, enviados, chamadas, copia, novoTurno, historico, motor, ext, raiz, gemini: geminiHttp,
+    tenant, instancia, banco, rpcs, enviados, chamadas, copia, novoTurno, historico, motor, ext, raiz, gemini: geminiHttp,
     // Roteador real: decide a rota (serviços, varejo, genérico, vendas) e a EXT, como em produção.
     rotear: async (chatId) => (await roteador({ tenant_slug: tenant.slug, tenant_id: tenant.id, instance: instancia, remoteJid: chatId })).json,
     settings: () => (copia.tabelas.tenant_settings || [])[0]?.settings || {},

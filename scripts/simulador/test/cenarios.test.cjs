@@ -26,6 +26,15 @@ test('recusa cenário vazio ou com mensagem que não é texto', () => {
   assert.throws(() => lerCenarios(arquivo({ a: [[]] })), /SIM_CENARIO_INVALIDO:a/);
 });
 
+// Horários livres fictícios devolvidos quando o motor consulta a agenda (a RPC real não roda no simulador).
+test('disponibilidade opcional aceita só horários HH:mm', () => {
+  const lidos = lerCenarios(arquivo({ a: { turnos: ['tem vaga hoje?'], disponibilidade: ['14:00', '15:30'] } }));
+  assert.deepEqual(lidos.a, { turnos: [['tem vaga hoje?']], historico: [], disponibilidade: ['14:00', '15:30'] });
+  assert.deepEqual(lerCenarios(arquivo({ a: { turnos: ['oi'], disponibilidade: [] } })).a.disponibilidade, []);
+  assert.throws(() => lerCenarios(arquivo({ a: { turnos: ['oi'], disponibilidade: ['14h'] } })), /SIM_CENARIO_INVALIDO:a/);
+  assert.throws(() => lerCenarios(arquivo({ a: { turnos: ['oi'], disponibilidade: '14:00' } })), /SIM_CENARIO_INVALIDO:a/);
+});
+
 test('os cenários dos tenants no repositório estão no formato', () => {
   const raiz = path.join(__dirname, '../../..');
   for (const [slug, tenant] of Object.entries(require('../tenants.cjs'))) {

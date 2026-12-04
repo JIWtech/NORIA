@@ -5,7 +5,9 @@
 const TABELAS_DA_COPIA = { tenant_settings: 'tenant_id,settings', channels: 'tenant_id,type,status,external_id,config',
   tenant_service_catalog: '*', follow_up_policies: '*' };
 
-async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
+// disponibilidade: horários livres FICTÍCIOS do cenário. Com ela, a consulta de agenda segue o caminho de produção (fase
+// availability do motor real, com a RPC simulada, e nova decisão da EXT com a prova); sem ela, a consulta não roda.
+async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos, disponibilidade: horariosLivres }) {
   const { turno, ultimoEvento, atuais } = sessao.novoTurno(chatId, textos);
   const chamadasAntes = sessao.chamadas.length;
   const base = { ...rota, remoteJid: chatId,
@@ -22,11 +24,23 @@ async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
   if (!pipeline) throw new Error('SIM_PIPELINE_NAO_SELECIONADO');
   const preparado = await sessao.motor(entrada, turno, sink, fases).runServicesTurnPrepare(context, pipeline, historico, { raw_payload: {} }, { lockedByHuman: false });
   if (preparado.noria_terminal) return { preparado, sink, chamadas: sessao.chamadas.slice(chamadasAntes) };
-  const decidido = (await ext(preparado)).json;
+  let decidido = (await ext(preparado)).json;
   const disponibilidade = decidido.commercial_decision?.actions?.check_availability?.allowed === true;
-  const resultado = await sessao.motor({ ...decidido, availability: null }, turno, sink, fases)
+  let consulta = null;
+  if (disponibilidade && Array.isArray(horariosLivres)) {
+    sessao.rpcs.magia_appointment_availability = (corpo) => ({ unit_id: corpo.p_unit, date: corpo.p_date, available_starts: [...horariosLivres] });
+    try {
+      const comProva = await sessao.motor({ ...decidido, noria_phase: 'availability' }, turno, sink, [...fases, 'runServicesAvailability'])
+        .runServicesAvailability(context, pipeline, historico);
+      consulta = { horarios: comProva.availability?.available_starts || null, erro: comProva.availability_error || null };
+      decidido = (await ext(comProva)).json;
+    } finally {
+      delete sessao.rpcs.magia_appointment_availability;
+    }
+  }
+  const resultado = await sessao.motor(consulta ? decidido : { ...decidido, availability: null }, turno, sink, fases)
     .runServicesTurnFinalize(context, pipeline, historico, { raw_payload: {}, tenant_id: sessao.tenant.id, external_conversation_id: chatId }, { lockedByHuman: false });
-  return { preparado, decidido, resultado, sink, disponibilidadeNaoConsultada: disponibilidade, chamadas: sessao.chamadas.slice(chamadasAntes) };
+  return { preparado, decidido, resultado, sink, consulta, disponibilidadeNaoConsultada: disponibilidade && !consulta, chamadas: sessao.chamadas.slice(chamadasAntes) };
 }
 
 function relatorio(textos, r) {
@@ -38,7 +52,8 @@ function relatorio(textos, r) {
   const d = r.decidido?.commercial_decision || {};
   linhas.push('  [EXT] status=' + (d.status || r.decidido?.commercial_decision_status) + ' motivos=' + (d.reason_codes || []).join(',') + ' fatos=' + (d.facts || []).length
     + ' blocos=' + (d.approved_blocks || []).map((b) => b.key).join(',') + ' handoff=' + (d.actions?.handoff?.required ? d.actions.handoff.reason : 'não')
-    + (r.disponibilidadeNaoConsultada ? ' | disponibilidade pedida (não consultada no simulador)' : ''));
+    + (r.disponibilidadeNaoConsultada ? ' | disponibilidade pedida (não consultada no simulador)' : '')
+    + (r.consulta ? ' | agenda FICTÍCIA do cenário: ' + (r.consulta.horarios ? r.consulta.horarios.join(',') || 'sem horários' : 'erro ' + r.consulta.erro) : ''));
   const evento = r.sink.eventos.at(-1) || {};
   const sp = evento.raw_payload?.services_pipeline || {};
   linhas.push('IA: ' + (r.sink.entregue?.texto || '(sem resposta)').replace(/\n/g, '\n    '));

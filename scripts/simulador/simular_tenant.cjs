@@ -13,7 +13,9 @@
 //
 // Cenários (clients/<slug>/simulador/cenarios.json): { "nome": [turno, ...] }, em que cada turno é uma mensagem ("oi") ou
 // um lote de mensagens enviadas juntas (["oi", "tem vaga?"]). Opcional: { "nome": { "historico": [["cliente"|"empresa",
-// "texto", horas_atras], ...], "turnos": [...] } } para conversas que retomam um contato antigo.
+// "texto", horas_atras], ...], "turnos": [...] } } para conversas que retomam um contato antigo. Opcional também:
+// "disponibilidade": ["14:00", ...], horários livres FICTÍCIOS devolvidos quando o motor consulta a agenda (sem ela, a
+// consulta não roda no simulador e a resposta sai sem horários).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -38,8 +40,11 @@ function lerCenarios(arquivo) {
     const historico = Array.isArray(valor) ? [] : (valor?.historico || []);
     const valido = Array.isArray(turnos) && turnos.length > 0
       && turnos.every((t) => typeof t === 'string' || (Array.isArray(t) && t.length > 0 && t.every((m) => typeof m === 'string')));
-    if (!valido) throw new Error('SIM_CENARIO_INVALIDO:' + nome + ' (use { "nome": ["mensagem", ["lote", "de mensagens"]] })');
-    cenarios[nome] = { turnos: turnos.map((t) => (Array.isArray(t) ? t : [t])), historico };
+    const disponibilidade = Array.isArray(valor) ? undefined : valor?.disponibilidade;
+    const disponibilidadeValida = disponibilidade === undefined
+      || (Array.isArray(disponibilidade) && disponibilidade.every((h) => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h)));
+    if (!valido || !disponibilidadeValida) throw new Error('SIM_CENARIO_INVALIDO:' + nome + ' (use { "nome": ["mensagem", ["lote", "de mensagens"]] })');
+    cenarios[nome] = { turnos: turnos.map((t) => (Array.isArray(t) ? t : [t])), historico, ...(disponibilidade ? { disponibilidade } : {}) };
   }
   return cenarios;
 }
@@ -144,7 +149,7 @@ async function principal() {
         }
         orcamento.registrarTurno();
         try {
-          const resultado = await adaptador.rodarTurno({ sessao, rota, arquivoExt: tenant.ext, chatId, textos });
+          const resultado = await adaptador.rodarTurno({ sessao, rota, arquivoExt: tenant.ext, chatId, textos, disponibilidade: cenario.disponibilidade });
           for (const linha of adaptador.relatorio(textos, resultado, sessao)) escrever(linha);
         } catch (erro) {
           if (erro instanceof SimulacaoInterrompida) throw erro;
