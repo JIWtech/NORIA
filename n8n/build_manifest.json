@@ -22,7 +22,7 @@
     "n8n/sources/shared/text_utils.js": "8668ea1fc9bcc7a7d420d832b98493da29464072214518172b9c20112b2402f5",
     "n8n/sources/shared/whatsapp_jid.js": "ce70748dc2544ea704d671e91e637e6c9fdb036789f8d288d1596b99696e55e7",
     "n8n/sources/whatsapp_normalize_entry.js": "94f7acaefe7cf1dc6ade9850d383b57ecb1f020f977046249e31efc42ff8d3d9",
-    "n8n/sources/nubia_extension.js": "c06905f277f96c41a86429ef33aebcfe4bc18772bad7deb4363e92ab005a9e24",
+    "n8n/sources/nubia_extension.js": "b9dce18f38d6fa626db1548c1acd0e6951522631a27a819e5a1008eb05183961",
     "n8n/sources/noria_extension.js": "6eb51daca29a015291185436ea98268a6453c2e91dc4fb3ff22d1496ebf90af3",
     "n8n/sources/joyeria_extension.js": "78a3ab12b7908022bf48ada62cfd84e8646ce35c03ad67562273b60a9711eb31",
     "clients/ic_saloon/salon_engine.js": "6cc3b8670ba0ee48ea56b5ce000ed40a12c5029b4783e835a27c602c63302ca1",

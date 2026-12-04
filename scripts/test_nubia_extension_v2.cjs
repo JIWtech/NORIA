@@ -135,10 +135,11 @@ test('agendamento de serviço de atendimento humano citado só com interesse enc
   assert.equal(d.actions.handoff.required, true, JSON.stringify(d.actions));
   assert.equal(d.actions.handoff.reason, 'BOOKING_MODE_HUMAN');
   assert.equal(d.actions.check_availability.allowed, false);
-  // Serviço agendável pela IA citado só com interesse continua pedindo a escolha, sem equipe.
+  // Serviço agendável pela IA, único de interesse na mensagem atual: sem equipe, e o que falta para consultar a agenda é o dia
+  // (o serviço de interesse basta para a consulta; a reserva continua exigindo a escolha formal).
   d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref('svc_a', 'interested')] } })).commercial_decision;
   assert.equal(d.actions.handoff.required, false);
-  assert.deepEqual(d.actions.check_availability.missing.slice(0, 1), ['service']);
+  assert.deepEqual(d.actions.check_availability.missing, ['date']);
   // Interesse misto (um humano e um da IA): pede a escolha.
   d = (await run({ semantic: { primary_intent: 'booking_intent', services: [ref('svc_sun', 'interested'), ref('svc_a', 'interested')] } })).commercial_decision;
   assert.equal(d.actions.handoff.required, false);
@@ -601,6 +602,37 @@ test('com política one_at_a_time, a regra do tenant vira fato e a agenda segue 
   assert.equal(d.actions.handoff.required, false);
   assert.equal(d.actions.check_availability.allowed, true);
   assert.deepEqual(d.facts.find(f => f.fact_id === 'policy.group_booking'), { fact_id: 'policy.group_booking', value: GROUP_POLICY, source: 'business_facts.group_booking' });
+});
+
+// Caso real (04/12): "Teria duas vagas pra hoje? | Bronze premium" vinha com o serviço como interested. Sem escolha formal, a agenda
+// não era consultada e a IA, sem horários reais, chegou a citar horário inventado (barrado pela auditoria, contingência).
+const interestAsk = (services, extra = {}) => ({ primary_intent: 'availability_request', services,
+  slots: { unit_id: 'u1', date: '2030-01-15', time: '', customer_name: '', evidence_ids: ['m1'], name_evidence_ids: [] }, ...extra });
+
+test('um único serviço de interesse na mensagem atual, agendado pela IA, basta para consultar a agenda', async () => {
+  const d = (await run({ semantic: interestAsk([ref('svc_a', 'interested')]) })).commercial_decision;
+  assert.equal(d.actions.check_availability.allowed, true);
+  assert.equal(d.actions.check_availability.params.service_id, 'svc_a');
+  assert.equal(d.actions.handoff.required, false);
+});
+
+test('consulta por interesse não autoriza reserva: sem escolha formal, falta o serviço', async () => {
+  const semantic = { primary_intent: 'booking_intent', services: [ref('svc_a', 'interested')], slots };
+  const d = (await run({ semantic, extra: { availability, booking_authorization: bookingProof } })).commercial_decision;
+  assert.equal(d.actions.check_availability.allowed, true);
+  assert.equal(d.actions.create_reservation.allowed, false);
+  assert.ok(d.actions.create_reservation.missing.includes('service'));
+});
+
+test('interesse ambíguo, antigo ou só em serviço sem agenda da IA não consulta a agenda', async () => {
+  const two = (await run({ semantic: interestAsk([ref('svc_a', 'interested'), ref('svc_b', 'interested')]) })).commercial_decision;
+  assert.equal(two.actions.check_availability.allowed, false);
+  assert.ok(two.actions.check_availability.missing.includes('service'));
+  const old = { session_evidence: [{ id: 'old', text: 'A', direction: 'inbound', sender_type: 'contact', session_id: 'initial' }] };
+  const past = (await run({ semantic: interestAsk([{ service_id: 'svc_a', role: 'interested', evidence_ids: ['old'] }]), extra: old })).commercial_decision;
+  assert.equal(past.actions.check_availability.allowed, false);
+  const noResource = (await run({ semantic: interestAsk([ref('svc_b', 'interested')]) })).commercial_decision;
+  assert.equal(noResource.actions.check_availability.allowed, false);
 });
 
 test('group_booking exige evidência da mensagem atual; ausente ou false não muda a decisão', async () => {

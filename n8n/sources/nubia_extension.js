@@ -663,12 +663,18 @@ if (wantsAvailability) {
   else if (lowConfidence) { A.check_availability.reason = 'CLARIFICATION_REQUIRED'; A.create_reservation.reason = 'CLARIFICATION_REQUIRED'; }
   else {
     const missing = [];
-    if (targets.length !== 1) missing.push(targets.length > 1 ? 'service_choice' : 'service');
     // Sem escolha formal, mas com interesse só em serviços que a equipe agenda: não há o que a IA perguntar, a equipe agenda.
     // Caso real (27/11): "Quando posso agendar meu bronze ??" depois da apresentação do Bronze a Jato (agendamento humano).
     const interestedIds = targets.length ? [] : uniq(v.services.filter(r => r.role === 'interested').map(r => r.service_id));
     const humanOnlyInterest = interestedIds.length > 0 && interestedIds.every(id => servicePolicy(id).schedulable_by === 'human');
-    const policy = targets.length === 1 ? servicePolicy(targets[0]) : humanOnlyInterest ? servicePolicy(interestedIds[0]) : null;
+    // Sem escolha formal, um único serviço de interesse citado NA MENSAGEM ATUAL e agendado pela IA basta para CONSULTAR a agenda
+    // (consulta não reserva; a reserva continua exigindo a escolha). Caso real (04/12): "Teria duas vagas pra hoje? | Bronze
+    // premium" vinha como interested; sem consulta, a IA ficava sem horários reais e chegou a citar horário inventado.
+    const currentInterest = targets.length ? [] : uniq(v.services.filter(r => r.role === 'interested' && r.evidence_ids.some(id => currentIds.has(id))).map(r => r.service_id));
+    const interestTarget = currentInterest.length === 1 && servicePolicy(currentInterest[0]).schedulable_by === 'ai' ? currentInterest[0] : null;
+    const availabilityTarget = targets.length === 1 ? targets[0] : interestTarget;
+    if (!availabilityTarget) missing.push(targets.length > 1 ? 'service_choice' : 'service');
+    const policy = availabilityTarget ? servicePolicy(availabilityTarget) : humanOnlyInterest ? servicePolicy(interestedIds[0]) : null;
     const unitId = v.slots.unit_id || defaultUnitId;
     if (policy && policy.schedulable_by !== 'ai') {
       A.check_availability.reason = policy.reason; A.create_reservation.reason = policy.reason;
@@ -680,27 +686,29 @@ if (wantsAvailability) {
       if (!schedulingEnabled) { A.check_availability.reason = 'SCHEDULING_NOT_CONFIGURED'; A.create_reservation.reason = 'SCHEDULING_NOT_CONFIGURED'; }
       else if (missing.length) { A.check_availability.reason = 'MISSING_DATA'; A.create_reservation.reason = 'MISSING_DATA'; A.create_reservation.missing = [...missing]; }
       else {
-        A.check_availability = { allowed: true, reason: 'AUTHORIZED', missing: [], params: { operation: 'magia_appointment_availability', unit_id: unitId, service_id: targets[0], date: v.slots.date, time: v.slots.time || '' } };
-        decision.evidence_used.push(...v.slots.evidence_ids, ...v.slots.name_evidence_ids, ...v.services.filter(r => r.service_id === targets[0]).flatMap(r => r.evidence_ids));
+        A.check_availability = { allowed: true, reason: 'AUTHORIZED', missing: [], params: { operation: 'magia_appointment_availability', unit_id: unitId, service_id: availabilityTarget, date: v.slots.date, time: v.slots.time || '' } };
+        decision.evidence_used.push(...v.slots.evidence_ids, ...v.slots.name_evidence_ids, ...v.services.filter(r => r.service_id === availabilityTarget).flatMap(r => r.evidence_ids));
         // Reserva: exige intenção explícita de agendar, horário, nome e disponibilidade verificada pela RPC neste mesmo turno.
         const create = A.create_reservation;
         create.requires = ['booking_intent_current_turn', 'time', 'full_name_with_evidence', 'availability_proof_bound_to_request', 'rpc_receipt_before_completion_claim'];
         if (!wantsBooking) create.reason = 'BOOKING_INTENT_NOT_EXPRESSED';
         else {
+          // Consulta pelo serviço de interesse não basta para reservar: a reserva exige a escolha formal do serviço.
+          if (targets.length !== 1) create.missing.push('service');
           if (!v.slots.time) create.missing.push('time');
           const nameParts = v.slots.customer_name.split(/\s+/).filter(part => part.length >= 2);
           if (nameParts.length < 2) create.missing.push('full_name');
-          if (!create.missing.length) create.candidate = { service_id: targets[0], unit_id: unitId, date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name };
+          if (!create.missing.length) create.candidate = { service_id: availabilityTarget, unit_id: unitId, date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name };
           const av = isObj(input.availability) ? input.availability : null;
           // A prova de disponibilidade é a saída da RPC executada pelo CORE NESTE turno e presa a todos os eixos da solicitação.
           const availabilityBound = av && av.source === 'magia_appointment_availability' && av.tenant_id === identity.tenant_id
             && av.remote_jid === identity.remote_jid && av.session_id === identity.session_id && av.request_id === identity.request_id
-            && av.turn_token === identity.turn_token && av.unit_id === unitId && av.service_id === targets[0] && av.date === v.slots.date
+            && av.turn_token === identity.turn_token && av.unit_id === unitId && av.service_id === availabilityTarget && av.date === v.slots.date
             && av.time === v.slots.time && Array.isArray(av.available_starts);
           if (create.missing.length) create.reason = 'MISSING_DATA';
           else if (!availabilityBound) create.reason = 'AVAILABILITY_NOT_VERIFIED';
           else if (!av.available_starts.includes(v.slots.time)) create.reason = 'SLOT_NOT_AVAILABLE';
-          else if (reservations.some(r => r.service_id === targets[0] && r.requested_date === v.slots.date && r.requested_time === v.slots.time)) {
+          else if (reservations.some(r => r.service_id === availabilityTarget && r.requested_date === v.slots.date && r.requested_time === v.slots.time)) {
             create.reason = 'DUPLICATE_RESERVATION_CANDIDATE'; A.handoff = { required: true, reason: 'DUPLICATE_RESERVATION_CANDIDATE' };
           } else if (reservations.some(r => !(Date.parse(r.starts_at || '') <= Date.now()))) {
             // Já há outra reserva futura ativa conhecida deste contato: a nova reserva é atendida pela equipe, não automaticamente.
@@ -725,7 +733,7 @@ if (wantsAvailability) {
             else {
               create.allowed = true; create.reason = 'AUTHORIZED';
               create.params = { operation: lifecycleSessions ? 'magia_reserve_session_appointment' : 'magia_reserve_appointment', unit_id: unitId,
-                service_id: targets[0], date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name, session_id: identity.session_id };
+                service_id: availabilityTarget, date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name, session_id: identity.session_id };
               create.expected_initial_state = 'pending_payment';
               // A EXT só autoriza a tentativa. Concorrência e capacidade são da RPC; "reservado" só pode ser dito com o recibo dela.
               create.idempotency_key = 'whatsapp:' + lastEventId;
