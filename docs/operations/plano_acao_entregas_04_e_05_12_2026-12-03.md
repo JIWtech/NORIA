@@ -217,3 +217,48 @@ Limitações:
 - Mais perguntas fora do catálogo passam a ir para a equipe.
 
 Rollback: devolva o `jsCode` do nó "CORE \| Motor conversacional" dos dois workflows a partir de `Desktop\backup_n8n_no_ar_2026-12-03_2259` e reative. Os recibos também estão em `.local/deploy_backups/salon-rharo-*`. No código, reverta `27a516d` e `cf989e0`.
+
+## Selo "IA desligada" para contatos sem IA (migração aplicada em 03/12/2026, 23h27, autorizada pelo responsável)
+
+Problema: o motor só marca a exclusão quando o contato manda mensagem nova, e o painel não tinha como ler a lista de exclusão. Um contato incluído na lista depois da última resposta da IA seguia com o selo "IA", como aconteceu com o Italo. O mesmo valia para todos os tenants. Nos dois motores (CORE compartilhado e motor do salão), a exclusão vem da mesma tabela, da mesma chave e da mesma função.
+
+Correção:
+
+- Migração `20261204030000_panel_contact_exclusion_lookup.sql` (commit `346a560`), registrada no banco como `panel_contact_exclusion_lookup`, versão `20261204022741`.
+  - `magia_contact_exclusion_evaluate`: a avaliação de 026, sem mudança de lógica e sem acesso para usuários. O motor e o painel usam essa mesma função.
+  - `magia_contact_exclusion_status`, usada pelo motor: mesma trava de `service_role` e mesma resposta, agora chamando a função interna.
+  - `magia_panel_contact_exclusions`, nova: atende só membro ativo de tenant ativo, que é a mesma regra de leitura de `channel_events`. Recebe até 500 conversas por chamada e devolve só as de contatos excluídos que têm conversa no tenant, nunca a lista de números. Com a exclusão desligada ou a lista vazia, não devolve nada.
+- Painel (commit `e978f5d`):
+  - A busca só acontece em tenants com `contact_exclusion_enabled`.
+  - Conversa e card do contato excluído deixam de ter a IA como responsável. A conversa passa a "atendimento humano", como o motor grava ao bloquear.
+  - A lista e o cabeçalho mostram o selo "IA desligada", e o card mostra "IA desligada" quando não tem atendente.
+  - A marca continua depois de eventos em tempo real, inclusive "devolver para a IA", e vale também em etapa de vendas.
+
+Validação:
+
+- Banco: 5 testes passam. O teste novo cobre membro, não membro, membro inativo, tenant inativo, 9º dígito, @lid resolvido e não resolvido, exclusão desligada, lista vazia, limite de 500, e que a função interna e a tabela continuam fora do alcance do painel. Também confere que o painel concorda com o motor conversa a conversa.
+- Painel: 1.124 testes passam, o build compila e a suíte de release teve 1.071 testes, sem falhas.
+- Produção, depois de aplicar:
+  - As permissões estão como previsto: a função interna só para `postgres`; o motor para `service_role`; o painel para `authenticated` e `service_role`.
+  - No papel `service_role`, o motor devolveu nas conversas de 30 dias o mesmo de antes: I&C Salon com 1 excluído e 76 não excluídos; Wesley com 19 não excluídos.
+  - Usuário de fora do tenant recebe "panel lookup denied". Chamar a função interna dá "permission denied".
+- Navegador (painel local com a sessão do responsável, I&C Salon):
+  - A função respondeu 200 em 136 ms.
+  - Na lista, o Italo aparece com "IA desligada" e "Em atendimento humano". No cabeçalho, com "Em atendimento humano", "IA desligada" e "Com César".
+  - As outras conversas ficaram como estavam.
+
+Limitações:
+
+- Um contato incluído na lista só aparece na próxima carga ou ao clicar em Atualizar, porque o painel não acompanha a tabela em tempo real.
+- Conversa @lid sem telefone resolvido não é marcada, como no motor.
+- Se a consulta falhar, o painel mantém o resultado anterior e não guarda o cache dessa carga.
+- O painel publicado na Vercel só passa a mostrar o selo depois do push do `dev`, que não foi feito. A função já está em produção e não muda nada para o painel publicado.
+
+Rollback:
+
+1. Painel: reverta `e978f5d`.
+2. Banco, nesta ordem:
+   - `drop function public.magia_panel_contact_exclusions(uuid,text[]);`
+   - Recrie `magia_contact_exclusion_status` com o corpo e as permissões de `026_tenant_ai_contact_exclusions.sql`, que era igual ao que estava no ar.
+   - `drop function public.magia_contact_exclusion_evaluate(uuid,text);`
+3. Código da migração: reverta `346a560`.
