@@ -167,6 +167,39 @@ Comportamento:
 
 **Limitação.** No teste, a IA pediu só o dia, embora a EXT também listasse o serviço. A consulta só acontece quando os dois dados existem, então o serviço será pedido na mensagem seguinte.
 
+## 16:40 UTC — NB Bronze: serviço de interesse com dia dito não consultava a agenda (corrigido, publicação pendente)
+
+**Sintoma.** Depois da publicação da regra de grupo, o teste de "Teria duas vagas pra hoje? | Bronze premium" com a configuração de produção deu uma resposta aprovada e uma contingência. Na contingência, a IA citou um horário que não veio de consulta nenhuma (`AUDIT_TIME_NOT_AUTHORIZED`).
+
+**Causa.** A interpretação marca "Bronze premium" com papel `interested`. A EXT só consultava a agenda com escolha formal (`selected`/`booking_target`). Assim, faltava `service`, nenhuma consulta rodava e a IA ficava sem horários reais.
+
+**Correção** (`n8n/sources/nubia_extension.js`, commit `e8e3d40`):
+
+- Sem escolha formal, um único serviço `interested` citado **na mensagem atual** e agendado pela IA libera `check_availability`.
+- A reserva continua exigindo a escolha formal: `create_reservation.missing` recebe `service`.
+- Não mudam: interesse em dois serviços, interesse só em mensagem antiga e serviço sem agenda da IA.
+
+**Testes.**
+
+- Três testes novos em `scripts/test_nubia_extension_v2.cjs`. Os dois do comportamento novo falhavam antes da correção.
+- O teste antigo de interesse sem data agora espera só `date` em `missing`, porque o serviço de interesse basta para a consulta.
+- EXT v2: 39/39. Serviços: 76/76. `validate_noria_release`: 1136 aprovados, 0 falhas (1 pulado e 1 todo). `audit_anti_hardcode`: OK. Simulador: 46/46.
+- **Simulador** (commit `14f59f3`): o cenário pode declarar `"disponibilidade": ["HH:mm", ...]`, com horários fictícios. Com esse campo, o turno segue o caminho de produção:
+  1. fase `availability` do motor real, com a RPC simulada;
+  2. nova decisão da EXT;
+  3. redação.
+
+  Sem o campo, o simulador mandava `availability: null` ao redator. A IA então respondeu "estamos fechadas sem horário configurado", resultado que não representa produção.
+- **Gemini real, um turno**, com a cópia de produção e a agenda fictícia 15:30/17:00. A resposta foi aprovada na primeira redação: "Meu bem, para agendamentos em grupo nós fazemos uma pessoa por vez, tá? Temos vagas para o Bronze Premium hoje às 15:30 ou 17:00 para a primeira de vocês 💖".
+
+**Publicação.** Pendente. O `check` confirmou que muda só o nó "EXT | Serviços Núbia v2", e o diff contra o que está no ar contém só a correção. O `apply` foi bloqueado pela permissão da sessão e aguarda o responsável.
+
+| Workflow | No ar | Backup |
+| --- | --- | --- |
+| `6jSiEH2ugboYSack` NORIA EXT Núbia, Catálogo de Serviços V2 | `cfc707c5-f907-4b89-a95a-9921d452e493` | `C:\Users\Admin\Desktop\backup_n8n_2026-12-04_ext_interesse_agenda` e `.local/deploy_backups/2026-12-04T16-38-55-111Z` |
+
+**Rollback (depois de publicar).** Reativar `cfc707c5-f907-4b89-a95a-9921d452e493` no n8n, ou republicar o JSON do backup. Em seguida, reverter `e8e3d40` no `dev`.
+
 ## Pendentes de decisão do responsável (04/12)
 
 - **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
