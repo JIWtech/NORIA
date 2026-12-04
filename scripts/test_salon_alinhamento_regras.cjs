@@ -207,3 +207,30 @@ for (const [slug, proposal] of Object.entries(proposals)) {
     await assert.rejects(pg.exec(read(proposal.rollback)), new RegExp(proposal.error + '_ROLLBACK_STATE_CHANGED'));
   });
 }
+
+// 28: modelo e raciocínio do I&C Salon, depois do v19 e do workflow alinhado.
+const modelo = { apply: read('clients/ic_saloon/28_modelo_3_6_flash.sql'), rollback: read('clients/ic_saloon/28_modelo_3_6_flash_rollback.sql') };
+
+test('ic_salon 28: troca só modelo e raciocínio; reaplicar não muda; rollback restaura; recusa estado inesperado', async () => {
+  const before = { prompt_revision: proposals.ic_salon.next, system_prompt: 'v19', ai_model: 'gemini-3.5-flash-lite',
+    review_model: 'gemini-3.6-flash', payment: { pix_key: 'sentinela' } };
+  const pg = await database(proposals.ic_salon, before);
+  await pg.exec(modelo.apply);
+  const after = await settingsOf(pg);
+  assert.deepEqual(after, { ...before, ai_model: 'gemini-3.6-flash', ai_thinking_level: 'low', review_thinking_level: 'medium',
+    ic_salon_modelo_rollback: { previous_ai_model: 'gemini-3.5-flash-lite' } });
+  await pg.exec(modelo.apply);
+  assert.deepEqual(await settingsOf(pg), after, 'reaplicar não muda nada');
+  await pg.exec(modelo.rollback);
+  assert.deepEqual(await settingsOf(pg), before, 'rollback restaura');
+  await pg.exec(modelo.rollback);
+  assert.deepEqual(await settingsOf(pg), before, 'rollback sem a marca não muda nada');
+
+  const semV19 = await database(proposals.ic_salon, { ...before, prompt_revision: proposals.ic_salon.previous });
+  await assert.rejects(semV19.exec(modelo.apply), /IC_SALON_MODELO_PRECONDITION_FAILED/);
+  const outroModelo = await database(proposals.ic_salon, { ...before, ai_model: 'gemini-2.5-flash' });
+  await assert.rejects(outroModelo.exec(modelo.apply), /IC_SALON_MODELO_PRECONDITION_FAILED/);
+  await pg.exec(modelo.apply);
+  await pg.query("update public.tenant_settings set settings = jsonb_set(settings, '{ai_thinking_level}', '\"high\"')");
+  await assert.rejects(pg.exec(modelo.rollback), /IC_SALON_MODELO_ROLLBACK_STATE_CHANGED/);
+});
