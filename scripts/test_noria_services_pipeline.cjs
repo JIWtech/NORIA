@@ -619,6 +619,16 @@ test('esquema semântico traz group_booking opcional com evidência e regra de i
   assert.match(line, /outra pessoa/);
 });
 
+// Caso real (04/12, 21:55 UTC): "a agenda de dezembro pro Natal já está aberta?" virou booking_rules; sem pedido de
+// disponibilidade a EXT não apontava os dados faltantes e a IA afirmou "a agenda já está aberta" sem fonte.
+test('interpretação trata pergunta sobre agenda aberta ou vagas em um período como pedido de disponibilidade', () => {
+  const { SERVICES_SEMANTIC_RULES } = coreConsts(['SERVICES_SEMANTIC_RULES']);
+  const regra = SERVICES_SEMANTIC_RULES.find(text => /agenda/.test(text) && /availability_request/.test(text) && /periodo/.test(text));
+  assert.ok(regra, 'falta a regra de agenda aberta ou vagas em um período');
+  assert.match(regra, /mesmo sem servico ou dia exato/);
+  assert.match(regra, /booking_rules/);
+});
+
 // No simulador (04/12), com a regra de grupo como fato e sem passagem decidida, a IA ainda escreveu "vou chamar a equipe" por
 // conta própria e o turno caiu na contingência. Com GROUP_BOOKING_REQUESTED sem passagem, o compositor segue uma pessoa por vez.
 test('servicesComposeReply conduz pedido de grupo uma pessoa por vez quando não há passagem executada', async () => {
@@ -1054,6 +1064,24 @@ test('regressões: revisão estruturada, abertura final e composição inválida
   await assert.rejects(flow.run(), error => error.rejected_candidates[0].reply === '');
 });
 
+// Caso real (04/12, 21:55 UTC, reproduzido no simulador): a revisão repetiu "A nossa agenda para dezembro já está aberta sim",
+// reprovada como afirmação sem fonte, e o auditor lite aprovou a frase na segunda passada como conversacional. A revisão passa
+// a receber as frases reprovadas, e uma salvaguarda de texto impede que a mesma afirmação sem fonte volte aprovada.
+test('revisão semântica recebe as afirmações reprovadas e não pode repeti-las', async () => {
+  const semFonte = { status: 'rejected', failures: ['AUDIT_UNSUPPORTED_ASSERTION:schedule'], assertions: 2,
+    failed_assertions: [{ text: 'A nossa agenda para dezembro já está aberta sim.', quote: '', support: 'none', category: 'schedule', reference: '',
+      failures: ['AUDIT_UNSUPPORTED_ASSERTION:schedule'] }] };
+  const repetida = 'Boa noite! A nossa agenda para dezembro ja esta aberta sim. Qual serviço e qual dia?';
+  let flow = composedFlow({ compositions: [reply('Boa noite! A nossa agenda para dezembro já está aberta sim. Qual serviço?'), reply(repetida)],
+    semanticReports: [semFonte, okReport] });
+  await assert.rejects(flow.runWithHistory([]), /AUDIT_REPEATED_UNSUPPORTED_ASSERTION/);
+  assert.deepEqual(flow.calls.compose[1].failed_assertions, [{ text: 'A nossa agenda para dezembro já está aberta sim.', failures: ['AUDIT_UNSUPPORTED_ASSERTION:schedule'] }]);
+  // Revisão que removeu a afirmação segue o fluxo normal.
+  flow = composedFlow({ compositions: [reply('Boa noite! A nossa agenda para dezembro já está aberta sim. Qual serviço?'), reply('Boa noite! Qual serviço e qual dia você quer?')],
+    semanticReports: [semFonte, okReport] });
+  assert.equal((await flow.runWithHistory([])).audit.status, 'approved');
+});
+
 // Regressão (22/11, homologação com os blocos reais da Núbia): a redação copiou o bloco aprovado inteiro para dentro de reply em vez de
 // informar a chave. A duração do bloco ("1h30 a 2h30") virou AUDIT_TIME_NOT_AUTHORIZED e a cliente caiu na contingência.
 test('cópia literal e integral de bloco aprovado vira anexo pela chave; cópia parcial segue para a auditoria', async () => {
@@ -1431,6 +1459,25 @@ test('servicesComposeReply instrui pedir os dados de check_availability.missing 
   // Sem MISSING_DATA, a lista vai vazia.
   await servicesSemanticAudit({}, { reply: 'r', decision: { facts: [], approved_blocks: [], actions: { check_availability: { allowed: true, reason: 'AUTHORIZED', missing: [] } } }, execution: { handoff: { executed: false } }, proof: null, semantic: {}, blocks: [] });
   assert.deepEqual([...auditPayload.decision_context.availability_missing], []);
+});
+
+// Caso real (04/12, Núbia): "a agenda de dezembro pro Natal já está aberta?". Com MISSING_DATA [service, date], a IA respondeu
+// "a agenda para o final do ano ainda está sendo ajustada pela equipe, mas logo teremos novidades" e o auditor classificou como
+// conversational (a regra de ausência de informação citava "a equipe vai confirmar") e como pedido atendido.
+test('auditor trata estado da agenda e promessa de novidade como afirmação e exige os dados faltantes para cobrir o pedido de agenda', async () => {
+  let auditRules = [];
+  const { servicesSemanticAudit } = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport'], { ...AUDIT_CONSTS,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _payload, _s, instructions) => { auditRules = instructions;
+      return { value: { assertions: [], covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true }, model: 'm' }; } });
+  const actions = { check_availability: { allowed: false, reason: 'MISSING_DATA', missing: ['service', 'date'], params: null } };
+  await servicesSemanticAudit({}, { reply: 'r', decision: { facts: [], approved_blocks: [], actions }, execution: { handoff: { executed: false } }, proof: null, semantic: {}, blocks: [] });
+  const absence = auditRules.find(text => /ausência de informação/.test(text));
+  assert.ok(absence, 'regra de ausência de informação não encontrada');
+  assert.match(absence, /estado da agenda/, 'estado da agenda (aberta, fechada, em ajuste) precisa ser afirmação de schedule');
+  assert.match(absence, /novidade|retorno/, 'promessa de novidade ou retorno sem encaminhamento executado precisa ser afirmação');
+  const coverage = auditRules.find(text => /availability_missing/.test(text));
+  assert.match(coverage, /addresses_customer_requests[^.]*false/, 'sem pedir os dados faltantes nem encaminhamento, o pedido de agenda fica descoberto');
 });
 
 test('auditoria semântica aceita fato booleano com quote exato e continua rejeitando fato textual sem termos em comum; compositor preserva block_keys na revision', async () => {
