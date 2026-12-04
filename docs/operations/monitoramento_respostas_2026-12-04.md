@@ -187,7 +187,22 @@ Comportamento:
     - EXT: 3 testes novos, suíte com 36/36. Serviços: 76/76. Release: 1133 aprovados, 0 falhas.
     - Gemini real, com a regra aplicada só na cópia local do simulador: aprovado de primeira, uma pessoa por vez, pedindo os dados da primeira.
     - Sem a regra, que é o estado atual de produção: aprovado de primeira, passagem executada, sem contingência.
-  - **Para publicar:**
-    - CORE `mlKNPv862H2g3Gap` e EXT da Núbia `vCDXJLqIBCZJRTVv`. O `check` da EXT pede `--expect`, porque ainda não há registro de versão.
-    - Para a IA conduzir uma pessoa por vez, falta aplicar `business_facts.group_booking` nas settings de produção. Isso exige autorização.
+  - **Publicado em 04/12, às 16:22 UTC, com autorização do responsável.** A EXT v2 que atende a Núbia é a `6jSiEH2ugboYSack`; a `vCDXJLqIBCZJRTVv` é a V1 antiga e não mudou.
+
+    | Workflow | Antes | Depois |
+    | --- | --- | --- |
+    | `mlKNPv862H2g3Gap` NORIA CORE | `d7d53f5b-9b64-4c3c-a766-658c8a80bbba` | `d775edd3-79df-4e57-b270-4631a91baa32` |
+    | `6jSiEH2ugboYSack` EXT Núbia, Catálogo de Serviços V2 | `be7bbb31-5cee-4680-9212-eb3714290c7e` | `cfc707c5-f907-4b89-a95a-9921d452e493` |
+
+    - Os diffs com o que estava no ar contêm só esta mudança e os metadados do build.
+    - Backups: `Desktop\backup_n8n_core_ext_nubia_2026-12-04_1325` (CORE) e `Desktop\backup_n8n_ext_nubia_v2_2026-12-04_1327` (EXT v2).
+    - **Settings de produção:** `clients/clinica_nubia_oficial/10_group_booking.sql` aplicado, com 1 linha atualizada; `business_facts` passou de 8 para 9 chaves. Rollback: `10_group_booking_rollback.sql`.
+    - **Conferência no simulador, com a cópia atualizada de produção:** duas rodadas com o mesmo pedido.
+      - Uma saiu pelo pipeline: explica a regra e pede o horário da primeira pessoa.
+      - A outra caiu na contingência (`AUDIT_TIME_NOT_AUTHORIZED`), porque a IA citou um horário que não tinha. A auditoria barrou como deve.
+    - **Limitação anterior:** nesse pedido, a interpretação marca o serviço como `interested`, e não como `booking_target`. Com isso a EXT não autoriza a consulta de agenda, e a IA fica sem horários reais para oferecer.
+    - **Rollback completo:**
+      1. Rodar `10_group_booking_rollback.sql`. A EXT volta a mandar o pedido para a equipe.
+      2. Reativar `be7bbb31` na EXT v2 e `d7d53f5b` no CORE.
+      3. Reverter os commits no `dev`.
 - **Falha transitória, 15:15 UTC.** A RPC `magia_turn_suppression_status` falhou uma vez (HTTP 500). A fila reagendou o turno, e a resposta saiu na nova tentativa. Não exige correção.
