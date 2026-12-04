@@ -154,6 +154,9 @@ function adquirirTrava({ dir }) {
 
 const SLUG_VALIDO = /^[a-z0-9_]{2,60}$/;
 const MODELO_VALIDO = /^[a-z0-9][a-z0-9.-]*$/;
+const NIVEL_RACIOCINIO = /^(minimal|low|medium|high)$/;
+// Opções de ajuste em memória: modelo do redator e raciocínio do redator e do revisor (settings do tenant).
+const AJUSTES = { '--modelo': 'modelo', '--raciocinio': 'raciocinio', '--raciocinio-revisor': 'raciocinioRevisor' };
 
 function lerArgumentos(argv = process.argv.slice(2)) {
   let tenant = null;
@@ -162,9 +165,16 @@ function lerArgumentos(argv = process.argv.slice(2)) {
   let salvar = false;
   let prompt = null;
   let reviewModel = null;
+  const ajustes = { modelo: null, raciocinio: null, raciocinioRevisor: null };
   const nomes = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+    // Ajustes em memória, nas formas "--nome valor" e "--nome=valor"; sem valor fica '' e a validação recusa.
+    const nomeOpcao = arg.split('=')[0];
+    if (Object.hasOwn(AJUSTES, nomeOpcao)) {
+      ajustes[AJUSTES[nomeOpcao]] = arg.includes('=') ? arg.slice(nomeOpcao.length + 1) : (argv[++i] ?? '');
+      continue;
+    }
     if (arg === '--tenant') tenant = argv[++i];
     else if (arg.startsWith('--tenant=')) tenant = arg.slice('--tenant='.length);
     else if (arg === '--cenarios') cenariosArquivo = argv[++i];
@@ -182,7 +192,11 @@ function lerArgumentos(argv = process.argv.slice(2)) {
   if (reviewModel !== null && (typeof reviewModel !== 'string' || !MODELO_VALIDO.test(reviewModel))) {
     throw new Error('SIM_REVIEW_MODEL_INVALIDO: use --review-model <modelo>');
   }
-  return { tenant, cenariosArquivo, nomes, semAtualizar, salvar, prompt, reviewModel };
+  if (ajustes.modelo !== null && !MODELO_VALIDO.test(ajustes.modelo)) throw new Error('SIM_MODELO_INVALIDO: use --modelo <modelo>');
+  for (const nivel of [ajustes.raciocinio, ajustes.raciocinioRevisor]) {
+    if (nivel !== null && !NIVEL_RACIOCINIO.test(nivel)) throw new Error('SIM_RACIOCINIO_INVALIDO: use minimal, low, medium ou high');
+  }
+  return { tenant, cenariosArquivo, nomes, semAtualizar, salvar, prompt, reviewModel, ...ajustes };
 }
 
 module.exports = {

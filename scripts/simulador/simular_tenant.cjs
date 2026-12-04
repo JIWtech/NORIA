@@ -4,7 +4,8 @@
 // Plano: docs/operations/plano_simulador_por_tenant.md.
 //
 // Uso:
-//   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar] [--prompt arquivo] [--review-model modelo]
+//   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar]
+//     [--prompt arquivo.txt|proposta.sql] [--review-model modelo] [--modelo modelo] [--raciocinio nivel] [--raciocinio-revisor nivel]
 //
 // Antes de simular, atualiza a cópia local do que está no ar (só GET, filtrado pelo tenant) em %USERPROFILE%\.noria-simulador.
 // Teto por execução: SIM_MAX_CHAMADAS (5), SIM_MAX_MENSAGENS (15), SIM_MAX_TOKENS (80000); para no primeiro 429.
@@ -55,11 +56,31 @@ function inserirHistorico(sessao, chatId, historico) {
 
 // --review-model: troca settings.review_model só em memória, sem mudar a cópia em disco nem produção.
 function aplicarReviewModel(copia, reviewModel) {
-  if (!reviewModel) return '';
+  return aplicarAjustes(copia, { reviewModel });
+}
+
+// --review-model, --modelo, --raciocinio e --raciocinio-revisor: trocam settings do tenant só em memória, sem mudar a cópia
+// em disco nem produção. Devolve o aviso do cabeçalho do relatório.
+function aplicarAjustes(copia, { reviewModel = null, modelo = null, raciocinio = null, raciocinioRevisor = null } = {}) {
+  const ajustes = [
+    ['review_model', reviewModel, 'REVISOR'], ['ai_model', modelo, 'REDATOR'],
+    ['ai_thinking_level', raciocinio, 'RACIOCÍNIO DO REDATOR'], ['review_thinking_level', raciocinioRevisor, 'RACIOCÍNIO DO REVISOR'],
+  ].filter(([, valor]) => valor);
+  if (!ajustes.length) return '';
   const settings = copia?.tabelas?.tenant_settings?.[0]?.settings;
   if (!settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
-  settings.review_model = reviewModel;
-  return ' | REVISOR: ' + reviewModel;
+  for (const [campo, valor] of ajustes) settings[campo] = valor;
+  return ajustes.map(([, valor, rotulo]) => ' | ' + rotulo + ': ' + valor).join('');
+}
+
+// --prompt: arquivo de texto com o prompt, ou a própria proposta SQL (o texto entre os marcadores $prompt$), para que o
+// prompt testado seja exatamente o da proposta, sem uma cópia à parte.
+function lerPromptCandidato(arquivo) {
+  const conteudo = fs.readFileSync(path.resolve(arquivo), 'utf8').replace(/\r\n/g, '\n');
+  if (!conteudo.includes('$prompt$')) return conteudo.trim();
+  const trecho = /\$prompt\$([\s\S]*?)\$prompt\$/.exec(conteudo);
+  if (!trecho) throw new Error('SIM_PROMPT_SQL_INVALIDO: marcadores $prompt$ sem par em ' + path.basename(arquivo));
+  return trecho[1].trim();
 }
 
 async function principal() {
@@ -88,10 +109,10 @@ async function principal() {
     if (args.prompt) {
       const settings = copia.tabelas.tenant_settings?.[0]?.settings;
       if (!settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
-      settings.system_prompt = fs.readFileSync(path.resolve(args.prompt), 'utf8').replace(/\r\n/g, '\n').trim();
+      settings.system_prompt = lerPromptCandidato(args.prompt);
       avisoPrompt = ' | PROMPT CANDIDATO: ' + path.basename(args.prompt);
     }
-    const avisoRevisor = aplicarReviewModel(copia, args.reviewModel);
+    const avisoRevisor = aplicarAjustes(copia, args);
     const geminiHttp = criarClienteGemini({ chave: lerChaveGemini({ arquivoEnv }), orcamento });
     sessao = criarSessao({ raiz, copia, geminiHttp, gravaveis: ADAPTADORES.flatMap((a) => a.GRAVAVEIS || []) });
 
@@ -159,4 +180,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { lerCenarios, aplicarReviewModel, principal };
+module.exports = { lerCenarios, aplicarReviewModel, aplicarAjustes, lerPromptCandidato, principal };

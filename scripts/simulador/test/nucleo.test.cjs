@@ -10,7 +10,7 @@ const {
   lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida,
 } = require('../lib/nucleo.cjs');
 const { carregarCopia } = require('../lib/fonte_dados.cjs');
-const { aplicarReviewModel } = require('../simular_tenant.cjs');
+const { aplicarReviewModel, aplicarAjustes, lerPromptCandidato } = require('../simular_tenant.cjs');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-test-'));
 const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
@@ -118,10 +118,11 @@ test('trava abandonada por processo que já terminou é descartada', () => {
 });
 
 test('lê os argumentos do comando', () => {
+  const semAjustes = { reviewModel: null, modelo: null, raciocinio: null, raciocinioRevisor: null };
   assert.deepEqual(lerArgumentos(['--tenant', 'noria', 'oi', 'preco']),
-    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null, reviewModel: null });
+    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null, ...semAjustes });
   assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar', '--salvar', '--prompt', 'p.txt']),
-    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true, salvar: true, prompt: 'p.txt', reviewModel: null });
+    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true, salvar: true, prompt: 'p.txt', ...semAjustes });
   assert.throws(() => lerArgumentos(['oi']), /SIM_TENANT_OBRIGATORIO/);
   assert.throws(() => lerArgumentos(['--tenant', 'NORIA;rm']), /SIM_TENANT_INVALIDO/);
 });
@@ -136,6 +137,38 @@ test('lê e valida --review-model nas duas formas, ausência e erros', () => {
   assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model', 'Gemini-3.6']), /SIM_REVIEW_MODEL_INVALIDO/);
   assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model=gemini_3/flash']), /SIM_REVIEW_MODEL_INVALIDO/);
   assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model', '.gemini']), /SIM_REVIEW_MODEL_INVALIDO/);
+});
+
+test('lê e valida --modelo, --raciocinio e --raciocinio-revisor', () => {
+  const lidos = lerArgumentos(['--tenant', 'ic_salon', '--modelo', 'gemini-3.6-flash', '--raciocinio=low', '--raciocinio-revisor', 'medium']);
+  assert.equal(lidos.modelo, 'gemini-3.6-flash');
+  assert.equal(lidos.raciocinio, 'low');
+  assert.equal(lidos.raciocinioRevisor, 'medium');
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--modelo', 'Gemini 3']), /SIM_MODELO_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--raciocinio', 'max']), /SIM_RACIOCINIO_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--raciocinio-revisor']), /SIM_RACIOCINIO_INVALIDO/);
+});
+
+test('aplicarAjustes troca modelo e raciocínio só em memória e avisa no cabeçalho', () => {
+  const copia = { tabelas: { tenant_settings: [{ settings: { ai_model: 'gemini-3.5-flash-lite', review_model: 'gemini-3.6-flash' } }] } };
+  assert.equal(aplicarAjustes(copia, { reviewModel: null, modelo: null, raciocinio: null, raciocinioRevisor: null }), '');
+  const aviso = aplicarAjustes(copia, { reviewModel: null, modelo: 'gemini-3.6-flash', raciocinio: 'low', raciocinioRevisor: 'medium' });
+  assert.deepEqual(copia.tabelas.tenant_settings[0].settings, { ai_model: 'gemini-3.6-flash', review_model: 'gemini-3.6-flash',
+    ai_thinking_level: 'low', review_thinking_level: 'medium' });
+  assert.equal(aviso, ' | REDATOR: gemini-3.6-flash | RACIOCÍNIO DO REDATOR: low | RACIOCÍNIO DO REVISOR: medium');
+  assert.throws(() => aplicarAjustes({ tabelas: {} }, { modelo: 'gemini-3.6-flash' }), /SIM_COPIA_SEM_SETTINGS/);
+});
+
+test('--prompt aceita a proposta SQL e usa só o texto entre os marcadores $prompt$', () => {
+  const dir = tmp();
+  const sql = path.join(dir, 'proposta.sql');
+  fs.writeFileSync(sql, "select 1;\n'system_prompt', $prompt$Linha 1\r\nLinha 2$prompt$,\n");
+  assert.equal(lerPromptCandidato(sql), 'Linha 1\nLinha 2');
+  const txt = path.join(dir, 'prompt.txt');
+  fs.writeFileSync(txt, '  Texto simples\r\n');
+  assert.equal(lerPromptCandidato(txt), 'Texto simples');
+  fs.writeFileSync(sql, "'system_prompt', $prompt$sem fim");
+  assert.throws(() => lerPromptCandidato(sql), /SIM_PROMPT_SQL_INVALIDO/);
 });
 
 test('aplicarReviewModel troca settings.review_model só em memória, sem alterar a cópia em disco', () => {
