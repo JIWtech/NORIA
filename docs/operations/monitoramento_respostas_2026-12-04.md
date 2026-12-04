@@ -200,7 +200,7 @@ Comportamento:
 
 **Rollback (depois de publicar).** Reativar `cfc707c5-f907-4b89-a95a-9921d452e493` no n8n, ou republicar o JSON do backup. Em seguida, reverter `e8e3d40` no `dev`.
 
-## 21:55 UTC — NB Bronze: pergunta sobre a agenda de um período caiu na contingência (corrigido, publicação pendente)
+## 21:55 UTC — NB Bronze: pergunta sobre a agenda de um período caiu na contingência (corrigido, publicado às 22:48 UTC)
 
 **Caso.** A cliente perguntou se a agenda de dezembro para o Natal já está aberta. A resposta caiu na contingência com `AUDIT_UNSUPPORTED_ASSERTION:schedule`.
 
@@ -229,15 +229,18 @@ Comportamento:
 - Primeira rodada, sem as regras do auditor: **não aprovada**.
 - Segunda rodada: **aprovada**. A primeira resposta voltou a afirmar "a agenda de dezembro já está aberta sim", a auditoria barrou e a revisão pediu o serviço e o dia para consultar os horários. A rodada usou 5 chamadas, dentro do teto.
 
-**Publicação pendente.** O `apply` foi negado pelo classificador de permissões do modo automático.
-- `check` e diff do nó `CORE | Motor conversacional` contra o que está no ar: só esta mudança e os metadados do build.
-- Backup do que está no ar: `C:\Users\Admin\Desktop\backup_n8n_core_agenda_periodo_20261204_1917` e `.local/deploy_backups/2026-12-04T22-17-54-223Z`.
+**Publicado em 04/12, às 22:48 UTC, com autorização do responsável.** O primeiro `apply` foi negado pelo classificador de permissões do modo automático; publiquei depois que o responsável liberou a permissão.
+- `check` e diff do nó `CORE | Motor conversacional` contra o que estava no ar: só esta mudança e os metadados do build.
+- Backup do que estava no ar: `C:\Users\Admin\Desktop\backup_n8n_core_agenda_periodo_20261204_1917` e `.local/deploy_backups/2026-12-04T22-48-26-566Z`.
+- Conferência depois do `apply`: o `check` indica a versão nova no ar, sem mudança pendente.
+- A EXT da Núbia (`6jSiEH2ugboYSack`, correção `e8e3d40`) continua sem publicação.
+- A partir daqui, a referência do monitoramento é 22:48 UTC.
 
-| Workflow | No ar (antes) |
-| --- | --- |
-| `mlKNPv862H2g3Gap` NORIA CORE | `d775edd3-79df-4e57-b270-4631a91baa32` |
+| Workflow | Antes | Depois |
+| --- | --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE | `d775edd3-79df-4e57-b270-4631a91baa32` | `e87f58a0-a0df-41a2-8732-3b2349a31b80` |
 
-**Rollback (depois de publicar).** Reativar `d775edd3-79df-4e57-b270-4631a91baa32` no n8n, ou republicar o JSON do backup. Em seguida, reverter `aaf902e` no `dev`.
+**Rollback.** Reativar `d775edd3-79df-4e57-b270-4631a91baa32` no n8n, ou republicar o JSON do backup. Em seguida, reverter `aaf902e` no `dev`.
 
 **Limitação.** Uma resposta com a frase reprovada reformulada com outras palavras não é pega pela comparação de texto. Para esse caso vale só a instrução da revisão e a segunda auditoria.
 
