@@ -133,10 +133,42 @@ Backup do que estava no ar antes de publicar, com os 10 workflows e um manifesto
   com o raciocínio incluído.
 - A correção do revisor enviada direto, sem segunda revisão, continua sem decisão. Nestes cenários ela não chegou a ser
   usada.
-- Para valer em produção, é preciso aplicar as propostas 27 e 01 (Rharo), publicar os workflows do I&C Salon e do
-  Rharo, e gravar no I&C Salon `ai_model`, `ai_thinking_level` e `review_thinking_level`. Tudo isso só com autorização.
+- Não houve teste com mensagem real de WhatsApp. A primeira conversa real depois da publicação é a confirmação em
+  produção.
+- O export local do Rharo (`n8n/workflows/`, fora do git) tinha sido regenerado com ids de nó determinísticos, que não
+  batem com o Rharo no ar, copiado do I&C. A conferência barrou a publicação (`NODE_ID_DRIFT`). Os dois ids foram
+  alinhados com os do ar no export local. O build gera de novo os ids errados se o arquivo sumir.
+
+## Implantação (04/12, autorizada pelo responsável)
+
+Ordem escolhida para não haver turno com o código novo e o prompt antigo: prompts, workflows e, por último, o modelo.
+O código anterior ignora `ai_thinking_level`, e o 3.6 sem nível gastaria o limite de saída no raciocínio.
+
+| Hora (UTC) | Passo | Conferência |
+| --- | --- | --- |
+| 11:45:17 | Proposta 27, I&C Salon v19 | MD5 do prompt `ae069641…` igual ao local; v18 em `system_prompt_v18_backup` |
+| 11:45:54 | Proposta 01, Rharo v20 | MD5 `80d69cf9…` igual ao local; v19 em `system_prompt_v19_backup` |
+| 11:46 | Workflows (`publish_exports_by_id.cjs apply`), só o nó "CORE \| Motor conversacional" | I&C `b048bc51 → 607ef1fd`; Rharo `a1c7d997 → 90bc7676`; ativos e conferidos byte a byte |
+| 11:46:17 | Proposta 28, I&C em `gemini-3.6-flash`, raciocínio `low`, revisor `medium` | Modelo anterior em `ic_salon_modelo_rollback` |
+
+O Rharo continua no `gemini-3.5-flash-lite`, com o revisor `gemini-3.6-flash`.
+
+Backups do que estava no ar:
+
+- `C:\Users\Admin\Desktop\backup_n8n_no_ar_2026-12-04_1140`: os 10 workflows publicados, com manifesto.
+- `.local/deploy_backups/2026-12-04T11-45-55-368Z`: os dois workflows antes do PUT, com os recibos.
+
+Antes de publicar, a Núbia (11:23) e a NORIA (03/12, 13:59) respondiam normalmente. Nenhum turno ficou com erro ou em
+revisão nas últimas 48 horas. As 7 revisões pendentes da Núbia são de 10 e 26/11. Os workflows delas não mudaram.
 
 ## Rollback
 
-- Código: reverter os commits deste alinhamento no `dev` e reconstruir os workflows.
-- Prompts: cada proposta tem o `_rollback.sql` correspondente, que restaura o prompt anterior se o aplicado não mudou.
+Na ordem inversa da implantação:
+
+1. Modelo: `clients/ic_saloon/28_modelo_3_6_flash_rollback.sql` volta o I&C ao `gemini-3.5-flash-lite` e tira os níveis de
+   raciocínio. Recusa se alguém mudou o modelo ou os níveis depois.
+2. Workflows: no n8n, reativar as versões `b048bc51` (I&C) e `a1c7d997` (Rharo) pelo histórico, ou publicar os arquivos
+   do backup. Pelo código, reverter os commits deste alinhamento no `dev`, reconstruir e publicar com
+   `publish_exports_by_id.cjs`.
+3. Prompts: `27_proposta_prompt_v19_alinhado_rollback.sql` e `01_proposta_prompt_v20_alinhado_rollback.sql` restauram o
+   prompt anterior se o aplicado não mudou.
