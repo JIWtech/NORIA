@@ -64,9 +64,54 @@ O motor e o adaptador alinhados contam com o prompt v19 (I&C Salon) e o v20 (Rha
 porque passaram para o prompt. Publique os dois workflows e aplique as duas propostas juntos. Antes disso, nada muda em
 produção.
 
+## Raciocínio por tenant
+
+Dois campos opcionais em `tenant_settings.settings`, só para modelos gemini-3.*. Sem eles, os pedidos ficam como antes:
+
+- `ai_thinking_level` (`minimal`, `low`, `medium` ou `high`): raciocínio do redator. Com ele, o limite de saída sobe para
+  pelo menos 2048 tokens, porque o raciocínio conta no limite. O auditor de preço herda o mesmo nível, já que roda no
+  modelo do redator e tem prazo curto (5,5 s).
+- `review_thinking_level`: raciocínio do revisor (`review_model`).
+
+O simulador testa tudo só em memória: `--modelo`, `--raciocinio`, `--raciocinio-revisor` e `--prompt <proposta.sql>`.
+
 ## Resultados
 
-Pendente: preenchido após as regressões e o teste com o Gemini real.
+Regressões em 04/12:
+
+- `node scripts/validate_noria_release.cjs`: 1121 testes, 0 falhas. Inclui o novo
+  `scripts/test_salon_alinhamento_regras.cjs`, que fixa o dono de cada regra e aplica e reverte as duas propostas no
+  PGlite.
+- Testes do salão (adaptador, calendário e revisor, alinhamento) e do simulador: verdes.
+- `scripts/audit_anti_hardcode.cjs`: aprovado.
+
+Gemini real em 04/12, simulador do I&C Salon. Configuração: redator gemini-3.6-flash com raciocínio `low`, revisor
+gemini-3.6-flash com `medium` e prompt v19 em memória. Um cenário por execução, 15 chamadas no total. A cópia local foi
+atualizada antes, e o v18 no ar confere com o MD5 da trava da proposta (`d20e9142…`).
+
+| Cenário | Desfecho | Turno | Redator / revisor / auditor |
+| --- | --- | --- | --- |
+| revisor_mensagem_complexa (Camila) | Preços certos, sem passagem, sem sinal inventado, reclamação acolhida, pede a hora exata | 24,3 s | 7,8 / 14,5 / 2,0 s |
+| passagem_preco_fora_do_catalogo | Passa para a equipe; recusa só a unha de gel (está nas regras); botox capilar fica com a equipe; cita o expediente | 9,6 s | 1,3 / 8,2 s |
+| passagem_preco_avaliacao_e_desconto | Passa para a equipe; mechas "a partir de" com avaliação e teste; sem desconto | 23,0 s | 7,5 / 13,2 / 2,3 s |
+| passagem_preco_combo_e_parcelamento | Passa para a equipe; preços oficiais; pacote fica com a equipe, sem recusa sem base; 3x sem calcular parcela | 18,0 s | 7,2 / 8,4 / 2,4 s |
+| digitacao_preco_e_marcacao (2 turnos) | Preços; o revisor corta a oferta de agendamento na dúvida avulsa; faixa de horário pede a hora exata, com o aviso da equipe | 18,6 + 9,8 s | 1,2–1,5 / 8,3–14,4 / 2,9 s |
+
+Todos os rascunhos foram aprovados de primeira, sem reescrita nem resposta da equipe por falha. Com o flash-lite, os
+mesmos cenários precisavam de reescrita ou de correção do revisor.
+
+## Limitações
+
+- Na abertura do cenário de marcação, o redator cumprimentou com o "bom dia" certo, mas não se apresentou como pede o
+  prompt. O revisor não aponta isso.
+- No pedido de desconto, a resposta diz que não há desconto sem valorizar o trabalho, como o prompt pede.
+- O revisor com `medium` leva de 8 a 15 s e continua sendo a maior parte do turno. Turnos de 10 a 25 s.
+- O gemini-3.6-flash como redator custa mais por token que o flash-lite: de 16 a 35 mil tokens por cenário,
+  com o raciocínio incluído.
+- A correção do revisor enviada direto, sem segunda revisão, continua sem decisão. Nestes cenários ela não chegou a ser
+  usada.
+- Para valer em produção, é preciso aplicar as propostas 27 e 01 (Rharo), publicar os workflows do I&C Salon e do
+  Rharo, e gravar no I&C Salon `ai_model`, `ai_thinking_level` e `review_thinking_level`. Tudo isso só com autorização.
 
 ## Rollback
 
