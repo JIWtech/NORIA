@@ -200,6 +200,47 @@ Comportamento:
 
 **Rollback (depois de publicar).** Reativar `cfc707c5-f907-4b89-a95a-9921d452e493` no n8n, ou republicar o JSON do backup. Em seguida, reverter `e8e3d40` no `dev`.
 
+## 21:55 UTC — NB Bronze: pergunta sobre a agenda de um período caiu na contingência (corrigido, publicação pendente)
+
+**Caso.** A cliente perguntou se a agenda de dezembro para o Natal já está aberta. A resposta caiu na contingência com `AUDIT_UNSUPPORTED_ASSERTION:schedule`.
+
+**Causa, em três camadas** (reproduzidas no simulador com o Gemini real):
+1. **Interpretação.** A pergunta sobre um período, sem serviço nem dia exato, não era tratada como pedido de disponibilidade.
+2. **Revisão.** A segunda tentativa recebia só os códigos de falha, sem a frase reprovada.
+   - Primeira rodada: a resposta repetiu "a agenda de dezembro já está aberta sim".
+   - Segunda rodada: inventou "a agenda ainda está sendo ajustada pela equipe, logo teremos novidades".
+3. **Auditor.** Classificou as duas como `conversational`, porque a regra de ausência de informação citava "a equipe vai confirmar". Também considerou atendido o pedido de agenda, sem que a resposta pedisse o serviço e o dia que a EXT exige (`availability_missing`).
+
+**Correção no CORE** (`aaf902e`, no `dev`):
+- **Interpretação.** Pergunta sobre agenda aberta ou vagas de um período vira `availability_request`. A EXT devolve `MISSING_DATA` com `service` e `date`.
+- **Revisão.** Recebe `failed_assertions`, com instrução de não repetir as frases nem reformulá-las.
+- **Salvaguarda por comparação de texto.** Uma revisão que ainda contém a frase reprovada sem fonte é rejeitada com `AUDIT_REPEATED_UNSUPPORTED_ASSERTION`, mesmo que a segunda auditoria a aprove. A comparação ignora acentos e pontuação.
+- **Auditor:**
+  - O estado da agenda (aberta, fechada, em ajuste) é afirmação de `schedule`/`availability`.
+  - Prometer novidade ou retorno sem encaminhamento executado é afirmação de `handoff`.
+  - Sem pedir os dados de `availability_missing` e sem encaminhamento, o pedido de agenda fica descoberto.
+
+**Testes:**
+- Três testes novos; serviços com 79/79.
+- `validate_noria_release` com 1139 aprovados e 0 falhas.
+- EXT, contato automático e simulador com 122/122; anti-hardcode OK.
+
+**Gemini real:**
+- Primeira rodada, sem as regras do auditor: **não aprovada**.
+- Segunda rodada: **aprovada**. A primeira resposta voltou a afirmar "a agenda de dezembro já está aberta sim", a auditoria barrou e a revisão pediu o serviço e o dia para consultar os horários. A rodada usou 5 chamadas, dentro do teto.
+
+**Publicação pendente.** O `apply` foi negado pelo classificador de permissões do modo automático.
+- `check` e diff do nó `CORE | Motor conversacional` contra o que está no ar: só esta mudança e os metadados do build.
+- Backup do que está no ar: `C:\Users\Admin\Desktop\backup_n8n_core_agenda_periodo_20261204_1917` e `.local/deploy_backups/2026-12-04T22-17-54-223Z`.
+
+| Workflow | No ar (antes) |
+| --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE | `d775edd3-79df-4e57-b270-4631a91baa32` |
+
+**Rollback (depois de publicar).** Reativar `d775edd3-79df-4e57-b270-4631a91baa32` no n8n, ou republicar o JSON do backup. Em seguida, reverter `aaf902e` no `dev`.
+
+**Limitação.** Uma resposta com a frase reprovada reformulada com outras palavras não é pega pela comparação de texto. Para esse caso vale só a instrução da revisão e a segunda auditoria.
+
 ## Pendentes de decisão do responsável (04/12)
 
 - **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
