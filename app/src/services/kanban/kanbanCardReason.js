@@ -1,6 +1,7 @@
 import { formatDate } from '../../utils/dateFormatting.js';
 import { normalizeKey } from './kanbanHelpers.js';
 import { kanbanAppointmentDetails } from './kanbanAppointmentDetails.js';
+import { AI_EXCLUDED_LABEL } from '../contacts/aiExclusion.js';
 
 // Etiqueta de colunas de encerramento: a mesma para a carga completa (eventsToKanban)
 // e para o tempo real (applyIncomingEventToKanban), para os dois caminhos não divergirem.
@@ -62,7 +63,7 @@ export function kanbanCardLabels(card, column) {
   return {
     closed,
     owner: closed || appointmentOnly || key === 'conversas_abandonadas'
-      || ((waiting || card.needsReview) && card.ownerKind !== 'agent') ? '' : card.owner || 'Sem responsável',
+      || ((waiting || card.needsReview) && card.ownerKind !== 'agent') ? '' : card.owner || (card.aiExcluded ? AI_EXCLUDED_LABEL : 'Sem responsável'),
     reason: duplicatesStage || duplicatesPayment || duplicatesOwner || (closed && !Object.values(CLOSED_COLUMN_REASONS).includes(reason)) ? '' : reason,
     appointmentStatus: duplicatesAppointment ? '' : appointmentStatus,
     appointmentDate,

@@ -8,6 +8,7 @@ import { normalizeMedia } from '../media/mediaNormalization.js';
 import { isGeneratedMediaLabel, mediaPreview } from '../media/mediaPresentation.js';
 import { extractPayloadAvatar } from '../contacts/contactPayload.js';
 import { normalizeAvatarUrl } from '../contacts/contactIdentity.js';
+import { applyAiExclusion } from '../contacts/aiExclusion.js';
 import { cleanAgentName } from '../agents/agentNames.js';
 import { canEventMoveOwnershipToAi, eventSessionId, isExplicitAiOwnershipTransition } from '../conversations/ownershipEvidence.js';
 import { isCustomerInboundEvent, isFollowUpOutboundEvent } from '../conversations/conversationEventState.js';
@@ -268,7 +269,8 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
     || (targetKey && targetKey !== matchedCard.targetColumnId) || wasFollowUp)) {
     aiReason = '';
   }
-  const updatedCard = {
+  // Contato sem IA continua sem IA no card, qualquer que seja o evento novo.
+  const updatedCard = applyAiExclusion({
     ...matchedCard,
     subtitle: updatePreview ? (technicalReview?.title || text || mediaPreview(media) || matchedCard.subtitle) : matchedCard.subtitle,
     avatarUrl: incomingPayloadAvatar || matchedCard.avatarUrl || incomingEventAvatar || null,
@@ -290,7 +292,7 @@ export function applyIncomingEventToKanban(columns = [], event, tenantSlug = '',
     aiReason,
     lastAt: lastAt || matchedCard.lastAt,
     lastActivityAt: event.created_at || matchedCard.lastActivityAt,
-  };
+  });
 
   const targetColIndex = targetCol ? columns.findIndex((col) => col.id === targetCol.id) : -1;
 

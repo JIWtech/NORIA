@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Check, CheckCircle2, Clock3, Filter, Search, Sparkles, UserRound, X } from 'lucide-react';
+import { Bot, BotOff, Check, CheckCircle2, Clock3, Filter, Search, Sparkles, UserRound, X } from 'lucide-react';
 import { formatConversationCardOrigin, formatMediaPreviewWithIcon, formatWaitingDuration, getStageLabel } from '../../../dataService.js';
 import { ContactAvatar, ContactAvatarBadge } from '../../../components/ui/ContactAvatar.jsx';
 import { EmptyState } from '../../../components/ui/EmptyState.jsx';
@@ -538,6 +538,15 @@ export function ConversationSidebar({
                       {listTags.owner?.kind === 'human' && (
                         <span className="attendant-pill humano" title={`Atendimento humano: ${listTags.owner.label}`}>
                           <UserRound size={11} />
+                          <span>{listTags.owner.label}</span>
+                        </span>
+                      )}
+                      {listTags.owner?.kind === 'ai_off' && (
+                        <span
+                          className="conversation-stage-tag stage-tag has-icon tone-slate"
+                          title="A IA não responde a este contato (lista de exclusão da empresa)"
+                        >
+                          <BotOff size={11} aria-hidden="true" />
                           <span>{listTags.owner.label}</span>
                         </span>
                       )}

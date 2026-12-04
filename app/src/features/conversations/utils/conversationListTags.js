@@ -1,5 +1,6 @@
 import { kanbanColumnPresentation } from '../../../services/kanban/kanbanColumnPresentation.js';
 import { canonicalKanbanKey } from '../../../services/kanban/kanbanHelpers.js';
+import { AI_EXCLUDED_LABEL } from '../../../services/contacts/aiExclusion.js';
 
 // Cada card do Kanban, indexado pelas chaves da conversa, carrega a coluna em que está no quadro do tenant,
 // com o nome, o símbolo, a cor e o papel que vêm do banco.
@@ -38,6 +39,8 @@ export function conversationListTags(presentation, matchingCard, stageColumn = n
     || presentation?.lifecycle === 'none'
     || presentation?.lifecycle === 'commercial';
   if (hasNoOwner) return { owner: null, column };
+  // Contato sem IA: o selo diz por que a IA não aparece, mesmo em coluna da equipe.
+  if (presentation?.aiExcluded) return { owner: { kind: 'ai_off', label: AI_EXCLUDED_LABEL }, column };
 
   const isHuman = Boolean(presentation?.isHuman);
   const owner = isHuman

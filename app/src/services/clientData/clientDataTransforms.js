@@ -6,6 +6,7 @@ import { eventsToConversations } from '../conversations/eventsToConversations.js
 import { eventsToKanban } from '../kanban/eventsToKanban.js';
 import { emptyFunnel } from '../funnel/funnelHelpers.js';
 import { applyConversationReadState } from '../reads/readsService.js';
+import { aiExcludedChatSet, applyAiExclusionToColumns, applyAiExclusionToConversations } from '../contacts/aiExclusion.js';
 
 function eventsToFunnel(events) {
   const stages = emptyFunnel();
@@ -80,8 +81,10 @@ export function buildEmptyClientData({ fallback, tenantId, enabledChannels, acti
   return { ...fallback, tenantId, source: 'supabase_empty', enabledChannels, conversations: [], kanbanColumns: eventsToKanban([], activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents, tenantSettings), funnelStages: emptyFunnel(), status: buildStatus({ source: 'supabase_empty', events: [], tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings };
 }
 
-export function buildLoadedClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, userId, events, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings }) {
-  const kanbanColumns = eventsToKanban(events, activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents, tenantSettings);
-  const conversations = applyConversationReadState(eventsToConversations(events, activeTenantSlug, teamAgents, kanbanColumns), conversationReads, tenantId, userId);
-  return { ...fallback, tenantId, source: 'supabase', enabledChannels, conversations, kanbanColumns, funnelStages: eventsToFunnel(events), status: buildStatus({ source: 'supabase', events, tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings, kanbanConfig };
+export function buildLoadedClientData({ fallback, tenantId, enabledChannels, activeTenantSlug, userId, events, appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings, aiExcludedChats = [] }) {
+  // Contatos sem IA (lista de exclusão do tenant) entram por último, depois do controle comercial e do Kanban.
+  const excludedChats = aiExcludedChatSet(aiExcludedChats);
+  const kanbanColumns = applyAiExclusionToColumns(eventsToKanban(events, activeTenantSlug, appointments, kanbanOptions(kanbanConfig, tenantSettings), followUpJobs, salesLeads, teamAgents, tenantSettings), excludedChats);
+  const conversations = applyConversationReadState(applyAiExclusionToConversations(eventsToConversations(events, activeTenantSlug, teamAgents, kanbanColumns), excludedChats), conversationReads, tenantId, userId);
+  return { ...fallback, tenantId, source: 'supabase', enabledChannels, conversations, kanbanColumns, funnelStages: eventsToFunnel(events), status: buildStatus({ source: 'supabase', events, tenantSlug: activeTenantSlug }), appointments, broadcastContacts, broadcastCampaigns, conversationReads, teamAgents, tenantSettings, kanbanConfig, aiExcludedChats: [...excludedChats] };
 }

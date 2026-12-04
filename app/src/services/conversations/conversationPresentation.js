@@ -315,6 +315,16 @@ export function resolveConversationHeaderOwner(conversation, matchingCard = null
   if (targetKey === 'conversas_abandonadas') {
     return { name: 'Sem responsável', id: null, kind: 'none' };
   }
+  // Contato sem IA (lista de exclusão do tenant): só atendente humano, nunca a IA, nem pela etapa de vendas.
+  if (conversation.aiExcluded || matchingCard?.aiExcluded) {
+    const agentSource = [matchingCard, conversation].find((item) => item?.ownerKind === 'agent' && cleanAgentName(item.owner));
+    return resolveConversationOwnerDetails({
+      currentControlMode: 'human',
+      explicitOwner: agentSource?.owner || null,
+      explicitOwnerId: agentSource?.ownerId || null,
+      activeAgents,
+    });
+  }
   if (conversation.status === 'ia_ativa' && !conversation.handoff) {
     return { name: 'Assistente IA', id: null, kind: 'ai' };
   }

@@ -11,6 +11,7 @@ import { isGenesisSalesTenant } from '../kanban/commercialStages.js';
 import { loadTeamAgents as loadTeamAgentsWithDependencies } from '../agents/teamAgentReads.js';
 import { loadRelevantContacts as loadRelevantContactsWithClient } from '../contacts/contactDataService.js';
 import { buildContactDirectory } from '../contacts/contactDirectory.js';
+import { loadAiExcludedChats } from '../contacts/aiExclusion.js';
 import { applyContactDirectory, applyContactAvatarsToBroadcastContacts } from '../contacts/contactApplication.js';
 import { enrichCatalogReferrals } from '../catalog/catalogReferrals.js';
 import { enrichMediaUrls } from '../media/mediaUrlService.js';
@@ -94,11 +95,12 @@ export async function loadClientDataWithClient(supabase, fallback, activeTenantS
 
   // Resolve only the contacts that can be displayed in the conversations already
   // loaded. A global .limit(1000) silently lost identities for larger tenants.
-  const [contactDirectory, catalogEnrichedEvents] = await Promise.all([
+  const [contactDirectory, catalogEnrichedEvents, aiExcludedChats] = await Promise.all([
     loadResourceOrPrevious('contatos', loadRelevantContactsWithClient(supabase, tenant.id, data, broadcastContacts), [], resourceErrors),
     enrichCatalogReferrals(
       data.map((event) => ({ ...event, raw_payload: asObject(event.raw_payload) })), tenant.id, supabase, activeTenantSlug,
     ),
+    loadResourceOrPrevious('contatos sem IA', loadAiExcludedChats(supabase, tenant.id, data, uiSettings?.settings), previous.aiExcludedChats, resourceErrors),
   ]);
   const eventsWithMediaUrls = await enrichMediaUrls(
     catalogEnrichedEvents,
@@ -109,7 +111,7 @@ export async function loadClientDataWithClient(supabase, fallback, activeTenantS
   const eventsWithAvatars = applyContactDirectory(eventsWithMediaUrls, contactIndex, tenant.id);
   const broadcastContactsWithAvatars = applyContactAvatarsToBroadcastContacts(broadcastContacts, contactIndex, tenant.id);
 
-  const loaded = buildLoadedClientData({ fallback, tenantId: tenant.id, enabledChannels: tenantChannels, activeTenantSlug, userId, events: eventsWithAvatars, appointments, broadcastContacts: broadcastContactsWithAvatars, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings: uiSettings?.settings || null });
+  const loaded = buildLoadedClientData({ fallback, tenantId: tenant.id, enabledChannels: tenantChannels, activeTenantSlug, userId, events: eventsWithAvatars, appointments, broadcastContacts: broadcastContactsWithAvatars, broadcastCampaigns, conversationReads, teamAgents, kanbanConfig, followUpJobs, salesLeads, tenantSettings: uiSettings?.settings || null, aiExcludedChats });
   if (resourceErrors.includes('contatos') && previous.conversations) loaded.conversations = previous.conversations;
   if (resourceErrors.includes('contatos') && previous.broadcastContacts) loaded.broadcastContacts = previous.broadcastContacts;
   return { ...loaded, resourceErrors };

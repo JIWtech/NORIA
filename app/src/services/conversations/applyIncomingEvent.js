@@ -19,6 +19,7 @@ import { sortConversationsByRecentActivity } from '../timeline/conversationOrder
 import { eventsToConversations } from './eventsToConversations.js';
 import { isCustomerInboundEvent, isFollowUpOutboundEvent, isGenericLeadInquiry, isShortlyAfter, isSubstantiveInboundFollowUp } from './conversationEventState.js';
 import { resolveContactCategory } from '../contacts/contactCategory.js';
+import { applyAiExclusion } from '../contacts/aiExclusion.js';
 
 export function applyIncomingEventToConversations(conversations = [], event, tenantSlug = '', { markIncomingAsRead = false, kanbanColumns = [], tenantSettings = null, teamAgents = [] } = {}) {
   if (!event || isInternalOperationalEvent(event)) return conversations;
@@ -316,7 +317,8 @@ export function applyIncomingEventToConversations(conversations = [], event, ten
     }
 
     const nextConversations = [...conversations];
-    nextConversations[existingIndex] = updated;
+    // Contato sem IA continua sem IA, qualquer que seja o evento novo.
+    nextConversations[existingIndex] = applyAiExclusion(updated);
     return sortConversationsByRecentActivity(nextConversations);
   }
 

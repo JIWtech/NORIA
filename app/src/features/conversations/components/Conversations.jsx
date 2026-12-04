@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BookmarkCheck,
   Bot,
+  BotOff,
   Building2,
   Check,
   CheckCircle2,
@@ -1011,6 +1012,15 @@ export function Conversations({
                     >
                       <headerStageChip.Icon size={12} aria-hidden="true" />
                       <span>{headerStageChip.label}</span>
+                    </span>
+                  )}
+                  {headerTags.owner?.kind === 'ai_off' && (
+                    <span
+                      className="chat-header-stage-chip stage-tag has-icon tone-slate"
+                      title="A IA não responde a este contato (lista de exclusão da empresa)"
+                    >
+                      <BotOff size={12} aria-hidden="true" />
+                      <span>{headerTags.owner.label}</span>
                     </span>
                   )}
                   {headerSubtitleInfo.isHuman && headerSubtitleInfo.assignee ? (

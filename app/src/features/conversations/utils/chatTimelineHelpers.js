@@ -20,6 +20,7 @@ import {
 } from '../../../dataService.js';
 import { canonicalKanbanKey } from '../../../services/kanban/kanbanHelpers.js';
 import { visibleAgentName } from '../../../services/agents/agentNames.js';
+import { AI_EXCLUDED_LABEL } from '../../../services/contacts/aiExclusion.js';
 
 /**
  * Extrai iniciais de um nome (até 2 caracteres maiúsculos).
@@ -742,6 +743,29 @@ export function deriveConversationPresentationState(conversation, options = {}) 
       statusKind: 'commercial',
       statusText: 'Número comercial · IA desativada',
       badgeLabel: 'Comercial',
+    };
+  }
+
+  // 1.2 Contato na lista de exclusão do tenant: a IA não responde a ele; a conversa fica com a equipe.
+  if (conversation.aiExcluded || matchingCard?.aiExcluded) {
+    const owner = resolveConversationHeaderOwner(conversation, matchingCard, activeAgents);
+    const cleanName = owner?.kind === 'agent' ? cleanAgentName(owner.name) : '';
+    return {
+      lifecycle: 'human',
+      ownerMode: 'human',
+      assignee: cleanName || null,
+      assigneeId: cleanName ? owner.id || null : null,
+      stageKey: conversation.salesStageKey || null,
+      stageLabel: resolvedStageLabel,
+      isClosed: false,
+      isHuman: true,
+      isAiActive: false,
+      aiExcluded: true,
+      statusKind: 'human',
+      statusText: cleanName
+        ? `Atendimento humano · ${cleanName} · ${AI_EXCLUDED_LABEL}`
+        : `Atendimento humano · ${AI_EXCLUDED_LABEL}`,
+      badgeLabel: cleanName || AI_EXCLUDED_LABEL,
     };
   }
 
