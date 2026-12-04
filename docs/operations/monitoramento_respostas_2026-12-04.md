@@ -167,7 +167,7 @@ Comportamento:
 
 **Limitação.** No teste, a IA pediu só o dia, embora a EXT também listasse o serviço. A consulta só acontece quando os dois dados existem, então o serviço será pedido na mensagem seguinte.
 
-## 16:40 UTC — NB Bronze: serviço de interesse com dia dito não consultava a agenda (corrigido, publicação pendente)
+## 16:40 UTC — NB Bronze: serviço de interesse com dia dito não consultava a agenda (corrigido, publicado às 22:54 UTC)
 
 **Sintoma.** Depois da publicação da regra de grupo, o teste de "Teria duas vagas pra hoje? | Bronze premium" com a configuração de produção deu uma resposta aprovada e uma contingência. Na contingência, a IA citou um horário que não veio de consulta nenhuma (`AUDIT_TIME_NOT_AUTHORIZED`).
 
@@ -192,13 +192,16 @@ Comportamento:
   Sem o campo, o simulador mandava `availability: null` ao redator. A IA então respondeu "estamos fechadas sem horário configurado", resultado que não representa produção.
 - **Gemini real, um turno**, com a cópia de produção e a agenda fictícia 15:30/17:00. A resposta foi aprovada na primeira redação: "Meu bem, para agendamentos em grupo nós fazemos uma pessoa por vez, tá? Temos vagas para o Bronze Premium hoje às 15:30 ou 17:00 para a primeira de vocês 💖".
 
-**Publicação.** Pendente. O `check` confirmou que muda só o nó "EXT | Serviços Núbia v2", e o diff contra o que está no ar contém só a correção. O `apply` foi bloqueado pela permissão da sessão e aguarda o responsável.
+**Publicado em 04/12, às 22:54 UTC, com autorização do responsável.** O primeiro `apply` foi bloqueado pela permissão da sessão.
+- Antes de publicar, o `check` confirmou que muda só o nó "EXT | Serviços Núbia v2". O diff contra o que estava no ar contém só a correção.
+- Depois do `apply`, o `check` mostra a versão nova no ar, sem mudança pendente.
+- A partir daqui, a referência do monitoramento é 22:54 UTC.
 
-| Workflow | No ar | Backup |
-| --- | --- | --- |
-| `6jSiEH2ugboYSack` NORIA EXT Núbia, Catálogo de Serviços V2 | `cfc707c5-f907-4b89-a95a-9921d452e493` | `C:\Users\Admin\Desktop\backup_n8n_2026-12-04_ext_interesse_agenda` e `.local/deploy_backups/2026-12-04T16-38-55-111Z` |
+| Workflow | Antes | Depois | Backup |
+| --- | --- | --- | --- |
+| `6jSiEH2ugboYSack` NORIA EXT Núbia, Catálogo de Serviços V2 | `cfc707c5-f907-4b89-a95a-9921d452e493` | `67207739-1e84-43c1-88ce-4d7d282c415b` | `C:\Users\Admin\Desktop\backup_n8n_2026-12-04_ext_interesse_agenda` e `.local/deploy_backups/2026-12-04T22-53-52-504Z` |
 
-**Rollback (depois de publicar).** Reativar `cfc707c5-f907-4b89-a95a-9921d452e493` no n8n, ou republicar o JSON do backup. Em seguida, reverter `e8e3d40` no `dev`.
+**Rollback.** Reativar `cfc707c5-f907-4b89-a95a-9921d452e493` no n8n, ou republicar o JSON do backup. Em seguida, reverter `e8e3d40` no `dev`.
 
 ## 21:55 UTC — NB Bronze: pergunta sobre a agenda de um período caiu na contingência (corrigido, publicado às 22:48 UTC)
 
@@ -233,8 +236,7 @@ Comportamento:
 - `check` e diff do nó `CORE | Motor conversacional` contra o que estava no ar: só esta mudança e os metadados do build.
 - Backup do que estava no ar: `C:\Users\Admin\Desktop\backup_n8n_core_agenda_periodo_20261204_1917` e `.local/deploy_backups/2026-12-04T22-48-26-566Z`.
 - Conferência depois do `apply`: o `check` indica a versão nova no ar, sem mudança pendente.
-- A EXT da Núbia (`6jSiEH2ugboYSack`, correção `e8e3d40`) continua sem publicação.
-- A partir daqui, a referência do monitoramento é 22:48 UTC.
+- A EXT da Núbia (`6jSiEH2ugboYSack`, correção `e8e3d40`) foi publicada em seguida, às 22:54 UTC.
 
 | Workflow | Antes | Depois |
 | --- | --- | --- |
