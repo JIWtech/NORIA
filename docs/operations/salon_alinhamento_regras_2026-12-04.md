@@ -100,10 +100,33 @@ atualizada antes, e o v18 no ar confere com o MD5 da trava da proposta (`d20e914
 Todos os rascunhos foram aprovados de primeira, sem reescrita nem resposta da equipe por falha. Com o flash-lite, os
 mesmos cenários precisavam de reescrita ou de correção do revisor.
 
+### Apresentação na primeira resposta
+
+Nos testes acima, a primeira resposta ia direto ao assunto, sem se apresentar. Eram duas causas:
+
+1. **Prompt:** "Se trouxer assunto, responda já" vencia a apresentação. Nas propostas 27 e 01, a apresentação vale mesmo
+   com assunto. Só o aviso de passagem para a equipe não a tem.
+2. **Motor:** o ingresso grava a mensagem atual em `channel_events` antes de o motor rodar, e o histórico a trazia. A
+   primeira mensagem contava como conversa em andamento, e o motor dizia ao redator para não cumprimentar. Isso também
+   acontecia em produção. Agora `conversationHasReply` só conta a conversa como em andamento depois de uma resposta (da IA
+   ou da equipe), como no `noria_core`. Sem histórico, o motor avisa que é a primeira resposta e remete à abertura do prompt.
+
+Gemini real, mesma configuração, "Quanto custa pé e mão?":
+
+| Versão | Resposta |
+| --- | --- |
+| Só o prompt corrigido | Preço direto, sem cumprimento nem apresentação (dois testes) |
+| Prompt e motor corrigidos | "Bom dia! Sou a integrante mais nova da equipe…" e, no parágrafo seguinte, o preço. O redator citou o nome do salão, o revisor marcou `style_violation` e a resposta enviada saiu sem o nome. Turno de 14,6 s. |
+
+Núbia (o motor e a EXT dela não mudaram), "Qual é o preço do bronzeamento?" com o código local: EXT `status=ok` e a
+tabela completa. A NORIA não está no simulador. Nenhum arquivo do `noria_core` nem das EXTs muda nesta rodada.
+
+Backup do que estava no ar antes de publicar, com os 10 workflows e um manifesto de versões e hashes:
+`C:\Users\Admin\Desktop\backup_n8n_no_ar_2026-12-04_1140`. A hora no nome está em UTC.
+
 ## Limitações
 
-- Na abertura do cenário de marcação, o redator cumprimentou com o "bom dia" certo, mas não se apresentou como pede o
-  prompt. O revisor não aponta isso.
+- O redator às vezes cita o nome do salão na apresentação. O revisor corrige isso.
 - No pedido de desconto, a resposta diz que não há desconto sem valorizar o trabalho, como o prompt pede.
 - O revisor com `medium` leva de 8 a 15 s e continua sendo a maior parte do turno. Turnos de 10 a 25 s.
 - O gemini-3.6-flash como redator custa mais por token que o flash-lite: de 16 a 35 mil tokens por cenário,

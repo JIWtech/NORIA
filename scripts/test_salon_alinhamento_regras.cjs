@@ -10,6 +10,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { declarations } = require('./lib/core_test_harness.cjs');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
 const root = path.join(__dirname, '..');
@@ -94,6 +96,41 @@ test('motor: ATUALIZAR_PEDIDO só quando as instruções do salão deixam a muda
   assert.match(engine, /Use ATUALIZAR_PEDIDO somente se as instruções do salão deixarem essa mudança com você/);
   assert.match(engine, /Os motivos para passar à equipe estão nas instruções do salão/);
   for (const prompt of prompts) assert.match(prompt, /quiserem mudar um pedido já enviado, ou remarcar, cancelar ou incluir serviço numa reserva confirmada/);
+});
+
+// Gemini real (04/12, gemini-3.6-flash low): com "Se trouxer assunto, responda já", a primeira resposta ia direto ao assunto,
+// sem cumprimento nem apresentação. A apresentação vale mesmo com assunto; só o aviso de passagem não a tem (regra de 03/12).
+test('primeira resposta se apresenta mesmo com assunto; o aviso de passagem não se apresenta', () => {
+  for (const prompt of prompts) {
+    assert.doesNotMatch(prompt, /Se trouxer assunto, responda já/);
+    assert.match(prompt, /Na primeira resposta da conversa, comece pelo cumprimento e apresente-se como integrante mais nova da equipe, sem nome próprio, mesmo quando a pessoa já trouxer um assunto/);
+    assert.match(prompt, /A exceção é o aviso de passagem para a equipe, em que você não se apresenta/);
+    assert.match(prompt, /Ao passar, escreva um aviso curto antes da tag, sem se apresentar/);
+  }
+});
+
+// Gemini real (04/12, mesmo modelo, prompt já corrigido): "Quanto custa pé e mão?" ainda saiu sem cumprimento nem
+// apresentação. O motor só falava da abertura quando havia histórico; agora diz também quando é a primeira resposta e
+// remete ao prompt, que continua dono do que a abertura diz.
+test('motor marca a primeira resposta da conversa e remete à abertura do prompt; com histórico, sem saudação', () => {
+  assert.match(engine, /\$\{hasHistory\s*\?\s*'- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto\.'\s*:\s*'- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto\.'\}/);
+  assert.doesNotMatch(engine, /Se a conversa já possui histórico, não abra/);
+  assert.doesNotMatch(engine, /apresente-se|integrante mais nova/, 'o conteúdo da apresentação é do prompt');
+});
+
+// Causa achada em seguida: o ingresso grava a mensagem atual em channel_events antes de o motor rodar, e o histórico a
+// traz. Com "tem texto no histórico", a primeira mensagem já contava como conversa em andamento e o motor mandava não
+// cumprimentar. Em andamento é quando já houve resposta nesta sessão, como no noria_core.
+test('conversa em andamento só depois de uma resposta; a mensagem atual gravada no histórico não conta', () => {
+  const ctx = {};
+  vm.runInNewContext(declarations(engineSource, ['conversationHasReply']), ctx);
+  const current = { direction: 'inbound', sender_type: 'contact', message_text: 'Quanto custa pé e mão?', response_text: null };
+  assert.equal(ctx.conversationHasReply([]), false);
+  assert.equal(ctx.conversationHasReply([current]), false);
+  assert.equal(ctx.conversationHasReply([{ direction: 'inbound', sender_type: 'contact', message_text: 'oi' }, current]), false);
+  assert.equal(ctx.conversationHasReply([{ direction: 'inbound', sender_type: 'contact', message_text: 'oi', response_text: 'Olá!' }, current]), true);
+  assert.equal(ctx.conversationHasReply([{ direction: 'outbound', sender_type: 'human', message_text: 'Bom dia!' }, current]), true);
+  assert.match(engineSource, /const hasHistory = conversationHasReply\(history\);/);
 });
 
 test('fato ausente passa já para a equipe, sem esperar a pessoa insistir (regra de 03/12 do revisor)', () => {

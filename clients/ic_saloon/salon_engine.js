@@ -1380,6 +1380,12 @@ function historyAfterControlBoundary(history = []) {
   return boundaryIndex >= 0 ? history.slice(boundaryIndex + 1) : history;
 }
 
+// Conversa em andamento: já houve resposta (da IA ou da equipe) nesta sessão. A mensagem atual já está gravada no
+// histórico quando o motor roda e, sozinha, não conta; sem isso a primeira resposta era tratada como continuação.
+function conversationHasReply(history = []) {
+  return history.some(item => Boolean(item?.response_text) || (item?.direction === 'outbound' && Boolean(item?.message_text)));
+}
+
 function conversationControl(history = []) {
   const activeHistory = historyAfterControlBoundary(history);
   const lastResume = activeHistory.findLastIndex(event => event.service === 'resume_ai' || event.ai_provider === 'resume_ai');
@@ -2265,9 +2271,7 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
   const basePrompt = activePromptFor(context)
     || `Você faz parte da equipe de atendimento da empresa ${context.tenant.name}. Responda com naturalidade, contexto e objetividade.`;
 
-  const hasHistory = history.some((item) =>
-    Boolean(item?.message_text || item?.response_text)
-  );
+  const hasHistory = conversationHasReply(history);
 
   // Instrução de agendamento conforme o modo do tenant: pedido confirmado pelo dono (appointment_request) ou o fluxo
   // com sinal que já existia. Só muda o protocolo da tag e quando encaminhar; nenhum texto comercial.
@@ -2397,7 +2401,7 @@ REGRAS OPERACIONAIS CURTAS
 - Não exponha tags internas como [ACAO: ...] ou [HUMANO_SOLICITADO] na resposta visível.
 - Responda em português do Brasil impecável, com acentos, cedilha, concordância e pontuação corretos.
 - INTERPRETAÇÃO SEMÂNTICA: entenda a intenção da pessoa pela linguagem natural, inclusive gírias, regionalismos, abreviações, saudações criativas e erros de digitação. Não dependa de palavras exatas.
-- Se a conversa já possui histórico, não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.
+${hasHistory ? '- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.' : '- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto.'}
 - Se a mensagem for frustração apenas com a resposta da IA (por exemplo, dizer que não entendeu ou que a resposta não ajudou), corrija a resposta com humildade e não use [RECLAMACAO] nem [HUMANO_SOLICITADO]. Use [RECLAMACAO] somente para reclamação real do atendimento, do serviço ou de cobrança.
 - Público, idade e menores: interprete pela conversa inteira e siga o system_prompt; não presuma nada por palavras isoladas.
 - Se a pessoa perguntar quais serviços o negócio faz, pedir a lista completa de serviços, o catálogo ou tudo o que o negócio oferece, escreva só uma frase curta de abertura e termine com [CATALOGO_COMPLETO]. Se pedir explicitamente a lista completa COM preços ou valores na mensagem atual, use [CATALOGO_COMPLETO_COM_PRECOS]. O sistema anexa a lista oficial; não liste serviços nem valores você mesmo nesse caso.
