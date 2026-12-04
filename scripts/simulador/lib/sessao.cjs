@@ -130,6 +130,7 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
     // Roteador real: decide a rota (serviços, varejo, genérico, vendas) e a EXT, como em produção.
     rotear: async (chatId) => (await roteador({ tenant_slug: tenant.slug, tenant_id: tenant.id, instance: instancia, remoteJid: chatId })).json,
     settings: () => (copia.tabelas.tenant_settings || [])[0]?.settings || {},
+    linhaSettings: () => (copia.tabelas.tenant_settings || [])[0] || {},
   };
 }
 

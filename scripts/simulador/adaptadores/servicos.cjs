@@ -2,8 +2,16 @@
 // Adaptador do motor de serviços (rota services_v1, ex.: Núbia). Portado de clients/clinica_nubia_oficial/simulador.
 // Um turno: prepare do motor -> decisão da EXT -> finalize do motor, com o lote de mensagens do cenário.
 
-const TABELAS_DA_COPIA = { tenant_settings: 'tenant_id,settings', channels: 'tenant_id,type,status,external_id,config',
+// tenant_settings inteira: o motor lê as colunas business_hours e timezone, além de settings.
+const TABELAS_DA_COPIA = { tenant_settings: '*', channels: 'tenant_id,type,status,external_id,config',
   tenant_service_catalog: '*', follow_up_policies: '*' };
+
+// Igual a loadTenantContext de produção: context.settings é a linha inteira de tenant_settings (business_hours, timezone, settings).
+function contextoDoMotor(sessao) {
+  const linha = sessao.linhaSettings() || {};
+  const settings = linha.settings || {};
+  return { tenant: { id: sessao.tenant.id, slug: sessao.tenant.slug, name: settings.business_facts?.name || sessao.tenant.slug }, settings: { ...linha, settings } };
+}
 
 // disponibilidade: horários livres FICTÍCIOS do cenário. Com ela, a consulta de agenda segue o caminho de produção (fase
 // availability do motor real, com a RPC simulada, e nova decisão da EXT com a prova); sem ela, a consulta não roda.
@@ -14,8 +22,7 @@ async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos, disponibil
     noria_business_context: { contract: 'noria_business_result_v1', session_id: 'initial', request_id: ultimoEvento + ':' + turno.token, provenance: 'noria_turn_dispatch_v1' } };
   const ext = sessao.ext(arquivoExt);
   const politica = rota.noria_client_policy || (await ext({ ...base, noria_dispatch_phase: 'bootstrap', turn: turno })).json.noria_client_policy;
-  const settings = sessao.settings();
-  const context = { tenant: { id: sessao.tenant.id, slug: sessao.tenant.slug, name: settings.business_facts?.name || sessao.tenant.slug }, settings: { settings } };
+  const context = contextoDoMotor(sessao);
   const historico = sessao.historico(chatId, atuais);
   const sink = { eventos: [], entregue: null, concluido: null };
   const entrada = { ...base, noria_client_policy: politica, noria_preclaimed_turn: turno, turn: turno };
@@ -66,4 +73,4 @@ function relatorio(textos, r) {
   return linhas;
 }
 
-module.exports = { nome: 'servicos', rotas: ['services_v1'], TABELAS_DA_COPIA, rodarTurno, relatorio, minimoChamadasPorTurno: 3 };
+module.exports = { nome: 'servicos', rotas: ['services_v1'], TABELAS_DA_COPIA, contextoDoMotor, rodarTurno, relatorio, minimoChamadasPorTurno: 3 };
