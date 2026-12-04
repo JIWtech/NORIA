@@ -63,7 +63,8 @@ const executeWithBudget = AsyncFn('$json', '$env', wrapSalonEngine(budgetCore, T
 const reply = (text, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] });
 const okVerdict = { allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
   claims_registration: false, claims_availability: false, price_unrequested: false,
-  wrong_contact_name: false, recipient_assumed: false, claims_cancellation: false, shares_payment_or_contact: false, style_violation: false, name_implausible: false, fact_mismatch: false, closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: true };
+  wrong_contact_name: false, recipient_assumed: false, claims_cancellation: false, shares_payment_or_contact: false, style_violation: false, name_implausible: false, fact_mismatch: false, closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: true,
+  defers_to_team: false, handoff_notice_clear: true };
 // Geração que não rende texto utilizável: o Gemini falhou e o adaptador cai no template técnico do Supabase.
 const noGeneration = [{ text: '', finishReason: 'MAX_TOKENS' }];
 const withEvidence = { ...okVerdict, evidence_id: 'event-old' };
@@ -284,8 +285,9 @@ test('afirmação de registro sem ação, resposta truncada e transferência vaz
   const defaultReview = await run({ draft: 'Já anotei seu pedido.', verdict: claimAware, settings: { price_rejection_template: priceFallback }, repairs: ['Já anotei'] });
   assert.equal(defaultReview.text, 'Vou pedir para a equipe conferir esse ponto com você por aqui, tá bem?' + handoff);
 
+  // Transferência sem texto: a reescrita escreve o aviso e a conversa continua indo para a equipe (antes a marcação se perdia).
   const empty = await run({ draft: '[HUMANO_SOLICITADO]' });
-  assert.equal(empty.text, repairText);
+  assert.equal(empty.text, repairText + handoff);
   assert.deepEqual(empty.diagnostics.adapter_trail, ['empty_handoff']);
   const unexpected = await run({ draft: 'Pronto. [ACAO: AGENDAMENTO_CONFIRMADO|id=1]' });
   assert.equal(unexpected.text, repairText);
@@ -1074,6 +1076,95 @@ test('duas tags numa mudança de horário: a reescrita é orientada a passar a m
   const result = await run({ draft, currentText: 'na verdade quero às 15', verdict: okVerdict, repairs: ['Um responsável vai ajustar com você por aqui. [HUMANO_SOLICITADO]'] });
   const guidance = result.generations.at(-1).map(p => p.text).join(' ');
   assert.match(guidance, /um responsável vai ajustar com ela por aqui/);
+});
+
+// Caso real de 03/12 (I&C Salon, Maria Luiza): o reparo de preço não pedido escreveu "A equipe precisa verificar essa oferta de
+// pacote para você por aqui." sem passar a conversa para a equipe. Ninguém foi avisado e o "Ok" seguinte da cliente virou outro turno.
+test('reparo que deixa a resposta para a equipe passa a conversa para a equipe (regressão "Ok" respondido)', async () => {
+  const priceText = 'O pacote sai por R$ 140,00.';
+  const deferral = 'A equipe precisa verificar essa oferta de pacote para você por aqui.';
+  const verdict = body => ({ ...okVerdict, price_unrequested: body.draft === priceText, defers_to_team: body.draft === deferral });
+  const result = await run({ currentText: 'Vi a promoção do pacote, como funciona?', draft: priceText, verdict, repairs: [deferral] });
+  assert.equal(result.text, deferral + handoff);
+  assert.deepEqual(result.diagnostics.adapter_trail, ['price_unrequested', 'team_deferral_handoff']);
+  // Reparo comum, sem deixar nada para a equipe, segue sem transferência.
+  const plain = await run({ currentText: 'Vi a promoção do pacote, como funciona?', draft: priceText, verdict, repairs: [repairText] });
+  assert.equal(plain.text, repairText);
+});
+
+test('resposta aprovada que deixa a pergunta para a equipe passa a conversa; confirmar o horário do pedido não passa', async () => {
+  const deferral = 'A equipe vai verificar o desconto para os dois serviços e responde você por aqui.';
+  const result = await run({ currentText: 'Tem desconto pra quem faz os dois?', draft: deferral,
+    verdict: body => ({ ...okVerdict, defers_to_team: body.draft === deferral }) });
+  assert.equal(result.text, deferral + handoff);
+  assert.equal(result.diagnostics.adapter_outcome, 'team_deferral_handoff');
+  assert.equal(result.generations.length, 1, 'aviso claro: só acrescenta a transferência, sem nova geração');
+  // Aviso confuso ("eu te retorno"): a reescrita escreve o aviso de passagem para a equipe e a transferência continua.
+  const vague = 'Vou ver isso e já te retorno!';
+  const clear = 'Passei sua conversa para a equipe, que vai responder sobre o desconto por aqui.';
+  const unclear = await run({ currentText: 'Tem desconto pra quem faz os dois?', draft: vague, repairs: [clear],
+    verdict: body => ({ ...okVerdict, defers_to_team: body.draft === vague, handoff_notice_clear: body.draft !== vague }) });
+  assert.equal(unclear.text, clear + handoff);
+  assert.equal(unclear.diagnostics.adapter_trail[0], 'team_deferral_unclear');
+  assert.match(unclear.generations.at(-1).map(p => p.text).join(' '), /passou a conversa para a equipe/);
+  // Confirmação de rotina do horário do pedido em coleta é a regra do salão, não transferência.
+  const routine = 'Obrigado! A equipe confirma o horário por aqui. Qual é o seu nome completo?';
+  const kept = await run({ currentText: 'Pode ser sábado às 10', draft: routine, verdict: okVerdict });
+  assert.equal(kept.text, routine);
+  assert.equal(kept.diagnostics.adapter_outcome, 'passed');
+  const review = kept.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  const system = review.system_instruction.parts[0].text;
+  assert.match(system, /Em defers_to_team use true/);
+  assert.match(system, /só vai confirmar o horário ou o encaixe/);
+  assert.match(system, /Em handoff_notice_clear/);
+  for (const field of ['defers_to_team', 'handoff_notice_clear']) {
+    assert.ok(review.generationConfig.responseSchema.required.includes(field), field);
+    assert.equal(review.generationConfig.responseSchema.properties[field].type, 'BOOLEAN');
+  }
+});
+
+// Caso real de 03/12 (I&C Salon, Pricila, com horário marcado): a IA passou para a equipe, mas se apresentou e não disse que a
+// equipe responderia por aqui.
+test('aviso de passagem para a equipe sem clareza é reescrito e a conversa continua indo para a equipe', async () => {
+  const weak = 'Oi! Eu sou a assistente virtual do salão e estou aqui para ajudar. [HUMANO_SOLICITADO]';
+  const clear = 'Passei sua conversa para a equipe, que vai responder por aqui sobre o seu horário de sábado, às 10h.';
+  const verdict = body => ({ ...okVerdict, handoff_notice_clear: body.draft !== weak });
+  const currentText = 'Oi, tenho horário marcado sábado e preciso falar com alguém';
+  const result = await run({ currentText, draft: weak, verdict, repairs: [clear] });
+  assert.equal(result.text, clear + handoff);
+  assert.equal(result.diagnostics.adapter_trail[0], 'handoff_notice_unclear');
+  const guidance = result.generations.at(-1).map(p => p.text).join(' ');
+  assert.match(guidance, /passou a conversa para a equipe/);
+  assert.match(guidance, /não se apresente/);
+  // O reparo é revisado já com a transferência, para o revisor conferir o aviso.
+  assert.match(result.reviews.at(-1).draft, /\[HUMANO_SOLICITADO\]$/);
+  // Reescrita que insiste no aviso confuso: texto da equipe, com a transferência.
+  const stubborn = await run({ currentText, draft: weak, verdict, repairs: [weak.replace(' [HUMANO_SOLICITADO]', '')] });
+  assert.equal(stubborn.text, tpl.review + handoff);
+  assert.deepEqual(stubborn.diagnostics.adapter_trail, ['handoff_notice_unclear', 'repair_handoff_notice', 'repair_handoff_notice']);
+  // Aviso claro passa como está.
+  const good = await run({ currentText, draft: clear + handoff, verdict });
+  assert.equal(good.text, clear + handoff);
+  assert.equal(good.diagnostics.adapter_outcome, 'passed');
+});
+
+test('rascunho que passa para a equipe e cai em reescrita por outro motivo continua passando a conversa', async () => {
+  const draft = 'Seja bem-vinda! Um responsável vai falar com você por aqui. [HUMANO_SOLICITADO]';
+  const fixed = 'Passei sua conversa para um responsável, que vai falar com você por aqui.';
+  const result = await run({ draft, verdict: body => ({ ...okVerdict, style_violation: body.draft === draft }), repairs: [fixed] });
+  assert.equal(result.text, fixed + handoff);
+  assert.deepEqual(result.diagnostics.adapter_trail, ['style_violation']);
+  // Reprovação geral com reparo inutilizável: texto da equipe, também com a transferência.
+  const denied = await run({ draft, verdict: { ...okVerdict, allowed: false } });
+  assert.equal(denied.text, tpl.review + handoff);
+});
+
+test('instrução do atendimento: o que só a equipe resolve vai com [HUMANO_SOLICITADO] e aviso claro, sem apresentação', async () => {
+  const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
+  const sent = result.generations[0].map(part => part.text).join('\n');
+  assert.match(sent, /use \[HUMANO_SOLICITADO\] quando/);
+  assert.match(sent, /passou a conversa para a equipe e que alguém vai responder por aqui/);
+  assert.match(sent, /Confirmar o horário de um agendamento em coleta não é passar para a equipe/);
 });
 
 test('id do pedido dentro da tag não aciona o auditor de preço (regressão Gemini real: cancelamento virou "manda de novo")', async () => {

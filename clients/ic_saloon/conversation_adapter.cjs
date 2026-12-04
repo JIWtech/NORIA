@@ -235,8 +235,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em dúvida sobre uma afirmação de registro ou sobre o destinatário de uma ação, rejeite.',
           'Quando o rascunho contém a tag CANCELAR_PEDIDO, dizer que retirou ou cancelou o pedido daquela pessoa é correto (o sistema',
           'confere o pedido e cancela): permita.',
-          'Quando o rascunho contém [HUMANO_SOLICITADO], dizer que a equipe ou um responsável vai falar com a pessoa por aqui para ajustar,',
-          'alterar ou cancelar algo é o encaminhamento correto (o sistema passa a conversa para a equipe): permita, desde que não afirme',
+          'Quando o rascunho contém [HUMANO_SOLICITADO], dizer que passou a conversa para a equipe, ou que a equipe ou um responsável vai falar com a pessoa por aqui para ajustar,',
+          'alterar, cancelar ou responder algo, é o encaminhamento correto (o sistema passa a conversa para a equipe): permita (allowed=true e claims_registration=false), desde que não afirme',
           'que a alteração ou o cancelamento já foi feito.',
           'Rejeite alegações de perda de mensagem, falha no WhatsApp ou falha de atendimento sem evidência no contexto.',
           'Em resposta sem ação, confira também se a mensagem atual é apenas uma dúvida de preço, serviço ou endereço.',
@@ -276,6 +276,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em recipient_assumed use true quando a resposta ou tag presume que o serviço atual é para beneficiária de pedido anterior sem confirmação do cliente. Se o destinatário não está claro, pergunte se é para a mesma pessoa ou outra. Uma correção explícita do destinatário prevalece sobre pedidos antigos.',
           'Em first_visit_stated use true somente quando booking.first_visit existe e, pelo significado, o cliente disse explicitamente em recent_context se a pessoa atendida neste pedido (booking.name) é a primeira vez no salão. Valor deduzido pelo modelo, resposta sobre outra pessoa, pergunta ainda sem resposta ou ausência de booking.first_visit é false.',
           'Em slot_stated use true somente quando booking existe e o cliente disse ou aceitou explicitamente, em current ou recent_context, o dia e o horário de booking.date e booking.time (datas relativas como amanhã ou terça valem pela data local). Dia ou horário que só a atendente ou o modelo escolheu, faixa de horário sem hora exata ou pergunta ainda sem resposta é false. Sem booking, use false.',
+          'Em defers_to_team use true quando o rascunho não contém [HUMANO_SOLICITADO] e deixa uma pergunta ou um pedido da pessoa para a equipe, um responsável ou alguém do salão verificar, consultar, responder ou resolver depois (por exemplo, "a equipe precisa verificar essa oferta para você", "vou ver com a equipe e te retorno", "um responsável vai falar com você sobre o desconto"), de modo que a pessoa fica aguardando uma resposta da equipe. Use false quando o rascunho contém [HUMANO_SOLICITADO]; quando a equipe só vai confirmar o horário ou o encaixe de um agendamento em coleta, pendente ou registrado; quando diz que a equipe passa os dados de pagamento se houver algum pagamento; quando o valor ou o serviço é definido na avaliação presencial; e quando o rascunho responde por completo. Sem rascunho, use false.',
+          'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar (nome, “assistente virtual” ou equivalente) e sem pedir dados à pessoa; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
           draft, booking, current, name_evidence: rows, ...identity, business_name: businessName, calendar: calendarFacts(),
@@ -285,13 +287,14 @@ function createSalonHelpers(helpers, input, env, profile) {
         generationConfig: {
           temperature: 0, maxOutputTokens: 4000, responseMimeType: 'application/json',
           responseSchema: { type: 'OBJECT', required: ['allowed', 'evidence_id', 'existing_acknowledged', 'deposit_acknowledged', 'remove_suffix',
-            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated'], properties: {
+            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear'], properties: {
             allowed: { type: 'BOOLEAN' }, evidence_id: { type: 'STRING' }, existing_acknowledged: { type: 'BOOLEAN' },
             deposit_acknowledged: { type: 'BOOLEAN' },
             remove_suffix: { type: 'STRING' }, remove_prefix: { type: 'STRING' }, claims_registration: { type: 'BOOLEAN' },
             claims_availability: { type: 'BOOLEAN' }, price_unrequested: { type: 'BOOLEAN' }, price_request_quote: { type: 'STRING' },
             wrong_contact_name: { type: 'BOOLEAN' }, recipient_assumed: { type: 'BOOLEAN' }, first_visit_stated: { type: 'BOOLEAN' },
             booking_in_progress: { type: 'BOOLEAN' }, claims_cancellation: { type: 'BOOLEAN' }, shares_payment_or_contact: { type: 'BOOLEAN' }, style_violation: { type: 'BOOLEAN' }, name_implausible: { type: 'BOOLEAN' }, fact_mismatch: { type: 'BOOLEAN' }, closed_day: { type: 'BOOLEAN' }, skipped_registration: { type: 'BOOLEAN' }, wants_service_list: { type: 'BOOLEAN' }, slot_stated: { type: 'BOOLEAN' },
+            defers_to_team: { type: 'BOOLEAN' }, handoff_notice_clear: { type: 'BOOLEAN' },
           } },
         },
       },
@@ -524,6 +527,10 @@ function createSalonHelpers(helpers, input, env, profile) {
         'CONVITES PARA REMARCAR ENVIADOS PELA EQUIPE (dados do sistema): ' + JSON.stringify(facts(contact.invites)) + '.',
         'Se a mensagem atual responde a um convite, confirme a pessoa atendida quando houver dúvida. Um aceite permite coletar o novo dia e horário para essa pessoa, como novo pedido para a equipe confirmar. Uma recusa não altera nenhum agendamento. Não trate a resposta como alteração de outra reserva do mesmo WhatsApp.',
       ] : []),
+      'Além de reclamação e pedido explícito de atendente, use [HUMANO_SOLICITADO] quando algo da mensagem atual só a equipe pode responder ou resolver',
+      '(pergunta que o catálogo e as regras não respondem, pacote, promoção, desconto, exceção, ou assunto de um horário já marcado que as reservas informadas não resolvem).',
+      'Nesse caso, em uma ou duas frases curtas, sem se apresentar e sem perguntas, diga que passou a conversa para a equipe e que alguém vai responder por aqui;',
+      'se o assunto for uma reserva informada, cite serviço, dia e hora dela. Confirmar o horário de um agendamento em coleta não é passar para a equipe, e desistir de pedido pendente segue a tag de cancelamento.',
       'Nunca devolva [HUMANO_SOLICITADO] sem uma resposta visível ao cliente.',
     ].join(' ');
     const bookingContext = buildContext(false);
@@ -552,7 +559,12 @@ function createSalonHelpers(helpers, input, env, profile) {
     }) : [];
     const current = options.body.contents?.at(-1)?.parts?.map(part => part.text || '').join('');
     const visibleText = text => text.replace(/\[[^\]\r\n]*\]/gu, '').trim();
-    const withHandoff = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, text + ' [HUMANO_SOLICITADO]');
+    const handoffTag = /\[HUMANO_SOLICITADO\]/iu;
+    const tagged = text => (handoffTag.test(text) ? text : text + ' [HUMANO_SOLICITADO]');
+    const withHandoff = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, tagged(text));
+    // O rascunho passava a conversa para a equipe: qualquer reescrita dele mantém a transferência (antes a marcação se perdia).
+    const draftHandoff = handoffTag.test(draft);
+    const handoffNotice = 'A conversa vai para a equipe neste turno. Em uma ou duas frases curtas, sem perguntas, diga que passou a conversa para a equipe e que alguém vai responder por aqui; não se apresente nem repita a saudação. Se o assunto for uma reserva informada nas regras, cite serviço, dia e hora dela. Não escreva tag: o sistema faz a transferência.';
     const plainReply = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, text);
     const noUnrequestedPrice = 'O rascunho anterior citava preço ou valor que a pessoa não pediu. Não cite preço, valor nem duração. Responda só ao que a pessoa disse ou comentou, em no máximo três frases curtas. Se ela quer fazer o serviço, conduza ao próximo dado do pedido ou à avaliação necessária com uma pergunta curta. Não cite o nome do salão.';
     // Último recurso técnico: texto visível do tenant (ou padrão do código) e revisão da equipe. Nunca a tag sozinha.
@@ -566,11 +578,14 @@ function createSalonHelpers(helpers, input, env, profile) {
     });
     // Geração de uma mensagem ao cliente fora do caminho do registro. Passa pelo mesmo revisor e pela guarda de preço do rascunho.
     // required: dados que o sistema confere literalmente no texto escrito pelo Gemini. Devolve { response } ou { technicalOnly }.
-    const generate = async (guidance = '', required = []) => {
+    // handoff: a mensagem é o aviso de passagem para a equipe; o revisor a confere já com a transferência e ela volta com a marcação.
+    // Sem handoff, um texto que deixa a resposta para a equipe (defers_to_team) também volta com a transferência.
+    const generate = async (guidance = '', required = [], handoff = false) => {
       let technicalOnly = true;
       const repairInstruction = 'Nenhum pedido foi gravado neste turno. Ignore qualquer regra anterior que mande devolver somente a tag de registro, registrar ou encerrar sem texto, e NÃO devolva tag de nenhum tipo: a resposta precisa ser uma mensagem visível. Responda à mensagem atual, sem afirmar que perdeu mensagens e sem repetir perguntas sobre dados já fornecidos. Se faltar um dado para o pedido atual, pergunte apenas por ele. Se houver uma faixa, peça o horário exato. Se for apenas agradecimento, responda a ele sem repetir o recibo.'
         + (existingFacts.length ? ' Se a mensagem atual tratar de agendamento, cite serviço, dia e hora da reserva existente informada nas regras e não prometa mudança nem disponibilidade.' : '')
-        + (guidance ? ' ' + guidance : '');
+        + (guidance ? ' ' + guidance : '')
+        + (handoff ? ' ' + handoffNotice : '');
       const repairParts = [{ ...parts[0], text: instruction + '\n\n' + buildContext(true) }, ...parts.slice(1), namesPart];
       for (const retry of [false, true]) {
         const repaired = await geminiExtra({
@@ -591,7 +606,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           if (failure === 'repair_tag' || failure === 'repair_data_missing') technicalOnly = false;
           continue;
         }
-        const verdict = await review(options, text, null, current, [], identityContext);
+        const handing = handoff || handoffTag.test(text);
+        const verdict = await review(options, handing ? tagged(text) : text, null, current, [], identityContext);
         if (verdict?.allowed !== true) {
           note(verdict ? 'repair_review_rejected' : 'repair_review_unavailable');
           if (verdict) technicalOnly = false;
@@ -620,6 +636,12 @@ function createSalonHelpers(helpers, input, env, profile) {
           technicalOnly = false;
           continue;
         }
+        // Aviso de passagem para a equipe precisa dizer que a equipe responde por aqui; campo fora do contrato não libera.
+        if (handing && verdict.handoff_notice_clear !== true) {
+          note('repair_handoff_notice');
+          technicalOnly = false;
+          continue;
+        }
         const audit = await priceAudit(options, text, verdict.price_request_quote);
         lastPriceAuditKind = audit.ok ? '' : audit.kind;
         if (!audit.ok) {
@@ -628,17 +650,22 @@ function createSalonHelpers(helpers, input, env, profile) {
           if (audit.kind !== 'unavailable') technicalOnly = false;
           continue;
         }
-        return { response: repaired };
+        // Texto que deixa a pergunta ou o pedido para a equipe (regressão 03/12, "Ok" respondido): a conversa vai para a equipe.
+        const deferred = !handing && !/\[CATALOGO_COMPLETO/iu.test(text) && verdict.defers_to_team === true;
+        if (deferred) note('team_deferral_handoff');
+        if (!handing && !deferred) return { response: repaired };
+        return { response: messageResponse(repaired, { ...alternative, finishReason: 'STOP' }, tagged(text)) };
       }
       return { technicalOnly };
     };
     // lastResortKey: texto do cadastro próprio do caso (ex.: dia fechado) usado quando a reescrita falha, antes da equipe.
-    const fallback = async (reason, guidance = '', lastResortKey = '') => {
+    // handoff: a reescrita é o aviso de passagem para a equipe (padrão: o rascunho já passava a conversa).
+    const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff } = {}) => {
       note(reason);
-      const made = await generate(guidance);
+      const made = await generate(guidance, [], handoff);
       if (made.response) return finish('repaired', made.response);
       const lastResort = lastResortKey && typeof requestSettings?.[lastResortKey] === 'string' ? renderTemplate(lastResortKey) : '';
-      if (lastResort) return finish(reason + '_template', plainReply(lastResort));
+      if (lastResort) return finish(reason + '_template', handoff ? withHandoff(lastResort) : plainReply(lastResort));
       // A mensagem de erro de processamento fica restrita a falhas técnicas; reprovação de conteúdo vai à equipe com outro texto.
       return made.technicalOnly ? processingError()
         : finish('review_handoff', withHandoff(renderTemplate('review_handoff_template')));
@@ -852,6 +879,15 @@ function createSalonHelpers(helpers, input, env, profile) {
     }
     // Preço citado sem a pessoa pedir é leitura do Gemini (price_unrequested); o reparo reescreve a mensagem sem o valor.
     if (verdict.price_unrequested !== false) return fallback('price_unrequested', noUnrequestedPrice);
+    // Resposta que deixa a pergunta ou o pedido para a equipe (leitura do revisor) passa a conversa para a equipe; sem isso a
+    // equipe não era avisada e a IA respondia de novo ao "Ok" seguinte (regressão 03/12). Confirmar horário de pedido não conta.
+    const deferral = !draftHandoff && !tags.length && !/\[CATALOGO_COMPLETO/iu.test(draft) && verdict.defers_to_team === true;
+    // O aviso de passagem precisa dizer que a equipe responde por aqui, sem a atendente se apresentar (regressão 03/12);
+    // aviso confuso vira reescrita com a transferência. Campo fora do contrato não libera.
+    if ((draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
+      return fallback(draftHandoff ? 'handoff_notice_unclear' : 'team_deferral_unclear',
+        'O aviso anterior não deixava claro que a conversa foi passada para a equipe.', { handoff: true });
+    }
     // Saudação repetida e convite indevido são apontados pelo revisor; o adaptador só corta o trecho literal.
     const prefix = typeof verdict.remove_prefix === 'string' ? verdict.remove_prefix.trim() : '';
     const opening = /\p{L}{2}/u.test(prefix) && draft.startsWith(prefix) ? draft.slice(prefix.length).trimStart() : '';
@@ -865,6 +901,10 @@ function createSalonHelpers(helpers, input, env, profile) {
     lastPriceAuditKind = audit.ok ? '' : audit.kind;
     if (audit.ok) {
       const final = sanitizeTags(cut);
+      if (deferral) {
+        note('team_deferral_handoff');
+        return finish('team_deferral_handoff', withHandoff(final));
+      }
       const outcome = cut === draft ? 'passed' : cut.length < headless.length ? 'suffix_removed' : 'prefix_removed';
       return finish(outcome, final === draft ? response : messageResponse(response, candidate, final));
     }
