@@ -155,4 +155,11 @@ O push da `dev` (até `7bef5e7`) saiu antes, também autorizado. Antes de public
 - Os comandos da aba Integrações (`command_router.js`, `9c90dc3`) não estão em nenhum dos workflows exportados, nem no ar nem no local. Continuam pendentes de publicação, fora desta rodada.
 - Limitação: até 20h10 não havia execução registrada pela API desde a publicação para verificar com tráfego real.
 
+### Ações nos dados do I&C Salon (22h30–22h50, autorizadas pelo responsável)
+
+- **Conversa liberada para a IA:** estava em revisão desde 10h42, pelo `GEMINI_NETWORK_OR_TIMEOUT` do revisor. Ficou com o mesmo efeito do `resume_unattempted` de `magia_resolve_turn_review`, com as mesmas travas: sem resposta de atendente depois da revisão, sem entrega em andamento e com um único chamado aberto. A IA recebeu as 7 mensagens num lote só e respondeu às 22h33, sem erro. A resposta foi genérica: as mensagens eram 4 imagens e 3 PDFs de comprovante, e o motor do salão não leu o conteúdo. As duas outras conversas em revisão do salão tinham resposta de atendente e ficaram com a equipe. As 5 do NB Bronze, de outubro, não foram liberadas.
+- **Contato excluído da IA:** a pedido do responsável, o número da conversa acima entrou em `tenant_ai_excluded_contacts`, com `source` `painel_responsavel_2026-12-03_italo_ribeiro`, e `settings.contact_exclusion_enabled` foi ligado no `ic_salon`. Conferido com `magia_contact_exclusion_status`: esse contato é bloqueado (`contact_excluded`) e os outros 31 contatos dos últimos 3 dias seguem `not_excluded`.
+  - Efeitos de ligar a exclusão: um contato `@lid` sem telefone resolvido passa a ficar sem IA (nenhum no salão em 30 dias). Se a consulta à lista falhar, o turno fica sem resposta.
+  - Rollback: `contact_exclusion_enabled` de volta para `false` no `ic_salon`, ou apagar a linha da lista.
+
 Rollback: os JSON completos dos workflows no ar antes da troca estão em `Desktop\backup_n8n_no_ar_2026-12-03_2007`, com `receipts.json`. Os recibos também estão em `.local/deploy_backups/core-rharo-*`. Para reverter, devolva o `jsCode` do nó "CORE \| Motor conversacional" a partir do backup e reative o workflow.
