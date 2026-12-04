@@ -241,6 +241,15 @@ Comportamento:
 
 **Limitação.** Uma resposta com a frase reprovada reformulada com outras palavras não é pega pela comparação de texto. Para esse caso vale só a instrução da revisão e a segunda auditoria.
 
+**22:25 UTC, mesma falha na revisão.** Na pergunta "Qual é o preço do bronzeamento?", a resposta caiu na contingência com `AUDIT_UNSUPPORTED_ASSERTION:service`.
+- **Primeira resposta.** O catálogo estava anexado, e a frase "Temos várias opções lindas de bronzeamento…" foi reprovada como `service` sem fonte.
+- **Revisão.** Repetiu a resposta **idêntica**, porque recebia só o código da falha, e não a frase. É a falha que `aaf902e` corrige.
+- **Simulador com o Gemini real, código do `dev`:**
+  - Aprovado de primeira: catálogo anexado, sem contingência.
+  - Desta vez o auditor classificou a mesma frase como `conversational`. O caminho da revisão não foi exercitado nesta rodada; ele foi validado no teste do caso das 21:55.
+- **Desfecho.** O caso fica coberto pela mesma publicação pendente do CORE.
+- **Limitação.** O auditor varia ao classificar frases genéricas que resumem o catálogo anexado. Não mexi nisso.
+
 ## Pendentes de decisão do responsável (04/12)
 
 - **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
