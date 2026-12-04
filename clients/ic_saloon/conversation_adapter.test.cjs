@@ -1126,16 +1126,18 @@ test('resposta aprovada que deixa a pergunta para a equipe passa a conversa; con
 // Caso real de 03/12 (I&C Salon, Pricila, com horário marcado): a IA passou para a equipe, mas se apresentou e não disse que a
 // equipe responderia por aqui.
 test('aviso de passagem para a equipe sem clareza é reescrito e a conversa continua indo para a equipe', async () => {
-  const weak = 'Oi! Eu sou a assistente virtual do salão e estou aqui para ajudar. [HUMANO_SOLICITADO]';
-  const clear = 'Passei sua conversa para a equipe, que vai responder por aqui sobre o seu horário de sábado, às 10h.';
+  const weak = 'Boa tarde! Sou a integrante mais nova da equipe e estou aqui para ajudar. [HUMANO_SOLICITADO]';
+  const clear = 'Boa tarde! Passei sua conversa para a equipe, que vai responder por aqui sobre adiantar o seu horário de sábado.';
   const verdict = body => ({ ...okVerdict, handoff_notice_clear: body.draft !== weak });
-  const currentText = 'Oi, tenho horário marcado sábado e preciso falar com alguém';
+  const currentText = 'Oii boa tarde\n\nEstou com horário marcado para sábado\n\nConsegue me adiantar para amanhã?';
   const result = await run({ currentText, draft: weak, verdict, repairs: [clear] });
   assert.equal(result.text, clear + handoff);
   assert.equal(result.diagnostics.adapter_trail[0], 'handoff_notice_unclear');
   const guidance = result.generations.at(-1).map(p => p.text).join(' ');
   assert.match(guidance, /passou a conversa para a equipe/);
   assert.match(guidance, /não se apresente/);
+  const system = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
+  assert.match(system, /sou a integrante mais nova da equipe/);
   // O reparo é revisado já com a transferência, para o revisor conferir o aviso.
   assert.match(result.reviews.at(-1).draft, /\[HUMANO_SOLICITADO\]$/);
   // Reescrita que insiste no aviso confuso: texto da equipe, com a transferência.

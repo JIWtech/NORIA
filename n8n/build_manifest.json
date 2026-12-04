@@ -27,7 +27,7 @@
     "n8n/sources/joyeria_extension.js": "78a3ab12b7908022bf48ada62cfd84e8646ce35c03ad67562273b60a9711eb31",
     "clients/ic_saloon/salon_engine.js": "96b8fe1f4b5d84f3c1cc1a4496d4f5a99077f3a6b1a3795828b9a2b24d05c90c",
     "clients/ic_saloon/tenant_profiles.cjs": "43cd03b7e3b8cd6d5e0e03f0f1d08c6e13c278e4df363fc1eb8d652c2b35c976",
-    "clients/ic_saloon/conversation_adapter.cjs": "8420ea04ef2b7f06d286d86962407116c09eeea319b22851ef0179d373c08cb4",
+    "clients/ic_saloon/conversation_adapter.cjs": "2704361e011b68426b512585c6e59ad4cad05f7cde72af9800966e92c5affaf8",
     "clients/ic_saloon/conversation_route.cjs": "e14bd831aa764a8356ccacf7b8a7c2432512b4074e57b6e9468075aaf2d068ed",
     "scripts/lib/retail_region.cjs": "bd571315545e30d1369940531c5e18347b056afc68711b9965ff65dcb51f35c6",
     "scripts/turn_queue_operational_bridge.cjs": "b2f7f8f666b737e0860eebb590b893b6c18cf848675a93d812259b4326d2ec99",
