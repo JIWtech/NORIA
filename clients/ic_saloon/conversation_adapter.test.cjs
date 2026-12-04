@@ -1476,3 +1476,19 @@ test('salon_engine.js reserveGeminiExtraCall usa o prefixo do lease extra do per
   ].join('\n'));
   await assert.rejects(standalone({}), /GEMINI_RATE_CONTROL_UNAVAILABLE/);
 });
+
+test('regras de faixa de horário e handoff proíbem converter faixa em hora exata no prompt principal, no reparo e no revisor', async () => {
+  const result = await run({
+    currentText: 'Quero saber o preço e marcar pra sexta depois das 3h [HUMANO_SOLICITADO]',
+    draft: 'Passei para a equipe. [HUMANO_SOLICITADO]',
+    verdict: { ...okVerdict, handoff_notice_clear: false },
+    repairs: ['Passei a conversa para a equipe, que vai responder por aqui.'],
+  });
+  const principalSystem = result.generations[0].map(p => p.text).join('\n');
+  assert.match(principalSystem, /nunca emita a tag de registro nem converta uma faixa em um horário exato/);
+  const repairSystem = result.generations.at(-1).map(p => p.text).join('\n');
+  assert.match(repairSystem, /acolher brevemente uma reclamação pode/);
+  assert.match(repairSystem, /sem transformar faixa de horário/);
+  const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
+  assert.match(reviewSystem, /converte uma faixa ou turno dito pela pessoa.*em um horário específico que ela não escolheu/);
+});
