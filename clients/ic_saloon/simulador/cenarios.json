@@ -9,5 +9,7 @@
   "fora_do_catalogo": ["Vocês fazem tatuagem de sobrancelha?"],
   "falar_com_humano": ["Quero falar com uma pessoa, por favor"],
   "agendamento_completo": ["Quero marcar pé e mão no sábado às 10h. Meu nome é Maria Souza e é a primeira vez que vou aí"],
-  "agendamento_em_etapas": ["Quero marcar uma escova", "Pode ser sexta às 15h, meu nome é Ana Paula Lima, já fui aí antes"]
+  "agendamento_em_etapas": ["Quero marcar uma escova", "Pode ser sexta às 15h, meu nome é Ana Paula Lima, já fui aí antes"],
+  "pacote_oferecido": [["Oi, boa tarde", "Me ofereceram um pacote de sessões aí no salão", "Seria esse pacote, ainda vale?"]],
+  "adiantar_horario_marcado": [["Oii boa tarde", "Estou com horário marcado para sábado", "Consegue me adiantar para amanhã?"]]
 }
