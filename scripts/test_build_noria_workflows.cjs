@@ -63,27 +63,24 @@ try {
   fs.rmSync(out, { recursive: true, force: true });
 }
 
-test('um perfil extra em tenant_profiles gera o workflow e a rota sem nenhuma outra edição no build', () => {
+const profilesModule = require('../clients/ic_saloon/tenant_profiles.cjs');
+
+// Roda o gerador em memória (vm), sem gravar no repositório. extraProfiles entra em TENANT_PROFILES; hidden lista exports
+// (caminhos relativos) tratados como ausentes, como num checkout sem a pasta n8n/workflows, que fica fora do git.
+function buildInMemory({ extraProfiles = {}, hidden = [] } = {}) {
   const builderPath = path.join(root, 'scripts/build_noria_workflows.cjs');
   const builder = fs.readFileSync(builderPath, 'utf8');
   const builderRequire = createRequire(builderPath);
-  const profilesModule = require('../clients/ic_saloon/tenant_profiles.cjs');
-  const extraProfile = Object.freeze({
-    tenant_id: 'cccccccc-1111-4222-8333-444444444444',
-    tenant_slug: 'extra_teste',
-    instance: 'inst_extra',
-    label: 'EXTRA TESTE',
-    extra_lease_prefix: 'extra_teste_extra:',
-    workflow_id: 'WfExtraTeste1234',
-    workflow_name: 'NORIA EXT | Extra Teste | Atendimento e Agendamentos',
-    workflow_file: 'n8n/workflows/NORIA-EXT-Extra-Teste--WfExtraTeste1234.json',
-  });
   const writes = new Map();
   const fileKey = file => path.resolve(String(file));
+  const hiddenKeys = new Set(hidden.map(relative => fileKey(path.join(root, relative))));
   const virtualFs = {
-    existsSync: file => writes.has(fileKey(file)) || fs.existsSync(file),
+    existsSync: file => writes.has(fileKey(file)) || (!hiddenKeys.has(fileKey(file)) && fs.existsSync(file)),
     readFileSync(file, options) {
-      if (!writes.has(fileKey(file))) return fs.readFileSync(file, options);
+      if (!writes.has(fileKey(file))) {
+        if (hiddenKeys.has(fileKey(file))) throw Object.assign(Error('ENOENT (ausente no teste): ' + file), { code: 'ENOENT' });
+        return fs.readFileSync(file, options);
+      }
       const bytes = writes.get(fileKey(file));
       const encoding = typeof options === 'string' ? options : options?.encoding;
       return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
@@ -95,13 +92,46 @@ test('um perfil extra em tenant_profiles gera o workflow e a rota sem nenhuma ou
     console: { log() {}, warn() {} },
     require: name => name === 'node:fs' ? virtualFs
       : name === '../clients/ic_saloon/tenant_profiles.cjs'
-        ? { ...profilesModule, TENANT_PROFILES: Object.freeze({ ...profilesModule.TENANT_PROFILES, extra_teste: extraProfile }) }
+        ? { ...profilesModule, TENANT_PROFILES: Object.freeze({ ...profilesModule.TENANT_PROFILES, ...extraProfiles }) }
         : builderRequire(name),
   }, { filename: builderPath, timeout: 15000 });
+  return { virtualFs, read: relative => JSON.parse(virtualFs.readFileSync(path.join(root, relative), 'utf8')) };
+}
 
-  const extraWf = JSON.parse(virtualFs.readFileSync(path.join(root, extraProfile.workflow_file), 'utf8'));
+const nodeIds = workflow => workflow.nodes.map(node => [node.name, node.id]);
+
+// Regressão de 04/12: sem o export local do Rharo, o build criava ids de nó próprios e a publicação barrava
+// (NODE_ID_DRIFT), porque o Rharo no ar é cópia do I&C Salon com os mesmos ids. Sem export, a cópia mantém os ids do I&C.
+test('sem o export local, o workflow do Rharo sai com os ids de nó do I&C Salon, como no ar', () => {
+  const { ic_salon: salon, rharo } = profilesModule.TENANT_PROFILES;
+  const { read } = buildInMemory({ hidden: [rharo.workflow_file] });
+  const salonWf = read(salon.workflow_file);
+  const rharoWf = read(rharo.workflow_file);
+  assert.equal(rharoWf.id, rharo.workflow_id);
+  assert.equal(rharoWf.name, rharo.workflow_name);
+  assert.deepEqual(nodeIds(rharoWf), nodeIds(salonWf));
+  assert.deepEqual(rharoWf.connections, salonWf.connections);
+  assert.match(rharoWf.nodes.find(n => n.name === 'CORE | Motor conversacional').parameters.jsCode, /"tenant_slug":"rharo"/);
+});
+
+test('um perfil extra em tenant_profiles gera o workflow e a rota sem nenhuma outra edição no build', () => {
+  const extraProfile = Object.freeze({
+    tenant_id: 'cccccccc-1111-4222-8333-444444444444',
+    tenant_slug: 'extra_teste',
+    instance: 'inst_extra',
+    label: 'EXTRA TESTE',
+    extra_lease_prefix: 'extra_teste_extra:',
+    workflow_id: 'WfExtraTeste1234',
+    workflow_name: 'NORIA EXT | Extra Teste | Atendimento e Agendamentos',
+    workflow_file: 'n8n/workflows/NORIA-EXT-Extra-Teste--WfExtraTeste1234.json',
+  });
+  const { virtualFs, read } = buildInMemory({ extraProfiles: { extra_teste: extraProfile } });
+
+  const extraWf = read(extraProfile.workflow_file);
   assert.equal(extraWf.id, extraProfile.workflow_id);
   assert.equal(extraWf.name, extraProfile.workflow_name);
+  // Workflow novo também é cópia do I&C Salon: mesmos ids de nó, que só precisam ser únicos dentro do workflow.
+  assert.deepEqual(nodeIds(extraWf), nodeIds(read(profilesModule.TENANT_PROFILES.ic_salon.workflow_file)));
   const extraCode = extraWf.nodes.find(n => n.name === 'CORE | Motor conversacional')?.parameters?.jsCode || '';
   assert.match(extraCode, /"tenant_slug":"extra_teste"/);
   assert.match(extraCode, /"extra_lease_prefix":"extra_teste_extra:"/);

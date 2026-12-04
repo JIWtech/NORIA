@@ -649,6 +649,9 @@ const salonTemplate = JSON.parse(readWorkflowFile(salonProfile.workflow_file));
 const cloneJson = value => JSON.parse(JSON.stringify(value));
 for (const profile of OWN_ENGINE_PROFILES) {
   const exists = fs.existsSync(outPath(profile.workflow_file)) || fs.existsSync(path.join(root, profile.workflow_file));
+  // Sem o export local (fora do git), o workflow do perfil é cópia do I&C Salon com os mesmos ids de nó, como o Rharo no
+  // ar: ids de nó só precisam ser únicos dentro do workflow, e ids diferentes dos do ar barram a publicação
+  // (NODE_ID_DRIFT em scripts/publish_exports_by_id.cjs).
   const workflow = profile.tenant_slug === salonProfile.tenant_slug
     ? cloneJson(salonTemplate)
     : exists
@@ -657,10 +660,7 @@ for (const profile of OWN_ENGINE_PROFILES) {
           id: profile.workflow_id,
           name: profile.workflow_name,
           active: salonTemplate.active ?? true,
-          nodes: salonTemplate.nodes.map(node => ({
-            ...cloneJson(node),
-            id: deterministicNodeId('noria-' + profile.tenant_slug, node.name),
-          })),
+          nodes: cloneJson(salonTemplate.nodes),
           connections: cloneJson(salonTemplate.connections),
           settings: cloneJson(salonTemplate.settings),
         };

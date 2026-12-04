@@ -137,7 +137,8 @@ Backup do que estava no ar antes de publicar, com os 10 workflows e um manifesto
   produção.
 - O export local do Rharo (`n8n/workflows/`, fora do git) tinha sido regenerado com ids de nó determinísticos, que não
   batem com o Rharo no ar, copiado do I&C. A conferência barrou a publicação (`NODE_ID_DRIFT`). Os dois ids foram
-  alinhados com os do ar no export local. O build gera de novo os ids errados se o arquivo sumir.
+  alinhados com os do ar no export local. Corrigido depois no build: sem o export, o workflow do perfil sai com os ids
+  de nó do I&C, como o Rharo no ar (`scripts/test_build_noria_workflows.cjs`).
 
 ## Implantação (04/12, autorizada pelo responsável)
 
