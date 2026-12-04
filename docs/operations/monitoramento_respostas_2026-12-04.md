@@ -251,3 +251,19 @@ Comportamento:
   Afrouxar o auditor para aceitar qualquer catálogo anexado deixaria passar respostas que não atendem a perguntas específicas. Por isso não corrigi.
 
   **Falta decidir:** se "fita/bronze de fita" designa os bronzes (e quais serviços), cadastrar esse vocabulário no tenant. Para isso, a EXT precisa de suporte a sinônimos por serviço e o Supabase de produção precisa ser alterado; as duas coisas exigem autorização.
+
+  **Atualização, 17:13–17:16 UTC.** Outras clientes, já atendidas pela equipe, pediram "valores das fitas" e o contato "pra fitas de bronze", e uma disse "achei que vendia". Isso indica que "fitas" pode ser **produto** (a fita adesiva da marquinha) e não os serviços de bronze. Na mesma janela, "Qual valor do morango" recebeu só o menu, outro termo fora do catálogo. A decisão continua com o responsável.
+- **"Bronze na máquina reservada", 17:06 UTC.** A cliente perguntou "qual o valor do bronze na máquina reservada?" e recebeu o Bronze **Clássico**, que é de sala compartilhada. Ela respondeu "eu gostaria em sala individual" e recebeu só o Comfort, sem o Premium, que também é em sala individual. A cliente seguiu e reservou o Comfort.
+
+  **Causa.** A interpretação (`services_semantic_intent`) recebe de cada serviço só o id e o nome, mas a característica pedida está na descrição do catálogo ("Sala compartilhada" no Clássico, "sala individual" no Premium e no Comfort). Reproduzido no simulador: sem a descrição, a interpretação marca os três bronzes na máquina.
+
+  **Tentativa de correção, não aprovada e não publicada.**
+  - `servicesSemanticCatalog` passa à interpretação a descrição resumida de cada serviço (até 300 caracteres).
+  - Uma regra nova manda marcar todos os serviços cuja descrição tem a característica pedida, e nunca os que a contradizem.
+  - Teste novo; serviços 77/77; contato automático 37/37; `validate_noria_release` com 1137 aprovados e 0 falhas; anti-hardcode OK.
+  - Gemini real, três rodadas: (1) com só a descrição, ainda marcou o Clássico; (2) e (3), com a regra explícita, excluíram o Clássico mas marcaram **só o Comfort**, deixando o Premium de fora.
+  - A resposta segue incompleta, então nada foi publicado. O trabalho está no stash `wip(core): descrição do catálogo na interpretação de serviços` (`git stash list`), fora do `dev`.
+
+  **Falta decidir:** como responder quando a cliente pede por característica:
+  - a EXT agrupa os serviços pela característica, a partir de dado cadastrado no tenant;
+  - ou a IA pergunta qual serviço, listando as opções.
