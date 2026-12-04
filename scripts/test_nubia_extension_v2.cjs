@@ -487,3 +487,84 @@ test('serviço sem evidência é ignorado: o pedido segue, sem o serviço presum
     assert.equal(d.status, 'refused');
   }
 });
+
+test('booking_rules libera políticas, taxas e regras de agendamento sem vazar chave Pix', async () => {
+  const settings = baseSettings();
+  settings.payment.pix_key = 'chave-teste';
+  settings.payment.pix_holder = 'Titular Teste';
+  settings.payment.accepted_payment_methods = ['pix', 'cartao'];
+  settings.business_facts.fees = { horario_especial: 10 };
+  settings.business_facts.policies = ['Agende um horário com antecedência.', 'Sinal de 50% para confirmação.'];
+  settings.approved_messages.blocks.blk_regras = { text: 'Regras gerais de agendamento', service_ids: [], topics: ['booking_rules'] };
+
+  const req = { primary_intent: 'info_inquiry', info_requests: [{ topic: 'booking_rules', service_ids: [], evidence_ids: ['m1'] }] };
+  const d = (await run({ settings, semantic: req })).commercial_decision;
+  assert.equal(d.status, 'ok');
+  assert.ok(d.actions.present_information.topics.includes('booking_rules'));
+  assert.ok(d.approved_blocks.some(b => b.key === 'blk_regras'));
+  const fact = id => d.facts.find(f => f.fact_id === id)?.value;
+  assert.equal(fact('scheduling.enabled'), undefined, 'não deve emitir flag técnica scheduling.enabled');
+  assert.equal(fact('payment.deposit_percentage'), '50');
+  assert.equal(fact('payment.accepted_methods'), 'pix,cartao');
+  assert.equal(fact('fee.horario_especial'), '10.00');
+  assert.equal(fact('policy.0'), 'Agende um horário com antecedência.');
+  assert.equal(fact('policy.1'), 'Sinal de 50% para confirmação.');
+  assert.equal(fact('payment.pix_key'), undefined, 'booking_rules não deve expor chave Pix');
+  assert.equal(fact('payment.pix_holder'), undefined);
+
+  const clar = (await run({ settings, semantic: { ...req, confidence: 'medium', conversation: { topic_change: false, requires_clarification: true } } })).commercial_decision;
+  assert.ok(clar.facts.some(f => f.fact_id === 'policy.0'));
+  assert.ok(clar.facts.some(f => f.fact_id === 'payment.deposit_percentage' && f.value === '50'));
+
+  const low = (await run({ settings, semantic: { ...req, confidence: 'low', conversation: { topic_change: false, requires_clarification: true } } })).commercial_decision;
+  assert.ok(!low.facts.some(f => f.fact_id === 'policy.0'));
+  assert.ok(!low.actions.present_information.topics.includes('booking_rules'));
+});
+
+test('what_to_bring e preparation com serviço escolhido fazem fallback entre bring_message e before_message', async () => {
+  const settings = baseSettings();
+  settings.approved_messages.blocks.blk_solar = { text: 'Itens do sol', service_ids: [] };
+  settings.approved_messages.blocks.blk_invalido = { text: 'Preparo R$ 999,00', service_ids: [] };
+  settings.business_facts.service_guidance.g_human.bring_message = 'blk_solar';
+  delete settings.business_facts.service_guidance.g_human.before_message;
+
+  const d1 = (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'what_to_bring', service_ids: ['svc_a'], evidence_ids: ['m1'] }] } })).commercial_decision;
+  assert.ok(d1.actions.present_information.block_keys.includes('blk_prep'));
+
+  const d2 = (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'preparation', service_ids: ['svc_sun'], evidence_ids: ['m1'] }] } })).commercial_decision;
+  assert.ok(d2.actions.present_information.block_keys.includes('blk_solar'));
+
+  settings.business_facts.service_guidance.g_ai.before_message = 'blk_invalido';
+  const d3 = (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'what_to_bring', service_ids: ['svc_a'], evidence_ids: ['m1'] }] } })).commercial_decision;
+  assert.ok(!d3.actions.present_information.block_keys.includes('blk_invalido'));
+});
+
+test('what_to_bring e preparation sem serviço escolhido emitem orientações por modalidade a partir de service_guidance e catálogo ativo', async () => {
+  const settings = baseSettings();
+  settings.approved_messages.blocks.blk_solar = { text: 'Itens do sol', service_ids: [] };
+  settings.business_facts.service_guidance = {
+    g_ai: { services: ['svc_a', 'svc_off'], bring: ['Toalha escura', 'Óculos'], before: ['Chegar 15 min antes'], before_message: 'blk_prep' },
+    g_human: { services: ['svc_sun'], bring: ['Lençol', 'Protetor facial'], before: ['Pele limpa'], bring_message: 'blk_solar' },
+  };
+
+  const ask = topic => ({ primary_intent: 'info_inquiry', info_requests: [{ topic, service_ids: [], evidence_ids: ['m1'] }] });
+  const d = (await run({ settings, semantic: ask('what_to_bring') })).commercial_decision;
+  assert.ok(d.actions.present_information.notes.includes('SERVICE_REQUIRED'));
+  assert.deepEqual(d.actions.present_information.block_keys, []);
+  const fact = id => d.facts.find(f => f.fact_id === id)?.value;
+  assert.equal(fact('guidance.g_ai.services'), 'A');
+  assert.equal(fact('guidance.g_ai.bring'), 'Toalha escura; Óculos');
+  assert.equal(fact('guidance.g_human.services'), 'S');
+  assert.equal(fact('guidance.g_human.bring'), 'Lençol; Protetor facial');
+
+  const clar = (await run({ settings, semantic: { ...ask('what_to_bring'), confidence: 'medium', conversation: { topic_change: false, requires_clarification: true } } })).commercial_decision;
+  assert.ok(clar.facts.some(f => f.fact_id === 'guidance.g_ai.bring'));
+  assert.ok(clar.facts.some(f => f.fact_id === 'guidance.g_human.bring'));
+
+  const low = (await run({ settings, semantic: { ...ask('what_to_bring'), confidence: 'low', conversation: { topic_change: false, requires_clarification: true } } })).commercial_decision;
+  assert.ok(!low.facts.some(f => f.fact_id.startsWith('guidance.')));
+
+  delete settings.business_facts.service_guidance.g_human;
+  const single = (await run({ settings, semantic: ask('preparation') })).commercial_decision;
+  assert.ok(single.actions.present_information.block_keys.includes('blk_prep'));
+});

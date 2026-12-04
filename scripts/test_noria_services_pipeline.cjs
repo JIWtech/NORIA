@@ -1192,3 +1192,120 @@ test('preparo preserva ad_context no envelope intermediário', () => {
   const envelope = prepare.slice(prepare.lastIndexOf("contract: 'noria_intermediate_services_turn_v1'"));
   assert.match(envelope, /\bad_context\b/);
 });
+
+test('runServicesTurnPrepare inclui orientação de booking_rules somente quando declarado no vocabulário da EXT', async () => {
+  const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const prepareText = ast.statements.filter(ts.isFunctionDeclaration).find(n => n.name.text === 'runServicesTurnPrepare').getText(ast);
+  assert.doesNotMatch(prepareText, /servicesSemanticRules/, 'não depende de helper externo fora de runServicesTurnPrepare');
+
+  const captured = [];
+  const baseRules = ['regra_base'];
+  const core = loadCore(['runServicesTurnPrepare', 'servicesSemanticSchema'], {
+    SERVICES_SEMANTIC_RULES: baseRules,
+    normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: 'oi' }], token: 'tok-1' },
+    chatId: '5500@s.whatsapp.net', tenantSlug: 'nubia', tenantBusinessRules: {},
+    inputJson: { noria_extension: 'nubia', tenant_id: TENANT },
+    pipelineIdentity: () => ({ session_id: 's1', tenant_id: TENANT, instance: 'inst', request_id: 'm1:tok-1', turn_token: 'tok-1' }),
+    settingsFor: () => ({ ai_enabled: true }),
+    pipelineLoopGuardConfig: () => ({ window_minutes: 60 }),
+    pipelineLoopGuardTrip: async () => null, transcribeTurnAudio: async () => {}, usageGate: () => ({ allowed: true }),
+    loadCatalogContext: async () => ({ matches: [{ external_id: 'svc1', name: 'Serviço' }] }),
+    servicesLoadReservations: async () => [], servicesPaymentCommand: () => null,
+    buildDateContext: () => ({}), servicesMessageLocalDate: () => '2026-12-04', turnAdContext: () => null,
+    pipelineContactRepetition: () => ({ window_minutes: 60 }), pipelineRecentlyIgnoredBusinesses: () => [],
+    pipelineWithContactContext: (schema, rules) => ({ schema, rules }),
+    pipelineSemanticMessage: item => item,
+    pipelineAutomatedContact: () => ({ verdict: null }),
+    servicesGeminiJson: async (_c, _l, _p, _s, rules) => { captured.push(rules); return { value: {}, model: 'm', usage: {} }; },
+  });
+  const makePipe = topics => ({
+    contract_version: '2.0', semantic_contract: 'sem_v1',
+    semantic_vocabulary: { intents: ['a'], roles: ['b'], topics, dispositions: ['d'], ambiguity_kinds: ['e'], confidence: ['f'] },
+  });
+  await core.runServicesTurnPrepare({ tenant: { id: TENANT } }, makePipe(['price', 'payment_terms']), [], { raw_payload: {} }, {});
+  assert.deepEqual(captured[0], baseRules);
+  assert.equal(captured[0].some(line => /booking_rules/.test(line)), false);
+
+  await core.runServicesTurnPrepare({ tenant: { id: TENANT } }, makePipe(['price', 'payment_terms', 'booking_rules']), [], { raw_payload: {} }, {});
+  assert.equal(captured[1].some(line => /booking_rules/.test(line)), true);
+});
+
+test('servicesComposeReply instrui incluir blocos autorizados em block_keys e auditoria aprova fatos policy.* e guidance.*', async () => {
+  let composeRules = [];
+  const env = { ...COMPOSE_CONSTS, ...AUDIT_CONSTS, inputJson: { semantic_intent: {} }, turn: { messages: [] },
+    buildDateContext: () => ({}), audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { composeRules = rules; return { value: { reply: 'ok', block_keys: [], claims: [] }, model: 'm' }; } };
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel',
+    'servicesAudit', 'servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], {
+    ...env, SERVICES_CLAIM_KINDS: ['fact', 'slot', 'reservation', 'payment', 'handoff', 'preparation'],
+    SERVICES_PREPARATION_PURPOSES: ['preparation', 'what_to_bring', 'general_info'],
+  });
+  await core.servicesComposeReply({}, { services: [], facts: [], actions: {}, approved_blocks: [{ key: 'catalogo' }] }, { reservation: {} }, [{ key: 'catalogo', text: 'Menu' }], null, []);
+  assert.ok(composeRules.some(line => /approved_blocks trouxer blocos autorizados/.test(line) && /block_keys/.test(line)));
+
+  const decision = {
+    facts: [
+      { fact_id: 'policy.0', value: 'Agendamento com horário marcado e sinal antecipado de 50%.' },
+      { fact_id: 'guidance.machine.bring', value: 'Toalha escura; Sabonete; Protetor solar para o rosto' },
+    ],
+    services: [], approved_blocks: [],
+  };
+  const execution = { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } };
+  const composition = {
+    reply: 'O atendimento é com horário marcado mediante sinal antecipado de 50%. Para a máquina, leve toalha escura, sabonete e protetor solar para o rosto.',
+    block_keys: [],
+    claims: [
+      { kind: 'fact', fact_id: 'policy.0', value: 'Agendamento com horário marcado e sinal antecipado de 50%.', date: '', time: '', status: '', block_key: '-' },
+      { kind: 'fact', fact_id: 'guidance.machine.bring', value: 'Toalha escura; Sabonete; Protetor solar para o rosto', date: '', time: '', status: '', block_key: '-' },
+    ],
+  };
+  assert.equal(core.servicesAudit({ composition, decision, execution, proof: null, semantic: { slots: {} }, blocks: [] }).status, 'approved');
+  const report = {
+    covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true,
+    assertions: [
+      { text: 'O atendimento é com horário marcado mediante sinal antecipado de 50%.', category: 'schedule', support: 'fact', reference: 'policy.0', quote: 'Agendamento com horário marcado e sinal antecipado de 50%.', polarity: 'affirms' },
+      { text: 'Para a máquina, leve toalha escura, sabonete e protetor solar para o rosto.', category: 'preparation', support: 'fact', reference: 'guidance.machine.bring', quote: 'Toalha escura; Sabonete; Protetor solar para o rosto', polarity: 'affirms' },
+    ],
+  };
+  assert.equal(core.servicesVerifySemanticReport(report, { decision, execution, proof: null, semantic: { slots: {} }, blocks: [] }).status, 'approved');
+});
+
+test('auditoria semântica aceita fato booleano com quote exato e continua rejeitando fato textual sem termos em comum; compositor preserva block_keys na revision', async () => {
+  const verify = loadCore(['servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], {
+    SERVICES_ASSERTION_CATEGORIES: ['schedule', 'conditions', 'conversational'],
+    SERVICES_SUPPORT_KINDS: ['fact', 'block', 'none'],
+    SERVICES_SUPPORT_RULES: { schedule: ['fact', 'block'], conditions: ['fact', 'block'], conversational: ['fact', 'block', 'none'] },
+  }).servicesVerifySemanticReport;
+  const base = {
+    decision: {
+      facts: [
+        { fact_id: 'booking.fee.after_17h.applies', value: 'true' },
+        { fact_id: 'policy.0', value: 'Tolerância de atraso de 5 minutos.' },
+      ],
+      approved_blocks: [],
+    },
+    execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } },
+    proof: null, semantic: { slots: {} }, blocks: [],
+  };
+  const boolOk = {
+    covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true,
+    assertions: [{ text: 'Existe acréscimo aplicável após o horário especial informado.', category: 'conditions', support: 'fact', reference: 'booking.fee.after_17h.applies', quote: 'true', polarity: 'affirms' }],
+  };
+  assert.equal(verify(boolOk, base).status, 'approved');
+  const mismatch = {
+    covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true,
+    assertions: [{ text: 'Aceitamos pagamento parcelado em doze vezes sem juros no boleto.', category: 'conditions', support: 'fact', reference: 'policy.0', quote: 'Tolerância de atraso de 5 minutos.', polarity: 'affirms' }],
+  };
+  assert.ok(verify(mismatch, base).failures.includes('AUDIT_ASSERTION_NOT_GROUNDED:conditions'));
+
+  let composeRules = [];
+  const env = {
+    ...COMPOSE_CONSTS, ...AUDIT_CONSTS, inputJson: { semantic_intent: {} }, turn: { messages: [] },
+    buildDateContext: () => ({}), audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { composeRules = rules; return { value: { reply: 'ok', block_keys: [], claims: [] }, model: 'm' }; },
+  };
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'], env);
+  await core.servicesComposeReply({}, { services: [], facts: [], actions: {}, approved_blocks: [] }, { reservation: {} }, [], null, []);
+  assert.ok(composeRules.some(line => /guidance\.\* ou policy\.\*/.test(line) && /claims \(kind fact\)/.test(line)));
+  assert.ok(composeRules.some(line => /preserve em block_keys os blocos autorizados/.test(line) && /uncovered_request/.test(line)));
+});

@@ -38,7 +38,7 @@ const ACTIONABLE_INTENTS = ['availability_request', 'booking_intent', 'slot_chan
   'payment_report', 'human_request', 'complaint'];
 const ROLES = ['mentioned', 'asked_about', 'compared', 'interested', 'selected', 'booking_target'];
 const ACTIONABLE_ROLES = ['interested', 'selected', 'booking_target'];
-const TOPICS = ['presentation', 'price', 'preparation', 'what_to_bring', 'general_info', 'catalog', 'location', 'payment_terms', 'health_or_safety', 'audience'];
+const TOPICS = ['presentation', 'price', 'preparation', 'what_to_bring', 'general_info', 'catalog', 'location', 'payment_terms', 'booking_rules', 'health_or_safety', 'audience'];
 const DISPOSITIONS = ['active', 'declined', 'closed_by_customer', 'resolved'];
 const CONFIDENCE = ['low', 'medium', 'high'];
 const AMBIGUITY_KINDS = ['service', 'date', 'time', 'unit', 'other'];
@@ -378,14 +378,34 @@ function resolveBlocks(topic, serviceIds) {
     const candidates = minimalBlocks(offerable);
     if (candidates.length === 1) add(candidates[0], 'catalog'); else notes.push(candidates.length ? 'AMBIGUOUS_APPROVED_BLOCK' : 'NO_CURRENT_CATALOG_BLOCK');
   } else if (topic === 'preparation' || topic === 'what_to_bring' || topic === 'general_info') {
-    if (!serviceIds.length) return { picked, notes: ['SERVICE_REQUIRED'] };
-    const field = topic === 'what_to_bring' ? 'bring_message' : 'before_message';
-    for (const id of serviceIds) for (const { group } of guidanceGroupsFor(id)) {
-      const blockKey = typeof group[field] === 'string' ? group[field] : '';
-      const block = validBlocks.get(blockKey);
-      if (block && !block.service_ids.length) add(block, topic, [id]);
+    const fields = topic === 'what_to_bring' ? ['bring_message', 'before_message'] : ['before_message', 'bring_message'];
+    const blockForGroup = group => {
+      for (const field of fields) {
+        const blockKey = typeof group[field] === 'string' ? group[field] : '';
+        const block = validBlocks.get(blockKey);
+        if (block && !block.service_ids.length) return block;
+      }
+      return null;
+    };
+    if (!serviceIds.length) {
+      const activeGroups = Object.values(guidance).filter(group => isObj(group) && Array.isArray(group.services)
+        && group.services.some(id => services.get(id)?.active));
+      const groupBlocks = activeGroups.map(group => ({ group, block: blockForGroup(group) }));
+      const uniqueKeys = uniq(groupBlocks.map(item => item.block?.key).filter(Boolean));
+      const allCoveredByOne = activeGroups.length > 0 && uniqueKeys.length === 1 && groupBlocks.every(item => item.block?.key === uniqueKeys[0]);
+      if (allCoveredByOne) {
+        const coveredIds = uniq(activeGroups.flatMap(group => group.services.filter(id => services.get(id)?.active)));
+        add(groupBlocks[0].block, topic, coveredIds);
+      } else {
+        notes.push('SERVICE_REQUIRED');
+      }
+    } else {
+      for (const id of serviceIds) for (const { group } of guidanceGroupsFor(id)) {
+        const block = blockForGroup(group);
+        if (block) add(block, topic, [id]);
+      }
+      if (!picked.length) notes.push('NO_GUIDANCE_BLOCK_FOR_SERVICES');
     }
-    if (!picked.length) notes.push('NO_GUIDANCE_BLOCK_FOR_SERVICES');
   }
   // Vínculo tópico -> bloco declarado pelo próprio tenant (approved_messages.blocks.<chave>.topics); nenhum nome de bloco vive no código.
   for (const block of validBlocks.values()) if (block.topics.includes(topic)) add(block, topic, serviceIds);
@@ -485,6 +505,20 @@ function addGuidanceHomeService(id) {
     }
   }
 }
+// Orientações por modalidade vindas de business_facts.service_guidance + catálogo ativo (usado quando não há bloco único aprovado).
+function addGuidanceFactsForGroups(topic, targetServiceIds = []) {
+  if (!['what_to_bring', 'preparation'].includes(topic)) return;
+  const listField = topic === 'what_to_bring' ? 'bring' : 'before';
+  for (const [groupId, group] of Object.entries(guidance)) {
+    if (!isObj(group) || !Array.isArray(group.services)) continue;
+    if (targetServiceIds.length && !group.services.some(id => targetServiceIds.includes(id))) continue;
+    const activeNames = group.services.filter(id => services.get(id)?.active).map(id => services.get(id).name).filter(Boolean);
+    const items = asStrings(group[listField]);
+    if (!activeNames.length || !items.length) continue;
+    addFact('guidance.' + groupId + '.services', activeNames.join(', '), 'business_facts.service_guidance+tenant_service_catalog');
+    addFact('guidance.' + groupId + '.' + listField, items.join('; '), 'business_facts.service_guidance');
+  }
+}
 
 // Serviços referenciados: validados contra o catálogo vivo; papel preservado, nunca promovido.
 const refIds = uniq([...v.services.map(r => r.service_id), ...v.info_requests.flatMap(r => r.service_ids)]);
@@ -533,7 +567,9 @@ if (informational) {
     // informações? | Qual valores" recebia só "qual serviço?", sem os valores.
     const genericCatalog = ['price', 'presentation', 'general_info', 'catalog'].includes(request.topic) && !request.service_ids.length && !v.services.length
       && !v.ambiguities.some(item => item.kind === 'service' && item.candidate_service_ids.length);
-    if (lowConfidence && !(v.confidence !== 'low' && (['location', 'payment_terms'].includes(request.topic) || genericCatalog)) && !ambiguousPrice) continue;
+    const genericGuidance = ['what_to_bring', 'preparation'].includes(request.topic) && !request.service_ids.length && !v.services.length
+      && !v.ambiguities.some(item => item.kind === 'service' && item.candidate_service_ids.length);
+    if (lowConfidence && !(v.confidence !== 'low' && (['location', 'payment_terms', 'booking_rules'].includes(request.topic) || genericCatalog || genericGuidance)) && !ambiguousPrice) continue;
     if (ambiguousPrice) {
       const candidateIds = uniq(v.ambiguities.flatMap(item => item.candidate_service_ids)).filter(id => services.get(id)?.active);
       const candidates = candidateIds.length && approvedUsable ? minimalBlocks(candidateIds) : [];
@@ -566,10 +602,20 @@ if (informational) {
       (Array.isArray(facts.policies) ? facts.policies : []).forEach((text, index) => typeof text === 'string' && addFact('policy.' + index, text, 'business_facts.policies'));
       const termsBlocks = resolveBlocks('payment_terms', usable);
       for (const block of termsBlocks.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
+    } else if (request.topic === 'booking_rules') {
+      if (paymentEnabled && depositPercentage !== null) addFact('payment.deposit_percentage', depositPercentage, 'settings.payment');
+      if (Array.isArray(payment.accepted_payment_methods)) addFact('payment.accepted_methods', payment.accepted_payment_methods.join(','), 'settings.payment');
+      for (const [feeKey, fee] of Object.entries(isObj(facts.fees) ? facts.fees : {})) if (Number.isFinite(Number(fee))) addFact('fee.' + feeKey, Number(fee).toFixed(2), 'business_facts.fees');
+      (Array.isArray(facts.policies) ? facts.policies : []).forEach((text, index) => typeof text === 'string' && addFact('policy.' + index, text, 'business_facts.policies'));
+      const rulesBlocks = resolveBlocks('booking_rules', usable);
+      for (const block of rulesBlocks.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
     } else {
       const resolved = resolveBlocks(request.topic, request.topic === 'catalog' ? [] : usable);
       for (const block of resolved.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
       A.present_information.notes.push(...resolved.notes);
+      if (['what_to_bring', 'preparation'].includes(request.topic) && !resolved.picked.length) {
+        addGuidanceFactsForGroups(request.topic, usable);
+      }
     }
   }
   A.present_information.service_ids = uniq(A.present_information.service_ids);
