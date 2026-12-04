@@ -9,6 +9,8 @@ const path = require('node:path');
 const {
   lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida,
 } = require('../lib/nucleo.cjs');
+const { carregarCopia } = require('../lib/fonte_dados.cjs');
+const { aplicarReviewModel } = require('../simular_tenant.cjs');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-test-'));
 const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
@@ -117,11 +119,47 @@ test('trava abandonada por processo que já terminou é descartada', () => {
 
 test('lê os argumentos do comando', () => {
   assert.deepEqual(lerArgumentos(['--tenant', 'noria', 'oi', 'preco']),
-    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null });
+    { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null, reviewModel: null });
   assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar', '--salvar', '--prompt', 'p.txt']),
-    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true, salvar: true, prompt: 'p.txt' });
+    { tenant: 'ic_salon', cenariosArquivo: 'c.json', nomes: [], semAtualizar: true, salvar: true, prompt: 'p.txt', reviewModel: null });
   assert.throws(() => lerArgumentos(['oi']), /SIM_TENANT_OBRIGATORIO/);
   assert.throws(() => lerArgumentos(['--tenant', 'NORIA;rm']), /SIM_TENANT_INVALIDO/);
+});
+
+test('lê e valida --review-model nas duas formas, ausência e erros', () => {
+  assert.equal(lerArgumentos(['--tenant', 'ic_salon']).reviewModel, null);
+  assert.equal(lerArgumentos(['--tenant', 'ic_salon', '--review-model', 'gemini-3.6-flash']).reviewModel, 'gemini-3.6-flash');
+  assert.equal(lerArgumentos(['--tenant', 'ic_salon', '--review-model=gemini-flash-latest']).reviewModel, 'gemini-flash-latest');
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model']), /SIM_REVIEW_MODEL_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model=']), /SIM_REVIEW_MODEL_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model', '--salvar']), /SIM_REVIEW_MODEL_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model', 'Gemini-3.6']), /SIM_REVIEW_MODEL_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model=gemini_3/flash']), /SIM_REVIEW_MODEL_INVALIDO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'ic_salon', '--review-model', '.gemini']), /SIM_REVIEW_MODEL_INVALIDO/);
+});
+
+test('aplicarReviewModel troca settings.review_model só em memória, sem alterar a cópia em disco', () => {
+  const dir = tmp();
+  const pasta = path.join(dir, 'ic_salon');
+  fs.mkdirSync(pasta, { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'copia.json'), JSON.stringify({
+    contrato: 'noria_simulador_copia_v1',
+    slug: 'ic_salon',
+    atualizado_em: '2026-12-03T12:00:00.000Z',
+    tabelas: { tenant_settings: [{ settings: { review_model: 'gemini-flash-latest' } }] },
+  }, null, 2));
+
+  const copia = carregarCopia({ slug: 'ic_salon', dir });
+  assert.equal(aplicarReviewModel(copia, null), '');
+  assert.equal(copia.tabelas.tenant_settings[0].settings.review_model, 'gemini-flash-latest');
+
+  assert.equal(aplicarReviewModel(copia, 'gemini-3.6-flash'), ' | REVISOR: gemini-3.6-flash');
+  assert.equal(copia.tabelas.tenant_settings[0].settings.review_model, 'gemini-3.6-flash');
+
+  const copiaEmDisco = carregarCopia({ slug: 'ic_salon', dir });
+  assert.equal(copiaEmDisco.tabelas.tenant_settings[0].settings.review_model, 'gemini-flash-latest');
+
+  assert.throws(() => aplicarReviewModel({ tabelas: {} }, 'gemini-3.6-flash'), /SIM_COPIA_SEM_SETTINGS/);
 });
 
 test('respeita options.timeout (limitado ao teto do núcleo) e falha com mensagem de timeout do n8n/axios', async () => {

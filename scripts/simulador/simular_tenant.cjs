@@ -4,7 +4,7 @@
 // Plano: docs/operations/plano_simulador_por_tenant.md.
 //
 // Uso:
-//   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar]
+//   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar] [--prompt arquivo] [--review-model modelo]
 //
 // Antes de simular, atualiza a cópia local do que está no ar (só GET, filtrado pelo tenant) em %USERPROFILE%\.noria-simulador.
 // Teto por execução: SIM_MAX_CHAMADAS (5), SIM_MAX_MENSAGENS (15), SIM_MAX_TOKENS (80000); para no primeiro 429.
@@ -53,6 +53,15 @@ function inserirHistorico(sessao, chatId, historico) {
   }
 }
 
+// --review-model: troca settings.review_model só em memória, sem mudar a cópia em disco nem produção.
+function aplicarReviewModel(copia, reviewModel) {
+  if (!reviewModel) return '';
+  const settings = copia?.tabelas?.tenant_settings?.[0]?.settings;
+  if (!settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
+  settings.review_model = reviewModel;
+  return ' | REVISOR: ' + reviewModel;
+}
+
 async function principal() {
   const args = lerArgumentos();
   const tenant = TENANTS[args.tenant];
@@ -82,6 +91,7 @@ async function principal() {
       settings.system_prompt = fs.readFileSync(path.resolve(args.prompt), 'utf8').replace(/\r\n/g, '\n').trim();
       avisoPrompt = ' | PROMPT CANDIDATO: ' + path.basename(args.prompt);
     }
+    const avisoRevisor = aplicarReviewModel(copia, args.reviewModel);
     const geminiHttp = criarClienteGemini({ chave: lerChaveGemini({ arquivoEnv }), orcamento });
     sessao = criarSessao({ raiz, copia, geminiHttp, gravaveis: ADAPTADORES.flatMap((a) => a.GRAVAVEIS || []) });
 
@@ -92,7 +102,7 @@ async function principal() {
     const desconhecidos = nomes.filter((nome) => !todos[nome]);
     if (desconhecidos.length) throw new Error('SIM_CENARIO_DESCONHECIDO:' + desconhecidos.join(','));
 
-    escrever('Simulação ' + args.tenant + ' | cópia de ' + copia.atualizado_em + ' (' + copia.idade_minutos + ' min)' + avisoPrompt
+    escrever('Simulação ' + args.tenant + ' | cópia de ' + copia.atualizado_em + ' (' + copia.idade_minutos + ' min)' + avisoPrompt + avisoRevisor
       + (process.env.SIM_SECO === '1' ? ' | MODO SECO, sem Gemini' : ''));
     escrever('Teto: ' + orcamento.tetos.chamadas + ' chamadas, ' + orcamento.tetos.mensagens + ' turnos, ' + orcamento.tetos.tokens + ' tokens. Cenários: ' + nomes.join(', '));
 
@@ -149,4 +159,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { lerCenarios, principal };
+module.exports = { lerCenarios, aplicarReviewModel, principal };
