@@ -252,7 +252,7 @@ Limitações:
 - Um contato incluído na lista só aparece na próxima carga ou ao clicar em Atualizar, porque o painel não acompanha a tabela em tempo real.
 - Conversa @lid sem telefone resolvido não é marcada, como no motor.
 - Se a consulta falhar, o painel mantém o resultado anterior e não guarda o cache dessa carga.
-- O painel publicado na Vercel só passa a mostrar o selo depois do push do `dev`, que não foi feito. A função já está em produção e não muda nada para o painel publicado.
+- O painel publicado na Vercel passa a mostrar o selo com o push do `dev` (`7bef5e7..ed0b423`, feito em 03/12 com autorização). O painel publicado não foi conferido no navegador depois do push.
 
 Rollback:
 
@@ -262,3 +262,37 @@ Rollback:
    - Recrie `magia_contact_exclusion_status` com o corpo e as permissões de `026_tenant_ai_contact_exclusions.sql`, que era igual ao que estava no ar.
    - `drop function public.magia_contact_exclusion_evaluate(uuid,text);`
 3. Código da migração: reverta `346a560`.
+
+## Revisor do I&C Salon e do Rharo no `gemini-3.6-flash` (aplicado em 03/12/2026, 23h50, autorizado pelo responsável)
+
+Até aqui, o revisor usava `review_model = gemini-flash-latest`. É um apelido de um modelo que raciocina sem limite e às vezes passa de 25 s. O prazo de 40 s (`1e8b936`) evita o turno morto, mas não deixa o revisor mais rápido. O `gemini-3.6-flash` tinha sido testado no simulador em 03/12 (11,3 s, veredito correto), mas a troca na configuração não foi aplicada. Em 03/12, de 09h09 a 22h33, as 54 chamadas do revisor do salão foram ao `gemini-flash-latest`.
+
+Simulador:
+
+- A opção `--review-model <modelo>` troca o modelo do revisor só em memória, sem mudar a cópia local nem produção. Foi escrita pelo Gemini 4 Neon e revisada aqui.
+  - O teste novo em `scripts/simulador/test/nucleo.test.cjs` falhava antes da mudança (`aplicarReviewModel is not a function`).
+  - A suíte do simulador passa: 40/40.
+- O cenário `revisor_mensagem_complexa` (`clients/ic_saloon/simulador/cenarios_estresse.json`) tem uma única mensagem longa, com dois preços, horário vago, nome completo, sinal no dia e reclamação.
+
+Gemini real, uma execução por modelo, configuração de produção:
+
+| Revisor | Turno | Revisor | Chamadas | Resultado |
+| --- | --- | --- | --- | --- |
+| `gemini-flash-latest` | 15,3 s | 12,7 s (865 tokens de saída) | 3 | Aprovou; passou para a equipe por causa do sinal e da reclamação |
+| `gemini-3.6-flash` | 13,1 s | 10,5 s (2.026 tokens de saída) | 3 | Mesmo veredito e mesma passagem |
+
+Os dois aprovaram também a frase "não pode ser feita no mesmo dia que mechas ou coloração", que a cliente não perguntou. É o mesmo achado do card do Rharo sobre afirmação sem base. A troca de modelo não resolve isso.
+
+Aplicado: `tenant_settings.settings.review_model` → `gemini-3.6-flash` no `ic_salon` e no `rharo`, só onde o valor ainda era `gemini-flash-latest`. Nenhum workflow mudou. O motor lê a configuração a cada turno.
+
+Limitações:
+
+- É uma execução por modelo; tempo e veredito variam entre rodadas.
+- O 3.6 gerou mais tokens de saída (raciocínio) nessa mensagem, o que pode aumentar o custo por revisão.
+
+Rollback: `review_model` de volta para `gemini-flash-latest` nos dois tenants:
+
+```sql
+update public.tenant_settings s set settings = jsonb_set(s.settings, '{review_model}', '"gemini-flash-latest"'), updated_at = now()
+from public.tenants t where t.id = s.tenant_id and t.slug in ('ic_salon','rharo') and s.settings->>'review_model' = 'gemini-3.6-flash';
+```
