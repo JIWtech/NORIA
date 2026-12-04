@@ -127,3 +127,50 @@ Comportamento:
 - Backups: `C:\Users\Admin\Desktop\backup_n8n_core_2026-12-04_1130` e `.local/deploy_backups/2026-12-04T14-26-37-007Z`.
 
 **Rollback.** Reativar a versão `07763b67-f75a-4932-adc3-a13fd9240966` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`. Os registros internos já gravados podem ficar, porque não afetam a conversa.
+
+## 15:18 UTC — NB Bronze: pedido de agenda sem serviço caiu na contingência
+
+**Sintoma.** A cliente pediu a agenda do bronze com atendimento individual, sem dizer qual bronze nem o dia. As duas respostas foram barradas, e a cliente recebeu a mensagem de contingência, com passagem para a equipe.
+
+- Primeira tentativa: o menu, sem falar da agenda (`AUDIT_REQUEST_NOT_COVERED`).
+- Segunda tentativa: o menu e uma condição inventada sobre o atendimento individual (`AUDIT_UNSUPPORTED_ASSERTION:conditions`).
+
+**Causa.** O caso foi reproduzido no simulador com o Gemini real. A EXT devolveu `check_availability` com `reason: MISSING_DATA` e `missing: [service, date]`, mas o CORE não usava essa informação:
+
+- nenhuma instrução do compositor mandava pedir esses dados para consultar a agenda;
+- o auditor semântico não sabia que a agenda depende deles e, mesmo quando a IA pedia o dia, marcava o pedido de agenda como não atendido.
+
+**Correção** (`n8n/sources/noria_core.js`):
+
+- **Compositor:** com `MISSING_DATA`, a IA diz que precisa dos dados de `check_availability.missing` para consultar os horários e pede esses dados, sem afirmar disponibilidade nem condição.
+- **Auditor semântico:** `decision_context.availability_missing` traz esses dados. Uma nova regra diz que pedi-los trata o pedido de agenda. As afirmações continuam exigindo autoridade.
+
+**Testes.**
+
+- Novo teste em `scripts/test_noria_services_pipeline.cjs`, para o compositor e o auditor. Ele falhava antes da correção.
+- O teste que confere o formato exato de `decision_context` foi atualizado com o campo novo.
+- Serviços: 74/74. `validate_noria_release`: 1128 aprovados, 0 falhas (1 pulado e 1 todo, como antes). `audit_anti_hardcode`: OK.
+- No Gemini real, mesmo turno, a resposta foi aprovada na primeira composição, sem revisão nem contingência: "Para eu consultar os horários certinho pra você, me conta qual dia você gostaria de agendar?".
+- Na tentativa intermediária, só com a instrução do compositor, a resposta já pedia os dados, mas o auditor ainda a reprovava. Ela só passava por tolerância. Por isso o auditor também mudou.
+
+**Publicação.**
+
+| Workflow | Antes | Depois |
+| --- | --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE, Motor Conversacional Compartilhado | `fb2f8e79-707b-49f0-b908-3d40ccb22b81` | `d7d53f5b-9b64-4c3c-a766-658c8a80bbba` |
+
+- Publicado às 15:49 UTC.
+- Backups: `C:\Users\Admin\Desktop\backup_n8n_core_2026-12-04_1250` e `.local/deploy_backups/2026-12-04T15-49-36-502Z`.
+- O diff com o que estava no ar contém só a correção e os metadados do build.
+
+**Rollback.** Reativar a versão `fb2f8e79-707b-49f0-b908-3d40ccb22b81` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`.
+
+**Limitação.** No teste, a IA pediu só o dia, embora a EXT também listasse o serviço. A consulta só acontece quando os dois dados existem, então o serviço será pedido na mensagem seguinte.
+
+## Pendentes de decisão do responsável (04/12)
+
+- **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
+  - criar o tópico `portfolio`, sem fonte, com passagem para a equipe;
+  - responder só que não há fotos por aqui.
+- **Duas vagas, 15:30 UTC.** "Teria duas vagas pra hoje? Bronze premium" caiu na contingência (`AUDIT_HANDOFF_NOT_EXECUTED`). O contrato não tem quantidade de pessoas, e o Premium atende uma pessoa por horário. A IA anunciou a passagem sem a EXT decidir por ela. Falta decidir a política para pedidos de mais de uma pessoa: passar para a equipe ou consultar horários separados.
+- **Falha transitória, 15:15 UTC.** A RPC `magia_turn_suppression_status` falhou uma vez (HTTP 500). A fila reagendou o turno, e a resposta saiu na nova tentativa. Não exige correção.

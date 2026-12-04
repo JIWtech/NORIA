@@ -670,7 +670,7 @@ test('auditoria recebe contexto operacional sem elevá-lo a autoridade factual',
   for (const messages of [['Olá', 'Boa tarde', 'Qual valor do bronze?'], ['valor sessão avulsa e pacotes'], ['Posso ter mais informações sobre isso?', 'Vcs são de angra?'], ['Posso ter mais informações sobre isso?']]) {
     await servicesSemanticAudit({}, { reply: 'Qual serviço?', decision, execution: { handoff: { executed: true } }, proof: null, semantic: {}, blocks: [], customerMessages: messages });
     assert.deepEqual(payload.customer_messages, messages);
-    assert.deepEqual(payload.decision_context, { reason_codes: ['CLARIFICATION_REQUIRED'], handoff_required: true, handoff_executed: true, business_hours: { configured: true, is_open: false } });
+    assert.deepEqual(payload.decision_context, { reason_codes: ['CLARIFICATION_REQUIRED'], handoff_required: true, handoff_executed: true, availability_missing: [], business_hours: { configured: true, is_open: false } });
   }
   assert.ok(!('decision_context' in payload.authorities));
   assert.ok(rules.some(line => /contexto.*não.*autoridade/i.test(line)));
@@ -1365,6 +1365,38 @@ test('servicesComposeReply instrui incluir blocos autorizados em block_keys e au
     ],
   };
   assert.equal(core.servicesVerifySemanticReport(report, { decision, execution, proof: null, semantic: { slots: {} }, blocks: [] }).status, 'approved');
+});
+
+// Caso real (04/12, Núbia): "Tem como passar a agenda para bronze?" sem serviço definido. A EXT devolveu check_availability com
+// reason MISSING_DATA e missing [service, date], mas nenhuma instrução dizia ao compositor para pedir esses dados: a IA só mandou
+// o menu, a auditoria apontou o pedido de agenda como não atendido e o turno caiu na contingência.
+test('servicesComposeReply instrui pedir os dados de check_availability.missing para consultar a agenda', async () => {
+  let composeRules = [];
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'], {
+    ...COMPOSE_CONSTS, inputJson: { semantic_intent: {} }, turn: { messages: [] }, buildDateContext: () => ({}), audioHistoryText: row => row.message_text,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), SERVICES_CLAIM_KINDS: ['fact', 'slot', 'reservation', 'payment', 'handoff', 'preparation'],
+    SERVICES_PREPARATION_PURPOSES: ['preparation', 'what_to_bring', 'general_info'],
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { composeRules = rules; return { value: { reply: 'ok', block_keys: [], claims: [] }, model: 'm' }; },
+  });
+  const actions = { check_availability: { allowed: false, reason: 'MISSING_DATA', missing: ['service', 'date'], params: null } };
+  await core.servicesComposeReply({}, { services: [], facts: [], actions, approved_blocks: [] }, { reservation: {} }, [], null, []);
+  const line = composeRules.find(text => /check_availability\.missing/.test(text));
+  assert.ok(line, 'falta instrução para os dados que faltam na consulta de agenda');
+  assert.match(line, /MISSING_DATA/);
+  assert.match(line, /agenda|horarios|horários/);
+
+  // O auditor precisa saber quais dados a EXT exige: pedir esses dados é o próximo passo do pedido de agenda, não pedido descoberto.
+  let auditPayload = null; let auditRules = [];
+  const { servicesSemanticAudit } = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport'], { ...AUDIT_CONSTS,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, payload, _s, instructions) => { auditPayload = payload; auditRules = instructions;
+      return { value: { assertions: [], covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true }, model: 'm' }; } });
+  await servicesSemanticAudit({}, { reply: 'r', decision: { facts: [], approved_blocks: [], actions }, execution: { handoff: { executed: false } }, proof: null, semantic: {}, blocks: [] });
+  assert.deepEqual([...auditPayload.decision_context.availability_missing], ['service', 'date']);
+  assert.ok(auditRules.some(text => /availability_missing/.test(text) && /agenda|horários/.test(text)), 'auditor sem regra para os dados faltantes da agenda');
+  // Sem MISSING_DATA, a lista vai vazia.
+  await servicesSemanticAudit({}, { reply: 'r', decision: { facts: [], approved_blocks: [], actions: { check_availability: { allowed: true, reason: 'AUTHORIZED', missing: [] } } }, execution: { handoff: { executed: false } }, proof: null, semantic: {}, blocks: [] });
+  assert.deepEqual([...auditPayload.decision_context.availability_missing], []);
 });
 
 test('auditoria semântica aceita fato booleano com quote exato e continua rejeitando fato textual sem termos em comum; compositor preserva block_keys na revision', async () => {
