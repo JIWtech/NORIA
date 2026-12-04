@@ -604,6 +604,40 @@ test('esquema semântico não exige session_id do modelo', () => {
   assert.ok(!schema.properties.slots.required.includes('session_id'));
 });
 
+// Caso real (04/12, Núbia): "Teria duas vagas pra hoje? Bronze premium" virava pedido de uma pessoa. O contrato passa a descrever,
+// com evidência, que o pedido é para mais de uma pessoa; quem decide o que fazer é a EXT.
+test('esquema semântico traz group_booking opcional com evidência e regra de interpretação', () => {
+  const { servicesSemanticSchema } = loadCore(['servicesSemanticSchema'], {});
+  const schema = servicesSemanticSchema(offered, ['s1']);
+  assert.equal(schema.properties.group_booking?.properties?.declared?.type, 'BOOLEAN');
+  assert.deepEqual(schema.properties.group_booking.required, ['declared', 'evidence_ids']);
+  assert.ok(!schema.required.includes('group_booking'));
+  const { SERVICES_SEMANTIC_RULES } = coreConsts(['SERVICES_SEMANTIC_RULES']);
+  const line = SERVICES_SEMANTIC_RULES.find(text => /group_booking/.test(text));
+  assert.ok(line, 'regra de interpretação do group_booking ausente');
+  assert.match(line, /mais de uma pessoa/);
+  assert.match(line, /outra pessoa/);
+});
+
+// No simulador (04/12), com a regra de grupo como fato e sem passagem decidida, a IA ainda escreveu "vou chamar a equipe" por
+// conta própria e o turno caiu na contingência. Com GROUP_BOOKING_REQUESTED sem passagem, o compositor segue uma pessoa por vez.
+test('servicesComposeReply conduz pedido de grupo uma pessoa por vez quando não há passagem executada', async () => {
+  let composeRules = [];
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'], {
+    ...COMPOSE_CONSTS, inputJson: { semantic_intent: {} }, turn: { messages: [] }, buildDateContext: () => ({}), audioHistoryText: row => row.message_text,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), SERVICES_CLAIM_KINDS: ['fact', 'slot', 'reservation', 'payment', 'handoff', 'preparation'],
+    SERVICES_PREPARATION_PURPOSES: ['preparation', 'what_to_bring', 'general_info'],
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { composeRules = rules; return { value: { reply: 'ok', block_keys: [], claims: [] }, model: 'm' }; },
+  });
+  await core.servicesComposeReply({}, { services: [], facts: [], actions: {}, reason_codes: ['GROUP_BOOKING_REQUESTED'], approved_blocks: [] }, { reservation: {} }, [], null, []);
+  const line = composeRules.find(text => /GROUP_BOOKING_REQUESTED/.test(text));
+  assert.ok(line, 'falta instrução para pedido de mais de uma pessoa');
+  assert.match(line, /uma pessoa por vez/);
+  assert.match(line, /handoff\.executed/);
+  // Com a equipe assumindo, a IA não afirma regra de grupo (sem política configurada, não há autoridade para isso).
+  assert.match(line, /executed=true, diga apenas que a equipe vai organizar o agendamento, sem afirmar regra/);
+});
+
 const COMPOSE_CONSTS = coreConsts(['SERVICES_CLAIM_KINDS', 'SERVICES_PREPARATION_PURPOSES', 'SERVICES_NO_BLOCK_KEY', 'SERVICES_CLAIM_STATUSES', 'SERVICES_NO_CLAIM_STATUS']);
 async function composeCapture({ decision, history = [] }) {
   let captured = null;

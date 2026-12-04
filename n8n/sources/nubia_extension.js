@@ -170,6 +170,12 @@ const audience = isObj(facts.audience) ? facts.audience : {};
 const audiencePolicy = typeof audience.exclusive_to === 'string' && audience.exclusive_to.trim()
   ? { exclusive_to: audience.exclusive_to.trim(), allow_proxy_booking_for_female: audience.allow_proxy_booking_for_female === true,
     policy: typeof audience.policy === 'string' ? audience.policy : '' } : null;
+// Pedido para mais de uma pessoa (business_facts.group_booking): one_at_a_time conduz uma pessoa por vez com a regra do tenant
+// como fato; human (ou sem configuração válida) deixa a equipe organizar. one_at_a_time sem texto da regra não tem autoridade.
+const groupConfig = isObj(facts.group_booking) ? facts.group_booking : null;
+const groupPolicyText = typeof groupConfig?.policy === 'string' ? groupConfig.policy.trim() : '';
+const groupOneAtATime = groupConfig?.mode === 'one_at_a_time' && Boolean(groupPolicyText);
+if (groupConfig?.mode === 'one_at_a_time' && !groupPolicyText) configIssues.push('GROUP_BOOKING_POLICY_MISSING');
 const guidanceGroupsFor = serviceId => Object.entries(guidance)
   .filter(([, group]) => isObj(group) && Array.isArray(group.services) && group.services.includes(serviceId))
   .map(([groupId, group]) => ({ groupId, group }));
@@ -304,6 +310,10 @@ function validateSemantic(raw) {
   const previousDeclared = isObj(previousRaw) && previousRaw.declared === true;
   const previousEvidence = previousDeclared ? evidence(previousRaw.evidence_ids, 'PREVIOUS_SERVICE', { current: true }) : [];
   if (previousEvidence.some(id => !currentIds.has(id))) errors.push('EVIDENCE_NOT_CURRENT_PREVIOUS_SERVICE');
+  const groupRaw = raw.group_booking;
+  if (groupRaw !== undefined && (!isObj(groupRaw) || typeof groupRaw.declared !== 'boolean')) errors.push('INVALID_GROUP_BOOKING');
+  const groupDeclared = isObj(groupRaw) && groupRaw.declared === true;
+  const groupEvidence = groupDeclared ? evidence(groupRaw.evidence_ids, 'GROUP_BOOKING', { current: true }) : [];
   const convRaw = isObj(raw.conversation) ? raw.conversation : null;
   if (!convRaw || typeof convRaw.topic_change !== 'boolean' || typeof convRaw.requires_clarification !== 'boolean') errors.push('INVALID_CONVERSATION');
   const correctionRaw = isObj(convRaw?.intent_correction) ? convRaw.intent_correction : { corrects_previous: false };
@@ -326,6 +336,7 @@ function validateSemantic(raw) {
     primary_intent: primary, intents, confidence, evidence_ids: intentEvidence, services: refs, info_requests: infoRequests, slots,
     payment_declared: paymentDeclared, payment_evidence_ids: paymentEvidence, human_requested: humanRequested, human_evidence_ids: humanEvidence,
     previous_service_declared: previousDeclared, previous_service_evidence_ids: previousEvidence,
+    group_booking_declared: groupDeclared, group_booking_evidence_ids: groupEvidence,
     topic_change: convRaw.topic_change, requires_clarification: convRaw.requires_clarification, intent_correction: correction,
     disposition, disposition_evidence_ids: dispositionEvidence, ambiguities, unproven_service_refs: unprovenServiceRefs,
   } };
@@ -432,7 +443,7 @@ const decision = {
     scheduling_enabled: schedulingEnabled, payment_enabled: paymentEnabled, invalid_approved_blocks: invalidBlocks, issues: uniq(configIssues) },
   semantic: { valid: semantic.valid, validation_errors: semantic.errors, primary_intent: semantic.v?.primary_intent || null,
     intents: semantic.v?.intents || [], topic_change: semantic.v?.topic_change ?? null, intent_correction: semantic.v?.intent_correction?.corrects_previous ?? null,
-    previous_service_declared: semantic.v?.previous_service_declared === true },
+    previous_service_declared: semantic.v?.previous_service_declared === true, group_booking_declared: semantic.v?.group_booking_declared === true },
   services: [], ambiguous_references: [], facts: [], approved_blocks: [], reservation_state: [], reason_codes: [], evidence_used: [],
   actions: {
     present_information: { allowed: false, topics: [], service_ids: [], block_keys: [], notes: [] },
@@ -478,6 +489,15 @@ if (v.previous_service_declared) {
 }
 const lowConfidence = v.confidence === 'low' || v.requires_clarification || v.ambiguities.length > 0 || v.primary_intent === 'ambiguous';
 if (lowConfidence) decision.reason_codes.push('CLARIFICATION_REQUIRED');
+// Mais de uma pessoa: com one_at_a_time a regra do tenant é a autoridade e o agendamento segue uma pessoa por vez (cada reserva
+// passa pela RPC de sempre); sem essa política, a equipe organiza e a agenda não é consultada.
+const groupToTeam = v.group_booking_declared && !groupOneAtATime;
+if (v.group_booking_declared) {
+  decision.reason_codes.push('GROUP_BOOKING_REQUESTED');
+  decision.evidence_used.push(...v.group_booking_evidence_ids);
+  if (groupOneAtATime) addFact('policy.group_booking', groupPolicyText, 'business_facts.group_booking');
+  else A.handoff = { required: true, reason: 'GROUP_BOOKING_REQUIRES_TEAM' };
+}
 
 // Duração/permanência: o catálogo prevalece; sem ela, usa o grupo de service_guidance do próprio serviço (dado do tenant).
 const positive = value => { const n = Number(value); return value !== null && value !== '' && Number.isFinite(n) && n > 0 ? n : null; };
@@ -639,7 +659,8 @@ const targetRefs = v.services.filter(r => ['selected', 'booking_target'].include
 const currentTargets = uniq(targetRefs.filter(r => r.evidence_ids.some(id => currentIds.has(id))).map(r => r.service_id));
 const targets = currentTargets.length ? currentTargets : uniq(targetRefs.map(r => r.service_id));
 if (wantsAvailability) {
-  if (lowConfidence) { A.check_availability.reason = 'CLARIFICATION_REQUIRED'; A.create_reservation.reason = 'CLARIFICATION_REQUIRED'; }
+  if (groupToTeam) { A.check_availability.reason = 'GROUP_BOOKING_REQUIRES_TEAM'; A.create_reservation.reason = 'GROUP_BOOKING_REQUIRES_TEAM'; }
+  else if (lowConfidence) { A.check_availability.reason = 'CLARIFICATION_REQUIRED'; A.create_reservation.reason = 'CLARIFICATION_REQUIRED'; }
   else {
     const missing = [];
     if (targets.length !== 1) missing.push(targets.length > 1 ? 'service_choice' : 'service');

@@ -172,5 +172,22 @@ Comportamento:
 - **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
   - criar o tópico `portfolio`, sem fonte, com passagem para a equipe;
   - responder só que não há fotos por aqui.
-- **Duas vagas, 15:30 UTC.** "Teria duas vagas pra hoje? Bronze premium" caiu na contingência (`AUDIT_HANDOFF_NOT_EXECUTED`). O contrato não tem quantidade de pessoas, e o Premium atende uma pessoa por horário. A IA anunciou a passagem sem a EXT decidir por ela. Falta decidir a política para pedidos de mais de uma pessoa: passar para a equipe ou consultar horários separados.
+- **Duas vagas, 15:30 UTC.** "Teria duas vagas pra hoje? Bronze premium" caiu na contingência (`AUDIT_HANDOFF_NOT_EXECUTED`). O contrato não tem quantidade de pessoas, e o Premium atende uma pessoa por horário. A IA anunciou a passagem sem a EXT decidir por ela.
+
+  A regra está no questionário (4.2.7) e na proposta v12, que não foi aplicada: cada pessoa tem seu agendamento e seu sinal. Em produção não há fato sobre isso. Implementado no `dev`, **sem publicação**:
+
+  - **CORE:** o campo semântico opcional `group_booking` (`declared` e evidência da mensagem atual) e a regra de interpretação. Agendar só para outra pessoa não conta como grupo. O compositor também ganhou instrução para `GROUP_BOOKING_REQUESTED`:
+    - sem passagem executada, agenda uma pessoa por vez usando o fato da regra;
+    - com passagem executada, diz só que a equipe organiza, sem afirmar regra.
+  - **EXT da Núbia:** lê `business_facts.group_booking` (`mode` igual a `one_at_a_time` ou `human`, mais `policy`).
+    - Com `one_at_a_time` e texto da regra, emite `policy.group_booking` e segue a agenda normal para a primeira pessoa.
+    - Sem configuração válida, passa para a equipe (`GROUP_BOOKING_REQUIRES_TEAM`) sem consultar a agenda.
+    - `one_at_a_time` sem texto gera o aviso de configuração `GROUP_BOOKING_POLICY_MISSING`.
+  - **Testes:**
+    - EXT: 3 testes novos, suíte com 36/36. Serviços: 76/76. Release: 1133 aprovados, 0 falhas.
+    - Gemini real, com a regra aplicada só na cópia local do simulador: aprovado de primeira, uma pessoa por vez, pedindo os dados da primeira.
+    - Sem a regra, que é o estado atual de produção: aprovado de primeira, passagem executada, sem contingência.
+  - **Para publicar:**
+    - CORE `mlKNPv862H2g3Gap` e EXT da Núbia `vCDXJLqIBCZJRTVv`. O `check` da EXT pede `--expect`, porque ainda não há registro de versão.
+    - Para a IA conduzir uma pessoa por vez, falta aplicar `business_facts.group_booking` nas settings de produção. Isso exige autorização.
 - **Falha transitória, 15:15 UTC.** A RPC `magia_turn_suppression_status` falhou uma vez (HTTP 500). A fila reagendou o turno, e a resposta saiu na nova tentativa. Não exige correção.

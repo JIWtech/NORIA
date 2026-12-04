@@ -568,3 +568,51 @@ test('what_to_bring e preparation sem serviço escolhido emitem orientações po
   const single = (await run({ settings, semantic: ask('preparation') })).commercial_decision;
   assert.ok(single.actions.present_information.block_keys.includes('blk_prep'));
 });
+
+// Caso real (04/12): "Teria duas vagas pra hoje? Bronze premium". O pedido para mais de uma pessoa virava pedido de uma só; a IA
+// anunciava a equipe sem decisão e a auditoria barrava. A política de grupo é do tenant (business_facts.group_booking).
+const groupAsk = (group_booking = { declared: true, evidence_ids: ['m1'] }) => ({ primary_intent: 'availability_request',
+  services: [ref('svc_a', 'booking_target')], slots: { unit_id: 'u1', date: '2030-01-15', time: '', customer_name: '', evidence_ids: ['m1'], name_evidence_ids: [] }, group_booking });
+const GROUP_POLICY = 'Duas clientes podem agendar juntas: cada uma com seu horário e seu sinal.';
+
+test('pedido para mais de uma pessoa sem política de grupo do tenant vai para a equipe, sem consultar agenda', async () => {
+  for (const group of [undefined, { mode: 'human', policy: GROUP_POLICY }, { mode: 'one_at_a_time', policy: '  ' }, { mode: 'outro' }]) {
+    const settings = baseSettings();
+    if (group) settings.business_facts.group_booking = group;
+    const d = (await run({ settings, semantic: groupAsk() })).commercial_decision;
+    assert.equal(d.status, 'ok');
+    assert.ok(d.reason_codes.includes('GROUP_BOOKING_REQUESTED'));
+    assert.deepEqual(d.actions.handoff, { required: true, reason: 'GROUP_BOOKING_REQUIRES_TEAM' });
+    assert.equal(d.actions.check_availability.allowed, false);
+    assert.equal(d.actions.check_availability.reason, 'GROUP_BOOKING_REQUIRES_TEAM');
+    assert.equal(d.actions.create_reservation.allowed, false);
+    assert.ok(!d.facts.some(f => f.fact_id === 'policy.group_booking'));
+    assert.ok(d.evidence_used.includes('m1'));
+    if (group?.mode === 'one_at_a_time') assert.ok(d.config.issues.includes('GROUP_BOOKING_POLICY_MISSING'));
+  }
+});
+
+test('com política one_at_a_time, a regra do tenant vira fato e a agenda segue para uma pessoa por vez', async () => {
+  const settings = baseSettings();
+  settings.business_facts.group_booking = { mode: 'one_at_a_time', policy: GROUP_POLICY };
+  const d = (await run({ settings, semantic: groupAsk() })).commercial_decision;
+  assert.equal(d.status, 'ok');
+  assert.ok(d.reason_codes.includes('GROUP_BOOKING_REQUESTED'));
+  assert.equal(d.actions.handoff.required, false);
+  assert.equal(d.actions.check_availability.allowed, true);
+  assert.deepEqual(d.facts.find(f => f.fact_id === 'policy.group_booking'), { fact_id: 'policy.group_booking', value: GROUP_POLICY, source: 'business_facts.group_booking' });
+});
+
+test('group_booking exige evidência da mensagem atual; ausente ou false não muda a decisão', async () => {
+  for (const ids of [[], ['inventado']]) {
+    const out = await run({ semantic: groupAsk({ declared: true, evidence_ids: ids }) });
+    assert.equal(out.commercial_decision_status, 'refused');
+  }
+  assert.equal((await run({ semantic: groupAsk('sim') })).commercial_decision_status, 'refused');
+  for (const group of [undefined, { declared: false, evidence_ids: [] }]) {
+    const d = (await run({ semantic: { ...groupAsk(), group_booking: group } })).commercial_decision;
+    assert.ok(!d.reason_codes.includes('GROUP_BOOKING_REQUESTED'));
+    assert.equal(d.actions.handoff.required, false);
+    assert.equal(d.actions.check_availability.allowed, true);
+  }
+});
