@@ -48,3 +48,41 @@ As ocorrências anteriores (13/11 e duas em 30/11) aconteceram no mesmo contexto
 **Rollback.** Reativar a versão `317f3bba-6f33-46fb-8185-e897d64ba94b` do workflow `mlKNPv862H2g3Gap` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`.
 
 **Limitação.** O enum impede status fora do contrato, mas não impede o modelo de escolher um status válido e errado para o tipo, como `announced` sem passagem executada. Esse caso continua sendo barrado pela auditoria.
+
+## 13:53 UTC — NB Bronze: pergunta de saúde sem fonte caiu na contingência
+
+**Sintoma.** A cliente perguntou se gestante pode fazer bronze. Como o pedido não tem fonte autorizada (`NO_AUTHORIZED_SOURCE_FOR_TOPIC`), a EXT decidiu passar para a equipe. A resposta caiu na contingência (`services_contingency`).
+
+A mensagem de contingência não chegou a ser enviada, porque a atendente respondeu antes, 13 segundos depois, e o envio da IA foi cancelado, como deve ser quando a equipe assume.
+
+Como o motivo da contingência só fica gravado na mensagem de saída, ele se perdeu nesse turno.
+
+**Causa.** O caso foi reproduzido no simulador com o Gemini real. Havia um conflito entre duas instruções do CORE:
+
+- A instrução do compositor manda dizer, nesses casos, "que não tem essa informação confirmada e que a equipe pode confirmar".
+- O compositor fez isso.
+- O auditor semântico classificou "não tenho essa informação confirmada" como `service` com `support none` e reprovou as duas tentativas (`AUDIT_UNSUPPORTED_ASSERTION:service`).
+
+Com isso, toda pergunta de saúde ou segurança sem fonte ia para a contingência.
+
+**Correção** (`n8n/sources/noria_core.js`). A instrução do auditor semântico agora diz que declarar falta de informação, ou que a equipe vai confirmar, sem afirmar nem negar nada do serviço, é `conversational`. Negar ou restringir o serviço ("não fazemos", "não é indicado para gestantes") continua exigindo autoridade. A verificação determinística não mudou.
+
+**Testes.**
+
+- Novo teste em `scripts/test_noria_services_pipeline.cjs`: falhava antes da correção. A suíte passa com 72/72.
+- `validate_noria_release`: 1128 testes, 0 falhas.
+- `audit_anti_hardcode`: OK.
+- No Gemini real, mesmo turno: a resposta foi aprovada na primeira composição e entregue pelo pipeline, com passagem para a equipe e sem afirmar nada sobre gestantes.
+
+**Publicação.**
+
+| Workflow | Antes | Depois |
+| --- | --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE, Motor Conversacional Compartilhado | `62e8983b-95ce-4b68-9ae4-d856a633f9ad` | `07763b67-f75a-4932-adc3-a13fd9240966` |
+
+- Backups: `C:\Users\Admin\Desktop\backup_n8n_core_2026-12-04_1115` e `.local/deploy_backups/2026-12-04T14-11-10-302Z`.
+- O diff com o que estava no ar contém só a nova linha e os metadados do build.
+
+**Rollback.** Reativar a versão `62e8983b-95ce-4b68-9ae4-d856a633f9ad` no n8n, ou republicar o JSON do backup da Área de Trabalho. Em seguida, reverter o commit no `dev`.
+
+**Limitação pendente, não corrigida.** Quando o envio é cancelado (a equipe assumiu, a conversa foi fechada ou houve supressão), `composition_error` e `rejected_candidates` não ficam gravados em nenhum lugar, porque só são salvos na mensagem de saída. Isso não afeta o cliente, mas impede o diagnóstico pelo banco.

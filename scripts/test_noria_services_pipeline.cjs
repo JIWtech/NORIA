@@ -560,6 +560,28 @@ test('auditoria: instrução separa reserva concluída (recibo) de encaminhament
   assert.ok(line.includes('reservation_receipt') && line.includes('handoff_execution') && line.includes('polarity denies'));
 });
 
+// Regressão de 04/12 (Núbia, reproduzida com o Gemini real): para "Tem bronze pra grávida?" sem fonte autorizada, o compositor seguiu a
+// própria instrução ("diga que não tem essa informação confirmada") e o auditor classificou essa frase como service sem suporte,
+// mandando toda pergunta de saúde sem fonte para a contingência. Declarar falta de informação não é afirmação sobre o serviço.
+test('auditoria: declarar que não tem a informação confirmada é conversational; negar algo do serviço continua exigindo autoridade', async () => {
+  let rules = [];
+  const { servicesSemanticAudit } = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport'], { ...AUDIT_CONSTS,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _p, _s, instructions) => { rules = instructions; return { value: { assertions: [], covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true }, model: 'm' }; } });
+  await servicesSemanticAudit({}, { reply: 'r', decision: { facts: [], approved_blocks: [] }, execution: { handoff: { executed: true } }, proof: null, semantic: {}, blocks: [] });
+  const line = rules.find(text => /não tem essa informação confirmada/.test(text));
+  assert.ok(line, 'instrução sobre declarar falta de informação presente');
+  assert.ok(/conversational/.test(line) && /support/.test(line), 'falta de informação é conversational');
+  assert.ok(/não fazemos|não é indicado/.test(line), 'negar algo do serviço continua sendo afirmação que exige autoridade');
+
+  // A verificação determinística não muda: service sem suporte continua reprovado.
+  const verify = loadCore(['servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], AUDIT_CONSTS).servicesVerifySemanticReport;
+  const base = { decision: { facts: [], approved_blocks: [] }, execution: { handoff: { executed: true } }, proof: null, semantic: { slots: {} }, blocks: [] };
+  const report = assertions => ({ covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true, assertions });
+  assert.equal(verify(report([{ text: 'Não tenho essa informação confirmada por aqui.', category: 'conversational', support: 'none', reference: '', quote: '', polarity: 'affirms' }]), base).status, 'approved');
+  assert.notEqual(verify(report([{ text: 'Não fazemos bronze em gestantes.', category: 'service', support: 'none', reference: '', quote: '', polarity: 'denies' }]), base).status, 'approved');
+});
+
 test('auditoria: schedule aceita customer_provided para repetir dia/horário da cliente; horário diferente ou disponibilidade seguem exigindo prova', () => {
   const verify = loadCore(['servicesVerifySemanticReport'], AUDIT_CONSTS).servicesVerifySemanticReport;
   const base = { decision: { facts: [], approved_blocks: [] }, execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } },
