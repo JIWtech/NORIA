@@ -582,7 +582,7 @@ test('esquema semântico não exige session_id do modelo', () => {
   assert.ok(!schema.properties.slots.required.includes('session_id'));
 });
 
-const COMPOSE_CONSTS = coreConsts(['SERVICES_CLAIM_KINDS', 'SERVICES_PREPARATION_PURPOSES', 'SERVICES_NO_BLOCK_KEY']);
+const COMPOSE_CONSTS = coreConsts(['SERVICES_CLAIM_KINDS', 'SERVICES_PREPARATION_PURPOSES', 'SERVICES_NO_BLOCK_KEY', 'SERVICES_CLAIM_STATUSES', 'SERVICES_NO_CLAIM_STATUS']);
 async function composeCapture({ decision, history = [] }) {
   let captured = null;
   const names = ['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'];
@@ -593,6 +593,38 @@ async function composeCapture({ decision, history = [] }) {
   return captured;
 }
 const outboundRow = { direction: 'outbound', message_text: 'Oi!', ai_provider: 'services_pipeline' };
+
+// Regressão de 04/12 (Núbia, reproduzida com o Gemini real): com status em texto livre, o compositor devolveu
+// { kind: 'handoff', value: 'announced', status: 'executed' }, copiando execution.handoff.executed, e a auditoria barrou a resposta
+// (AUDIT_CLAIM_STATUS_INVALID), levando à contingência. O esquema precisa limitar status ao que a auditoria aceita.
+test('compositor: status das claims é enum com os valores que a auditoria aceita, e cada um passa no seu tipo', async () => {
+  const { schema, rules } = await composeCapture({ decision: { services: [], facts: [], actions: {}, approved_blocks: [] } });
+  const statusEnum = schema.properties.claims.items.properties.status.enum;
+  assert.ok(Array.isArray(statusEnum), 'status precisa ser enum');
+  assert.ok(!statusEnum.includes('executed') && !statusEnum.includes('') && !statusEnum.includes('confirmed'));
+  assert.ok(statusEnum.includes('none'));
+  assert.ok(rules.some(line => /status/.test(line) && /announced/.test(line) && /none/.test(line)));
+
+  const audit = loadCore(['servicesAudit'], { ...COMPOSE_CONSTS }).servicesAudit;
+  const receipt = { status: 'created', appointment: { requested_date: '2031-03-15', requested_time: '10:00' } };
+  const byStatus = {
+    completed: { claim: { kind: 'reservation', date: '2031-03-15', time: '10:00' }, execution: { reservation: receipt } },
+    not_completed: { claim: { kind: 'reservation' }, execution: {} },
+    awaiting_verification: { claim: { kind: 'payment' }, execution: { payment_forward: { updated: true } } },
+    not_declared: { claim: { kind: 'payment' }, execution: {} },
+    announced: { claim: { kind: 'handoff' }, execution: { handoff: { executed: true } } },
+    none: { claim: { kind: 'fact', fact_id: 'f1', value: '10.00' }, execution: {} },
+  };
+  assert.deepEqual([...statusEnum].sort(), Object.keys(byStatus).sort());
+  const decision = { facts: [{ fact_id: 'f1', value: '10.00' }], approved_blocks: [], services: [] };
+  for (const [status, { claim, execution }] of Object.entries(byStatus)) {
+    const full = { fact_id: '', value: '', date: '', time: '', block_key: '-', ...claim, status };
+    const result = audit({ composition: { reply: 'ok', block_keys: [], claims: [full] }, decision,
+      execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false }, ...execution },
+      proof: null, semantic: { slots: {} }, blocks: [] });
+    assert.ok(!result.failures.includes('AUDIT_CLAIM_STATUS_INVALID'), status + ': ' + result.failures.join(','));
+  }
+});
 
 test('compositor usa execução de handoff sem interpretar código comercial específico', async () => {
   const { rules } = await composeCapture({ decision: { services: [], facts: [], actions: {}, approved_blocks: [] } });

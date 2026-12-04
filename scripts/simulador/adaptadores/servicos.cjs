@@ -7,6 +7,7 @@ const TABELAS_DA_COPIA = { tenant_settings: 'tenant_id,settings', channels: 'ten
 
 async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
   const { turno, ultimoEvento, atuais } = sessao.novoTurno(chatId, textos);
+  const chamadasAntes = sessao.chamadas.length;
   const base = { ...rota, remoteJid: chatId,
     noria_business_context: { contract: 'noria_business_result_v1', session_id: 'initial', request_id: ultimoEvento + ':' + turno.token, provenance: 'noria_turn_dispatch_v1' } };
   const ext = sessao.ext(arquivoExt);
@@ -20,12 +21,12 @@ async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
   const pipeline = sessao.motor(entrada, turno, sink, fases).turnPipelineFor(context);
   if (!pipeline) throw new Error('SIM_PIPELINE_NAO_SELECIONADO');
   const preparado = await sessao.motor(entrada, turno, sink, fases).runServicesTurnPrepare(context, pipeline, historico, { raw_payload: {} }, { lockedByHuman: false });
-  if (preparado.noria_terminal) return { preparado, sink };
+  if (preparado.noria_terminal) return { preparado, sink, chamadas: sessao.chamadas.slice(chamadasAntes) };
   const decidido = (await ext(preparado)).json;
   const disponibilidade = decidido.commercial_decision?.actions?.check_availability?.allowed === true;
   const resultado = await sessao.motor({ ...decidido, availability: null }, turno, sink, fases)
     .runServicesTurnFinalize(context, pipeline, historico, { raw_payload: {}, tenant_id: sessao.tenant.id, external_conversation_id: chatId }, { lockedByHuman: false });
-  return { preparado, decidido, resultado, sink, disponibilidadeNaoConsultada: disponibilidade };
+  return { preparado, decidido, resultado, sink, disponibilidadeNaoConsultada: disponibilidade, chamadas: sessao.chamadas.slice(chamadasAntes) };
 }
 
 function relatorio(textos, r) {
@@ -44,6 +45,9 @@ function relatorio(textos, r) {
   linhas.push('  [resultado] handoff=' + (r.sink.entregue?.handoff === true) + ' provedor=' + evento.ai_provider + (evento.ai_error ? ' erro=' + evento.ai_error : '')
     + (sp.audit?.semantic?.tolerated_failures ? ' | TOLERADO=' + sp.audit.semantic.tolerated_failures.join(',') : ''));
   for (const c of sp.rejected_candidates || []) linhas.push('  [candidata rejeitada] ' + c.failures.join(',') + ' :: ' + String(c.reply || '').slice(0, 160));
+  // SIM_DETALHE=1 mostra cada chamada (início); SIM_DETALHE=completo mostra o texto inteiro, com as claims do compositor.
+  const limite = process.env.SIM_DETALHE === 'completo' ? Infinity : 400;
+  if (['1', 'completo'].includes(process.env.SIM_DETALHE)) for (const [i, c] of (r.chamadas || []).entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c.modelo + ' | fim=' + c.fim + ' | ' + c.texto.slice(0, limite));
   return linhas;
 }
 

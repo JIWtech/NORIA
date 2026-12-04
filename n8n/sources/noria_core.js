@@ -6171,6 +6171,10 @@ const SERVICES_CLAIM_KINDS = ['fact', 'slot', 'reservation', 'payment', 'handoff
 const SERVICES_PREPARATION_PURPOSES = ['preparation', 'what_to_bring', 'general_info'];
 // Marcador técnico do campo block_key quando a claim não é de preparo (o esquema do Gemini não aceita enum vazio).
 const SERVICES_NO_BLOCK_KEY = '-';
+// Status que servicesAudit aceita em cada tipo de claim; os demais tipos usam SERVICES_NO_CLAIM_STATUS. O esquema do compositor
+// limita status a esses valores: em texto livre, o modelo copiava o vocabulário de execution (ex.: handoff com status "executed").
+const SERVICES_CLAIM_STATUSES = { reservation: ['completed', 'not_completed'], payment: ['awaiting_verification', 'not_declared'], handoff: ['announced'] };
+const SERVICES_NO_CLAIM_STATUS = 'none';
 
 // Blocos de preparo que a decisão autoriza para os serviços dela: é o único conjunto que uma claim de preparo pode citar.
 function servicesPreparationBlockKeys(decision) {
@@ -6471,7 +6475,8 @@ async function servicesComposeReply(context, decision, execution, blocks, proof,
     reply: str, block_keys: { type: 'ARRAY', items: blocks.length ? { type: 'STRING', enum: blocks.map(block => block.key) } : str },
     // Claim de preparo só pode citar bloco de preparo autorizado para os serviços da decisão; sem bloco, a claim nem existe.
     claims: { type: 'ARRAY', items: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: preparationKeys.length ? SERVICES_CLAIM_KINDS : SERVICES_CLAIM_KINDS.filter(kind => kind !== 'preparation') },
-      fact_id: str, value: str, date: str, time: str, status: str, block_key: { type: 'STRING', enum: [...preparationKeys, SERVICES_NO_BLOCK_KEY] } },
+      fact_id: str, value: str, date: str, time: str,
+      status: { type: 'STRING', enum: [SERVICES_NO_CLAIM_STATUS, ...Object.values(SERVICES_CLAIM_STATUSES).flat()] }, block_key: { type: 'STRING', enum: [...preparationKeys, SERVICES_NO_BLOCK_KEY] } },
       required: ['kind', 'fact_id', 'value', 'date', 'time', 'status', 'block_key'] } },
   }, required: ['reply', 'block_keys', 'claims'] };
   const semantic = inputJson.semantic_intent || {};
@@ -6497,6 +6502,7 @@ async function servicesComposeReply(context, decision, execution, blocks, proof,
     'Se usar blocos de approved_blocks, informe as chaves em block_keys (o texto literal sera anexado pelo sistema; nao o reescreva). Quando approved_blocks trouxer blocos autorizados para responder aos pedidos de customer_messages (como catalogo ou detalhes de servico), inclua as chaves correspondentes em block_keys em vez de apenas cumprimentar ou perguntar como ajudar.',
     'Quando decision.facts trouxer fatos guidance.* ou policy.* para responder perguntas do cliente (como o que levar, preparo ou regras de agendamento), responda diretamente usando esses fatos na prosa e declare cada fato em claims (kind fact).',
     'Declare em claims, um por afirmacao, tudo o que sua resposta afirma: fact (fact_id e value exatos), slot (date AAAA-MM-DD e time HH:MM de horario ofertado ou reservado), reservation (status completed so se execution.reservation.status for created ou recovered; informe date e time), payment (awaiting_verification apenas se execution.payment_forward foi encaminhado; nunca confirmed), handoff (announced apenas se execution.handoff.executed), preparation (block_key de um bloco de preparo autorizado; so declare se o texto realmente apresentar esse preparo). Em claims que nao sao de preparo, block_key deve ser "' + SERVICES_NO_BLOCK_KEY + '".',
+    'O campo status recebe a situacao da claim: reservation completed ou not_completed; payment awaiting_verification ou not_declared; handoff announced (no campo status, nunca em value, e nunca copie valores de execution como executed). Em fact, slot e preparation, status e "' + SERVICES_NO_CLAIM_STATUS + '"; em reservation, payment e handoff, value fica vazio.',
     'Se o cliente perguntar sobre saude, seguranca, contraindicacao, resultado ou condicao de atendimento que nao conste em decision.facts nem em approved_blocks, nao afirme nada sobre isso: diga com naturalidade que nao tem essa informacao confirmada e, se execution.handoff.executed, que a equipe pode confirmar.',
     'Responda a TODOS os itens de customer_messages do lote atual: se houver saudacao e um pedido (por exemplo marcar um servico), cumprimente brevemente e trate o pedido na mesma resposta; nunca responda so a saudacao.',
     'Se opening=false (recent_conversation ja tem mensagens do negocio), nao abra com saudacao, cumprimento ou vocativo de abertura; va direto ao assunto. Se opening=true, a saudacao segue o tom do negocio.',
