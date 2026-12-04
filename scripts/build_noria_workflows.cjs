@@ -128,6 +128,36 @@ const assignConversationStart = "  if (command === 'assign_conversation') {";
 // O envio do manual_reply passou a escolher primeiro o anexo (ea8fe36d); o fim do bloco é o início desse envio.
 const assignConversationEnd = '  const sent = attachment';
 const assignConversationCommand = routerSlice(assignConversationStart, assignConversationEnd);
+// Conexão do WhatsApp da empresa (status, QR Code e desconectar, 02/12/2026): o painel chama o nó "Executar Comando1".
+// Em 03/12/2026 o painel foi ao ar sem estes comandos no nó e mostrava "Não foi possível consultar o WhatsApp"
+// ("command nao suportado"). Os comandos são projetados da fonte entre marcadores, sem substituir o resto do roteador.
+const WHATSAPP_CONNECTION_BEGIN = '  // >>> whatsapp_connection: projetado de n8n/code/command_router.js pelo build';
+const WHATSAPP_CONNECTION_END = '  // <<< whatsapp_connection';
+const whatsappConnectionHelpers = routerSlice('  // Aba Integrações do painel: status e QR Code', "  const command = required(input.command, 'command');");
+const whatsappConnectionDispatch = routerSlice('  if (WHATSAPP_CONNECTION_COMMANDS.includes(command)) {', "  if (command === 'suggest_kanban_flow_order')");
+function projectWhatsappConnectionCommands(code) {
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  let out = code.replace(new RegExp(escape(WHATSAPP_CONNECTION_BEGIN) + '[\\s\\S]*?' + escape(WHATSAPP_CONNECTION_END) + '\n\n', 'g'), '');
+  const block = text => WHATSAPP_CONNECTION_BEGIN + '\n' + text + '\n' + WHATSAPP_CONNECTION_END + '\n\n';
+  const once = (anchor, label) => { if (out.split(anchor).length !== 2) throw new Error('WHATSAPP_CONNECTION_ANCHOR_MISSING: ' + label); };
+  // Funções dos comandos, antes da leitura do comando (dependem de evolutionFor e httpJson do próprio roteador).
+  const commandStart = "  const command = required(input.command, 'command');\n";
+  once(commandStart, 'leitura do comando');
+  out = out.replace(commandStart, block(whatsappConnectionHelpers) + commandStart);
+  // Lista de comandos aceitos.
+  const list = "].includes(command)) throw new Error('command nao suportado: ' + command);";
+  once(list, 'lista de comandos');
+  if (!out.includes(', ...WHATSAPP_CONNECTION_COMMANDS' + list)) out = out.replace(list, ', ...WHATSAPP_CONNECTION_COMMANDS' + list);
+  // Despacho logo depois da checagem de membro, que passa a guardar o papel (só dono ou administrador conecta).
+  const member = '  const membership = await assertTenantMember(user.id, tenant.id);\n';
+  if (!out.includes(member)) {
+    const plain = '  await assertTenantMember(user.id, tenant.id);\n';
+    once(plain, 'checagem de membro');
+    out = out.replace(plain, member);
+  }
+  once(member, 'checagem de membro');
+  return out.replace(member, member + block(whatsappConnectionDispatch));
+}
 function projectAppointmentRequestCommands(code) {
   const marked = new RegExp(APPOINTMENT_REQUEST_BEGIN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[\\s\\S]*?' + APPOINTMENT_REQUEST_END + '\n\n', 'g');
   let out = code.replace(marked, '');
@@ -723,8 +753,8 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
   const assignStart = embeddedRouter.indexOf(assignConversationStart, insertEnd);
   const assignEnd = embeddedRouter.indexOf(assignConversationEnd, assignStart);
   if (assignStart < 0 || assignEnd < 0) throw new Error('ASSIGN_CONVERSATION_ROUTER_MISSING');
-  commandNode.parameters.jsCode = projectAppointmentRequestCommands(embeddedRouter.slice(0, insertStart) + routerInsertCode
-    + '\n\n' + embeddedRouter.slice(insertEnd, assignStart) + assignConversationCommand + '\n\n' + embeddedRouter.slice(assignEnd));
+  commandNode.parameters.jsCode = projectWhatsappConnectionCommands(projectAppointmentRequestCommands(embeddedRouter.slice(0, insertStart) + routerInsertCode
+    + '\n\n' + embeddedRouter.slice(insertEnd, assignStart) + assignConversationCommand + '\n\n' + embeddedRouter.slice(assignEnd)));
   new AsyncFunction('$json', '$env', '$vars', commandNode.parameters.jsCode);
   new AsyncFunction('$json', '$env', manualReplyCaptureCode);
   set('Capturar Resposta Manual WhatsApp', manualReplyCaptureCode);
