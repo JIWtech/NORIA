@@ -1492,3 +1492,72 @@ test('regras de faixa de horário e handoff proíbem converter faixa em hora exa
   const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
   assert.match(reviewSystem, /converte uma faixa ou turno dito pela pessoa.*em um horário específico que ela não escolheu/);
 });
+
+// Gemini real (04/12): "também não trabalhamos com botox capilar" e "não trabalhamos com pacotes de sessões", sem nada disso
+// nas regras do salão (que só listam o que o salão não faz). O revisor recebe as regras do salão e aponta a recusa sem base;
+// a reescrita diz que a equipe confirma e passa a conversa para a equipe.
+test('recusa sem base nas regras ("não trabalhamos com X") vira confirmação com a equipe e passa a conversa', async () => {
+  const denial = 'Não trabalhamos com botox capilar.';
+  const confirm = 'Vou pedir para a equipe confirmar o botox capilar com você por aqui.';
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback,
+    system_prompt: 'O salão NÃO faz: unha de gel e henna.' };
+  const result = await run({ currentText: 'Vocês fazem botox capilar?', draft: denial, settings,
+    verdict: body => ({ ...okVerdict, unsupported_denial: body.draft === denial, unsupported_denial_items: body.draft === denial ? ['botox capilar'] : [] }),
+    repairs: [confirm] });
+  assert.equal(result.text, confirm + handoff);
+  // Gemini real (04/12): sem saber qual item foi o problema, a reescrita repetia a recusa; o revisor aponta os itens.
+  assert.match(result.generations.at(-1).map(part => part.text).join('\n'), /"botox capilar"/);
+  assert.ok(result.diagnostics.adapter_trail.includes('unsupported_denial'), JSON.stringify(result.diagnostics));
+  // O revisor confere a recusa contra as regras do próprio salão.
+  assert.equal(result.reviews[0].salon_rules, settings.system_prompt);
+  const repairSystem = result.generations.at(-1).map(part => part.text).join('\n');
+  assert.match(repairSystem, /não diga que o salão faz nem que não faz/i);
+  const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  assert.match(reviewSystem.system_instruction.parts[0].text, /Em unsupported_denial use true/);
+  assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('unsupported_denial'));
+  assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('unsupported_denial_items'));
+  assert.match(reviewSystem.system_instruction.parts[0].text, /Em unsupported_denial_items liste/);
+
+  // A reescrita também é conferida: recusa sem base nela não é enviada.
+  const stubborn = await run({ currentText: 'Vocês fazem botox capilar?', draft: denial, settings,
+    verdict: body => ({ ...okVerdict, unsupported_denial: /Não trabalhamos/.test(body.draft || '') }), repairs: [denial] });
+  assert.notEqual(stubborn.text.replace(handoff, ''), denial);
+  assert.ok(stubborn.diagnostics.adapter_trail.includes('repair_unsupported_denial'), JSON.stringify(stubborn.diagnostics));
+});
+
+// Gemini real (04/12): com reclamação e pedido de atendente, a IA só avisava a passagem e deixava sem resposta o preço
+// cadastrado que a pessoa pediu na mesma mensagem (pé e mão e progressiva). A regra do rascunho principal agora pede o valor.
+test('passagem para a equipe: o rascunho principal responde o preço cadastrado pedido e não recusa o que as regras não recusam', async () => {
+  const result = await run({ ...priceQuestion, draft: 'Passei a conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]', verdict: okVerdict });
+  const principal = result.generations[0].map(part => part.text).join('\n');
+  const rule = principal.slice(principal.indexOf('Além de reclamação e pedido explícito de atendente'));
+  assert.match(rule.slice(0, 1400), /pediu preço de um serviço cadastrado, informe o valor oficial desse serviço/);
+  assert.match(rule.slice(0, 1400), /acolha brevemente uma reclamação/);
+  assert.match(principal, /nunca diga que o salão não faz algo que as regras do salão não dizem que ele não faz/);
+});
+
+// Gemini real (04/12): "qnto ta o botox capilar?" (fora do catálogo) virou "o Realinhamento capilar custa a partir de R$ 310,00".
+// O valor conferia com o catálogo, então revisor e auditor aprovaram; mas a pessoa não pediu esse serviço.
+test('preço de outro serviço no lugar do que a pessoa pediu conta como preço não pedido no redator, no revisor e no reparo', async () => {
+  const swapped = 'O realinhamento capilar custa a partir de R$ 140,00.';
+  const result = await run({ currentText: 'Quanto custa o botox capilar?', priceRequestQuote: 'Quanto custa o botox capilar?', draft: swapped,
+    verdict: body => ({ ...okVerdict, price_unrequested: body.draft === swapped }) });
+  assert.equal(result.diagnostics.adapter_trail[0], 'price_unrequested');
+  const principal = result.generations[0].map(part => part.text).join('\n');
+  assert.match(principal, /para um serviço que não está no catálogo, não cite o preço de outro serviço no lugar dele/);
+  const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
+  const rule = reviewSystem.slice(reviewSystem.indexOf('Em price_unrequested'));
+  assert.match(rule.slice(0, 900), /preço de um serviço diferente do que a pessoa pediu/);
+  const guidance = result.generations[1].map(part => part.text).join(' ');
+  assert.match(guidance, /nem preço de um serviço que a pessoa não nomeou/);
+});
+
+// Gemini real (04/12): com thinkingLevel 'low', o gemini-3.6-flash revisava em 2,4 s, mas aprovava recusa sem base, erro de
+// digitação e recusa de desconto não pedida. O revisor fica com o raciocínio padrão do modelo.
+test('revisor segue com o raciocínio padrão do modelo (sem thinkingConfig), inclusive em gemini-3.*', async () => {
+  const base = { appointment_request: {}, price_rejection_template: priceFallback };
+  const result = await run({ draft: repairText, verdict: okVerdict, settings: { ...base, review_model: 'gemini-3.6-flash' } });
+  const bodies = result.requests.filter(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).map(item => item.body);
+  assert.ok(bodies.length);
+  for (const body of bodies) assert.equal(body.generationConfig.thinkingConfig, undefined);
+});
