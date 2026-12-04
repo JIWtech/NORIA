@@ -933,7 +933,33 @@ test('corte do convite nunca deixa a frase pela metade (regressão Gemini real: 
   assert.equal(whole.text, 'Não fazemos unha de gel, mas temos a mão tradicional.');
 });
 
-test('review_model do salão: o revisor usa o modelo configurado; resposta, reparos e auditor de preço seguem no modelo do atendimento', async () => {
+// Gemini real (04/12): o flash-lite repetia nas reescritas o que o revisor tinha reprovado (recusa sem base, preço de outro
+// serviço). A reescrita após reprovação vai para o modelo do revisor; o rascunho, o auditor de preço e as mensagens pontuais
+// do agendamento (pedir nome, avisar conflito) seguem no modelo do atendimento, para não deixar os turnos comuns mais lentos.
+test('review_model: reescrita após reprovação usa o modelo do revisor; rascunho e mensagens pontuais seguem no modelo do atendimento', async () => {
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
+  const model = request => /\/models\/([^:/?]+):/.exec(request.url)[1];
+  const writers = result => result.requests.filter(request => String(request.url).includes('generativelanguage'))
+    .filter(request => !/Valide a resposta|Você é um auditor/.test(JSON.stringify(request.body?.system_instruction || '')));
+  const draft = 'Seja bem-vinda! Qual horário você prefere para o corte?';
+  const verdict = body => ({ ...okVerdict, style_violation: body.draft === draft });
+  const repaired = await run({ draft, verdict, settings });
+  assert.equal(repaired.text, repairText);
+  assert.deepEqual(writers(repaired).map(model), ['gemini-test', 'gemini-3.6-flash']);
+  // Gemini real (04/12): com o limite do motor (até 700 tokens) e o raciocínio padrão, o 3.6 parava em MAX_TOKENS.
+  const rewriteConfig = writers(repaired)[1].body.generationConfig;
+  assert.ok(rewriteConfig.maxOutputTokens >= 2048, JSON.stringify(rewriteConfig));
+  assert.deepEqual(rewriteConfig.thinkingConfig, { thinkingLevel: 'low' });
+  // Sem review_model, a reescrita fica no modelo do atendimento, como antes.
+  const plain = await run({ draft, verdict, settings: { appointment_request: {}, price_rejection_template: priceFallback } });
+  assert.deepEqual(writers(plain).map(model), ['gemini-test', 'gemini-test']);
+  // Pedido do nome completo (mensagem pontual do agendamento) fica no modelo do atendimento.
+  const asked = await run({ evidence: false, draft: tag, verdict: okVerdict, settings, repairs: ['Qual é o seu nome completo?'] });
+  assert.equal(asked.diagnostics.adapter_outcome, 'name_requested', JSON.stringify(asked.diagnostics));
+  assert.ok(writers(asked).every(request => model(request) === 'gemini-test'), JSON.stringify(writers(asked).map(model)));
+});
+
+test('review_model do salão: o revisor usa o modelo configurado; resposta e auditor de preço seguem no modelo do atendimento', async () => {
   const base = { appointment_request: {}, price_rejection_template: priceFallback };
   const priceText = 'O corte custa R$ 140,00.';
   const segment = { kind: 'catalog_price', text: priceText, service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: true };
@@ -1575,6 +1601,17 @@ test('recusa sem base com a frase literal: troca só a frase pelo aviso do cadas
   const reviewSystem = replaced.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
   assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('unsupported_denial_quote'));
   assert.match(reviewSystem.system_instruction.parts[0].text, /Em unsupported_denial_quote copie, literalmente/);
+});
+
+// Gemini real (04/12): o revisor copiou só a oração ("quanto ao botox capilar, não temos...") e o aviso entrou com maiúscula
+// no meio da frase ("tradicional; Sobre botox capilar"). No meio da frase, o aviso começa com minúscula.
+test('aviso da recusa sem base no meio da frase começa com minúscula; no início da frase, com maiúscula', async () => {
+  const quote = 'quanto ao botox capilar, não temos esse procedimento.';
+  const verdict = { ...okVerdict, unsupported_denial: true, unsupported_denial_items: ['botox capilar'], unsupported_denial_quote: quote };
+  const middle = await run({ draft: 'Fazemos a esmaltação tradicional; ' + quote, verdict });
+  assert.equal(middle.text, 'Fazemos a esmaltação tradicional; sobre botox capilar, vou pedir para a equipe confirmar com você por aqui.' + handoff);
+  const start = await run({ draft: 'Oi! Não temos botox capilar.', verdict: { ...verdict, unsupported_denial_quote: 'Não temos botox capilar.' } });
+  assert.equal(start.text, 'Oi! Sobre botox capilar, vou pedir para a equipe confirmar com você por aqui.' + handoff);
 });
 
 // Gemini real (04/12): a frase da recusa sem base trazia um serviço parecido com o valor dele, e o revisor marcava também

@@ -603,8 +603,14 @@ function createSalonHelpers(helpers, input, env, profile) {
       if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2 || !items.length
         || !items.every(item => normalize(quote).includes(normalize(item)))) return '';
       const listed = items.length > 1 ? items.slice(0, -1).join(', ') + ' e ' + items.at(-1) : items[0];
-      const notice = renderTemplate('unsupported_denial_template', { itens: listed });
-      return notice ? text.replace(quote, () => notice) : '';
+      const rendered = renderTemplate('unsupported_denial_template', { itens: listed });
+      if (!rendered) return '';
+      // O trecho copiado pode ser só uma oração ("...tradicional; quanto ao botox..."): no meio da frase, o aviso
+      // começa com minúscula. Siglas ("PIX") ficam como estão.
+      const before = text.slice(0, text.indexOf(quote)).trimEnd();
+      const midSentence = before !== '' && !/[.!?…\n]$/u.test(before);
+      const notice = midSentence && /^\p{Lu}\p{Ll}/u.test(rendered) ? rendered[0].toLocaleLowerCase('pt-BR') + rendered.slice(1) : rendered;
+      return text.replace(quote, () => notice);
     };
     // Último recurso técnico: texto visível do tenant (ou padrão do código) e revisão da equipe. Nunca a tag sozinha.
     const processingError = () => finish('processing_error', withHandoff(renderTemplate('processing_error_template')));
@@ -619,8 +625,22 @@ function createSalonHelpers(helpers, input, env, profile) {
     // required: dados que o sistema confere literalmente no texto escrito pelo Gemini. Devolve { response } ou { technicalOnly }.
     // handoff: a mensagem é o aviso de passagem para a equipe; o revisor a confere já com a transferência e ela volta com a marcação.
     // Sem handoff, um texto que deixa a resposta para a equipe (defers_to_team) também volta com a transferência.
-    const generate = async (guidance = '', required = [], handoff = false) => {
+    // rewrite: reescrita após reprovação do revisor. Vai para o modelo do revisor (review_model), quando configurado: no Gemini
+    // real (04/12/2026) o flash-lite repetia nas reescritas o que tinha sido reprovado. As mensagens pontuais do agendamento
+    // (compose) seguem no modelo do atendimento, para não deixar os turnos comuns mais lentos. Com o limite do motor (até 700
+    // tokens) e o raciocínio padrão, o 3.6 parava em MAX_TOKENS: a reescrita no modelo do revisor tem raciocínio baixo em
+    // gemini-3.* (o texto ainda passa pelo revisor, com raciocínio padrão) e limite de pelo menos 2048 tokens.
+    const generate = async (guidance = '', required = [], handoff = false, { rewrite = false } = {}) => {
       let technicalOnly = true;
+      const strongWriter = rewrite && Boolean(judgeModel);
+      const writer = strongWriter
+        ? { ...augmented, url: String(augmented.url).replace(/\/models\/[^:/?]+:generateContent/, '/models/' + judgeModel + ':generateContent') }
+        : augmented;
+      const writerConfig = strongWriter ? {
+        generationConfig: { ...(augmented.body.generationConfig || {}),
+          maxOutputTokens: Math.max(2048, Number(augmented.body.generationConfig?.maxOutputTokens) || 0),
+          ...(/^gemini-3\./.test(judgeModel) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
+      } : {};
       const repairInstruction = 'Nenhum pedido foi gravado neste turno. Ignore qualquer regra anterior que mande devolver somente a tag de registro, registrar ou encerrar sem texto, e NÃO devolva tag de nenhum tipo: a resposta precisa ser uma mensagem visível. Responda à mensagem atual, sem afirmar que perdeu mensagens e sem repetir perguntas sobre dados já fornecidos. Se faltar um dado para o pedido atual, pergunte apenas por ele. Se houver uma faixa, peça o horário exato. Se for apenas agradecimento, responda a ele sem repetir o recibo.'
         + (existingFacts.length ? ' Se a mensagem atual tratar de agendamento, cite serviço, dia e hora da reserva existente informada nas regras e não prometa mudança nem disponibilidade.' : '')
         + (guidance ? ' ' + guidance : '')
@@ -628,7 +648,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       const repairParts = [{ ...parts[0], text: instruction + '\n\n' + buildContext(true) }, ...parts.slice(1), namesPart];
       for (const retry of [false, true]) {
         const repaired = await geminiExtra({
-          ...augmented, body: { ...augmented.body, system_instruction: { parts: [
+          ...writer, body: { ...augmented.body, ...writerConfig, system_instruction: { parts: [
             ...repairParts,
             { text: repairInstruction + (retry ? ' A tentativa anterior não pôde ser usada. Escreva apenas uma nova mensagem curta à pessoa atendida.' : '') },
           ] } },
@@ -717,7 +737,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // handoff: a reescrita é o aviso de passagem para a equipe (padrão: o rascunho já passava a conversa).
     const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff } = {}) => {
       note(reason);
-      const made = await generate(guidance, [], handoff);
+      const made = await generate(guidance, [], handoff, { rewrite: true });
       if (made.response) return finish('repaired', made.response);
       const lastResort = lastResortKey && typeof requestSettings?.[lastResortKey] === 'string' ? renderTemplate(lastResortKey) : '';
       if (lastResort) return finish(reason + '_template', handoff ? withHandoff(lastResort) : plainReply(lastResort));

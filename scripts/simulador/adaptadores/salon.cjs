@@ -156,7 +156,9 @@ function criarHttpRequest({ sessao, rpcs, registro }) {
         } catch { /* texto comum */ }
         const tempo = formatarSegundos(duracaoMs) + ' (limite ' + formatarLimite(limiteMs) + ')';
         registro.chamadasDetalhes.push({ modelo, papel, papelCurto, duracaoMs, limiteMs, fim: candidato?.finishReason || null, erro: null });
-        registro.chamadas.push(modelo + ' | ' + papel + ' | ' + tempo + ' | fim=' + candidato?.finishReason + ' | ' + texto.slice(0, 260));
+        // SIM_DETALHE=completo mostra o texto inteiro de cada chamada (diagnóstico de trechos literais do revisor).
+        const limiteTexto = process.env.SIM_DETALHE === 'completo' ? Infinity : 260;
+        registro.chamadas.push(modelo + ' | ' + papel + ' | ' + tempo + ' | fim=' + candidato?.finishReason + ' | ' + texto.slice(0, limiteTexto));
         return resposta;
       } catch (erro) {
         const duracaoMs = Date.now() - inicioChamada;
@@ -253,7 +255,7 @@ function relatorio(textos, r) {
   const tetoErro = detalhes.find((d) => typeof d.erro === 'string' && d.erro.startsWith('SIM_TETO_DE_CHAMADAS_ATINGIDO'));
   if (tetoErro) linhas.push('  [teto] ' + tetoErro.erro + ' (aumente com SIM_MAX_CHAMADAS)');
   for (const parte of resumoDoAdaptador(ev.raw_payload || {})) linhas.push('  [diag] ' + parte);
-  if (process.env.SIM_DETALHE === '1') for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
+  if (['1', 'completo'].includes(process.env.SIM_DETALHE)) for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
   for (const p of r.pedidos) {
     linhas.push('  [pedido] ' + p.status + ' | ' + p.title + ' | início ' + p.starts_at + (p.metadata?.first_visit ? ' | primeira vez=' + p.metadata.first_visit : '')
       + (p.metadata?.request_version ? ' | versão ' + p.metadata.request_version : ''));
