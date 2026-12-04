@@ -163,3 +163,55 @@ O push da `dev` (até `7bef5e7`) saiu antes, também autorizado. Antes de public
   - Rollback: `contact_exclusion_enabled` de volta para `false` no `ic_salon`, ou apagar a linha da lista.
 
 Rollback: os JSON completos dos workflows no ar antes da troca estão em `Desktop\backup_n8n_no_ar_2026-12-03_2007`, com `receipts.json`. Os recibos também estão em `.local/deploy_backups/core-rharo-*`. Para reverter, devolva o `jsCode` do nó "CORE \| Motor conversacional" a partir do backup e reative o workflow.
+
+## Passagem para a equipe no salão (publicada em 03/12/2026, 23h, autorizada pelo responsável)
+
+Dois casos reais do I&C Salon de 03/12, conferidos nos eventos de produção (só leitura):
+
+- **Maria Luiza:** às 16h35, o reparo de "preço não pedido" escreveu "A equipe precisa verificar essa oferta de pacote para você por aqui." sem `[HUMANO_SOLICITADO]`. A equipe não foi avisada, e o "Ok" das 16h36 virou um turno novo, que então passou para a equipe e avisou de novo. A mensagem seguinte da cliente (16h41) já caiu no bloqueio humano (`human_lock`) e ficou sem resposta da IA, como devia.
+- **Pricila:** a IA passou para a equipe já no primeiro turno (`explicit_handoff`). O aviso, porém, começava com "Sou a integrante mais nova da equipe e estou aqui para ajudar", e não dizia que a equipe responderia por aqui.
+
+O "ok" depois de uma passagem para a equipe já fica sem resposta. No motor do salão, `[HUMANO_SOLICITADO]` grava `handoff = true`, que o banco prova como `persisted_handoff`, e o turno seguinte vai para `human_lock`. Por isso o silêncio automático com migração nova, proposto no plano, foi descartado. Faltava só a passagem acontecer quando a IA deixa algo para a equipe.
+
+Correção no adaptador do salão (`clients/ic_saloon/conversation_adapter.cjs`, commits `27a516d` e `cf989e0`):
+
+- O revisor ganhou duas leituras do Gemini.
+  - `defers_to_team`: a resposta deixa uma pergunta ou um pedido para a equipe resolver depois. Não contam a confirmação de rotina do horário de um pedido em coleta, os dados de pagamento enviados quando houver pagamento e o valor definido na avaliação.
+  - `handoff_notice_clear`: o aviso diz que a conversa foi passada para a equipe, que responde por aqui, sem a IA se apresentar.
+- Uma resposta que deixa algo para a equipe recebe a transferência. Se o aviso não estiver claro, é reescrito, mantendo a transferência. Isso vale no rascunho e nas reescritas.
+- A reescrita de um rascunho que já passava para a equipe mantém a marcação. Antes ela se perdia, inclusive na transferência sem texto.
+- As instruções do atendimento passaram a mandar usar `[HUMANO_SOLICITADO]` em pergunta que o catálogo e as regras não respondem, pacote, promoção, desconto, exceção e assunto de horário já marcado. O aviso deve ter uma ou duas frases, sem apresentação.
+
+Validação:
+
+- Adaptador: 76 testes passaram, 6 deles novos ou ajustados, que falhavam antes da correção.
+- `validate_noria_release.cjs`: 1058 passaram, 0 falhas.
+- `test_salon_holiday_hours.cjs` falha em 2 testes desde antes desta mudança, por chamar `createSalonHelpers` sem perfil. Ele fica fora do release.
+- Simulador com Gemini real, 10 chamadas no total:
+
+| Cenário | Resultado |
+| --- | --- |
+| `pacote_oferecido` | Passou para a equipe no 1º turno: "Já passei a nossa conversa para a equipe, e alguém vai responder por aqui…" |
+| `adiantar_horario_marcado` | Passou para a equipe sem apresentação |
+| `agendamento_em_etapas` | Sem passagem; o pedido foi registrado normalmente |
+
+Publicação:
+
+- Backup do que estava no ar em `Desktop\backup_n8n_no_ar_2026-12-03_2259`, com `receipts.json`.
+- O diff no ar × local continha só o adaptador. No I&C Salon entrou também o carimbo de build, que passou a 12_03, como o Rharo.
+
+| Workflow | Versão antes → depois |
+| --- | --- |
+| I&C Salon `yxdKP0PeskDMUFSo` | `bafb38a4` → `9c3d0ade` |
+| Rharo `dH6kDxJtiAIKjK0r` | `fae5a6ee` → `135eacb2` |
+
+- Só o `jsCode` do nó "CORE \| Motor conversacional" mudou. Depois da troca, o código no ar foi conferido igual ao local, e não houve erro no n8n.
+- O Roteador continua diferente só no rótulo `core_revision`, como às 20h08.
+
+Limitações:
+
+- Quando a reescrita de preço falha e sai o texto fixo do tenant ("a equipe pode confirmar o valor"), não há transferência. É um caminho raro, de falha técnica.
+- Cada aviso confuso custa uma reescrita a mais, dentro do mesmo prazo de 40 s do revisor. Se o prazo estourar, a conversa vai para a equipe com o texto técnico.
+- Mais perguntas fora do catálogo passam a ir para a equipe.
+
+Rollback: devolva o `jsCode` do nó "CORE \| Motor conversacional" dos dois workflows a partir de `Desktop\backup_n8n_no_ar_2026-12-03_2259` e reative. Os recibos também estão em `.local/deploy_backups/salon-rharo-*`. No código, reverta `27a516d` e `cf989e0`.
