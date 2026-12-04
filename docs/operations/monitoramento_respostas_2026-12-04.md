@@ -239,3 +239,15 @@ Comportamento:
       2. Reativar `be7bbb31` na EXT v2 e `d7d53f5b` no CORE.
       3. Reverter os commits no `dev`.
 - **Falha transitória, 15:15 UTC.** A RPC `magia_turn_suppression_status` falhou uma vez (HTTP 500). A fila reagendou o turno, e a resposta saiu na nova tentativa. Não exige correção.
+- **"Valores das fitas de bronze", 17:00 UTC.** A resposta caiu na contingência (`AUDIT_UNSUPPORTED_ASSERTION:service`) e passou a conversa para a equipe. O caso foi reproduzido igual no simulador com o Gemini real:
+  1. A interpretação entende um pedido de preço/catálogo sem serviço, e a EXT autoriza o bloco `catalogo`.
+  2. A primeira resposta anexa o catálogo, mas o auditor a recusa (`AUDIT_REQUEST_NOT_COVERED`) porque "fitas" não aparece nele.
+  3. A segunda resposta inventa que os bronzes na máquina usam "biquíni de fita", e é barrada.
+
+  **Causa.** Falta vocabulário do negócio:
+  - nenhum serviço, bloco ou fato diz o que é "fita" para a NB Bronze (só o bloco `informacoes_gerais` cita "se a fita descolar");
+  - o catálogo não tem campo de sinônimos, e a EXT não usa sinônimos.
+
+  Afrouxar o auditor para aceitar qualquer catálogo anexado deixaria passar respostas que não atendem a perguntas específicas. Por isso não corrigi.
+
+  **Falta decidir:** se "fita/bronze de fita" designa os bronzes (e quais serviços), cadastrar esse vocabulário no tenant. Para isso, a EXT precisa de suporte a sinônimos por serviço e o Supabase de produção precisa ser alterado; as duas coisas exigem autorização.
