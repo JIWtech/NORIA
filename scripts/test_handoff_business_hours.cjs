@@ -8,7 +8,7 @@ for (const file of ['n8n/sources/noria_core.js', 'clients/ic_saloon/salon_engine
   test(`${file}: encaminhamento às 3h respeita o expediente configurado`, () => {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    const names = ['settingsFor', 'tenantTimeZone', 'resolveTenantDayHours', 'tenantBusinessHoursStatus', 'sessionHandoffMessage'];
+    const names = ['settingsFor', 'tenantTimeZone', 'resolveTenantDayHours', 'tenantBusinessHoursStatus', 'sessionHandoffMessage', 'servicesClosedHoursNotice'];
     const code = ast.statements.filter(ts.isFunctionDeclaration).filter(node => names.includes(node.name.text)).map(node => node.getText(ast)).join('\n');
     const { tenantBusinessHoursStatus, sessionHandoffMessage } = new Function('normalizeText', code + '\nreturn { tenantBusinessHoursStatus, sessionHandoffMessage };')(
       value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')

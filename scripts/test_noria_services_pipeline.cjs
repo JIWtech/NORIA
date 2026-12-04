@@ -865,6 +865,34 @@ test('contingência persiste candidata final e falhas no evento salvo', async ()
   assert.deepEqual(saved.raw_payload.services_pipeline.rejected_candidates, [{ reply: 'x'.repeat(500), failures: ['AUDIT_REQUEST_NOT_COVERED'] }]);
 });
 
+// Caso real (04/12, Núbia, 23:31 UTC): a cliente pediu a dona e a passagem foi executada fora do expediente, mas a resposta só
+// disse que a equipe ia ajudar "por lá", sem avisar que ela continua no próximo horário. A regra do compositor pedia o aviso e o
+// auditor não confere política; agora o aviso operacional sai do horário configurado, como na contingência.
+test('passagem executada fora do expediente anexa o aviso do próximo horário à resposta composta', async () => {
+  const closed = { configured: true, is_open: false, next_opening: { formatted: 'amanhã às 08:00' } };
+  const run = async ({ handoff, hours }) => {
+    let sentText = null;
+    const decision = { status: 'ok', facts: [], actions: { handoff: { required: handoff, auto_assign: false } }, reason_codes: [] };
+    const core = loadCore(['runServicesTurnFinalize', 'servicesShouldAutoAssign', 'servicesRejectedCandidates', 'salesRedactPersonalData', 'servicesClosedHoursNotice'], {
+      inputJson: {}, turnAdContext: () => null,
+      pipelineIdentity: () => ({ last_event_id: 'e', session_id: 's' }), servicesVerifiedDecision: () => decision,
+      servicesAuthorized: () => ({ follow_up: 'none', handoff }), servicesVerifiedProof: () => null, commit: async () => true,
+      turn: { messages: [{ event_id: 'e' }] }, servicesFindReceipt: async () => null, servicesApprovedBlocks: () => [],
+      settingsFor: () => ({}), servicesPaymentCommand: () => false, servicesDecisionWithBusinessHours: d => d,
+      servicesComposeAudited: async () => ({ composed: { value: { reply: 'Vou passar seu atendimento para a equipe.', block_keys: [] }, model: 'm' }, audit: { status: 'approved', failures: [] } }),
+      cleanReplyText: value => value, tenantBusinessHoursStatus: () => hours,
+      saveEvent: async () => {}, sendChannelMessage: async (_c, text) => { sentText = text; return { cancelled: false }; },
+      complete: async () => {} });
+    await core.runServicesTurnFinalize({}, { contract: 'pipeline' }, [], {}, {});
+    return sentText;
+  };
+  assert.equal(await run({ handoff: true, hours: closed }),
+    'Vou passar seu atendimento para a equipe.\n\nEstamos fora do expediente agora; a equipe continuará por aqui amanhã às 08:00.');
+  assert.equal(await run({ handoff: false, hours: closed }), 'Vou passar seu atendimento para a equipe.');
+  assert.equal(await run({ handoff: true, hours: { configured: true, is_open: true } }), 'Vou passar seu atendimento para a equipe.');
+  assert.equal(await run({ handoff: true, hours: { configured: false, is_open: true } }), 'Vou passar seu atendimento para a equipe.');
+});
+
 // Regressão de 04/12 (Núbia, "bronze pra grávida"): a atendente respondeu antes e o envio foi cancelado; como composition_error e
 // rejected_candidates só iam na mensagem de saída, o motivo da contingência se perdeu. O envio cancelado vira registro interno.
 test('envio cancelado grava registro interno com o diagnóstico; falha ao gravar não derruba o turno', async () => {
