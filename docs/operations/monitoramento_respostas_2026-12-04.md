@@ -255,7 +255,7 @@ Comportamento:
 - **Desfecho.** O caso fica coberto pela mesma publicação pendente do CORE.
 - **Limitação.** O auditor varia ao classificar frases genéricas que resumem o catálogo anexado. Não mexi nisso.
 
-## 23:31 UTC — NB Bronze: passagem fora do expediente sem aviso de quando a equipe continua (corrigido, publicação pendente)
+## 23:31 UTC — NB Bronze: passagem fora do expediente sem aviso de quando a equipe continua (corrigido, publicado às 23:54 UTC)
 
 **Caso.** A cliente mandou várias mensagens no mesmo turno: perguntou com quem falava, pediu para falar com a dona, reclamou do atendimento automático e perguntou se a sala é individual.
 - A interpretação e a EXT acertaram: pedido de humano (`HUMAN_REQUESTED`), passagem executada e auditoria aprovada.
@@ -278,15 +278,17 @@ Comportamento:
 
 **Gemini real** (com o simulador corrigido): **aprovado**. A resposta final anuncia a passagem e traz "Estamos fora do expediente agora; a equipe continuará por aqui amanhã às 08:00.".
 
-**Publicação pendente.** O `apply` foi negado pelo classificador de permissões do modo automático.
-- `check` e diff do nó `CORE | Motor conversacional` contra o que está no ar: só esta mudança e os metadados do build.
-- Backup: `C:\Users\Admin\Desktop\backup_n8n_core_aviso_expediente_20261204_2052` e `.local/deploy_backups/2026-12-04T23-52-23-231Z`.
+**Publicado em 04/12, às 23:54 UTC, com autorização do responsável.** O primeiro `apply` foi negado pelo classificador de permissões do modo automático; publiquei depois que o responsável liberou a permissão.
+- `check` e diff do nó `CORE | Motor conversacional` contra o que estava no ar: só esta mudança e os metadados do build.
+- Backup: `C:\Users\Admin\Desktop\backup_n8n_core_aviso_expediente_20261204_2052` e `.local/deploy_backups/2026-12-04T23-54-02-619Z`.
+- Conferência depois do `apply`: o `check` mostra a versão nova no ar, sem mudança pendente.
+- A partir daqui, a referência do monitoramento é 23:54 UTC.
 
-| Workflow | No ar (antes) |
-| --- | --- |
-| `mlKNPv862H2g3Gap` NORIA CORE | `e87f58a0-a0df-41a2-8732-3b2349a31b80` |
+| Workflow | Antes | Depois |
+| --- | --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE | `e87f58a0-a0df-41a2-8732-3b2349a31b80` | `b8209ed0-d3ad-4e59-8ade-5fb442e944df` |
 
-**Rollback (depois de publicar).** Reativar `e87f58a0-a0df-41a2-8732-3b2349a31b80` no n8n, ou republicar o JSON do backup. Em seguida, reverter `8a765e6` no `dev`.
+**Rollback.** Reativar `e87f58a0-a0df-41a2-8732-3b2349a31b80` no n8n, ou republicar o JSON do backup. Em seguida, reverter `8a765e6` no `dev`.
 
 **Limitação.** A resposta ainda não respondeu "com quem falo" nem a pergunta sobre a sala. Com a passagem executada, o auditor tolerou a falta de cobertura e a equipe responde no próximo horário.
 
