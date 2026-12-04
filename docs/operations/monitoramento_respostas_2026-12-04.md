@@ -255,6 +255,41 @@ Comportamento:
 - **Desfecho.** O caso fica coberto pela mesma publicação pendente do CORE.
 - **Limitação.** O auditor varia ao classificar frases genéricas que resumem o catálogo anexado. Não mexi nisso.
 
+## 23:31 UTC — NB Bronze: passagem fora do expediente sem aviso de quando a equipe continua (corrigido, publicação pendente)
+
+**Caso.** A cliente mandou várias mensagens no mesmo turno: perguntou com quem falava, pediu para falar com a dona, reclamou do atendimento automático e perguntou se a sala é individual.
+- A interpretação e a EXT acertaram: pedido de humano (`HUMAN_REQUESTED`), passagem executada e auditoria aprovada.
+- A resposta só disse que a equipe ia ajudar "por lá", sem avisar que a equipe só continua no próximo horário. O negócio estava fechado, e a equipe voltaria às 08:00.
+
+**Causa.** A regra do compositor pedia esse aviso quando há passagem executada fora do expediente. O modelo não seguiu, e o auditor não confere política.
+
+**Correção no CORE** (`8a765e6`, no `dev`):
+- `servicesClosedHoursNotice` monta o aviso a partir do horário configurado. É o mesmo texto da contingência, e `sessionHandoffMessage` passa a usá-lo.
+- `runServicesTurnFinalize` anexa o aviso à resposta composta sempre que a passagem foi executada e o negócio está fechado. A resposta configurada para o comando de pagamento não muda.
+- O compositor deixa de falar de horário nesse caso, porque o sistema anexa o aviso.
+
+**Simulador** (`d0bbc72`): o adaptador de serviços montava `context.settings` só com a coluna `settings`. Sem `business_hours` e `timezone`, o horário contava como não cadastrado, e a primeira rodada não mostrou o aviso. O contexto passa a ser a linha inteira de `tenant_settings`, como em `loadTenantContext`.
+
+**Testes:**
+- Teste novo no pipeline: o aviso entra só com a passagem executada e o negócio fechado.
+- Serviços, horário e varejo com 108/108.
+- `validate_noria_release` com 1130 aprovados, 0 falhas e 11 pulados: 10 testes de banco precisam de Docker, indisponível nesta máquina, e não têm relação com a mudança.
+- EXT, contato automático e simulador com 124/124; anti-hardcode OK.
+
+**Gemini real** (com o simulador corrigido): **aprovado**. A resposta final anuncia a passagem e traz "Estamos fora do expediente agora; a equipe continuará por aqui amanhã às 08:00.".
+
+**Publicação pendente.** O `apply` foi negado pelo classificador de permissões do modo automático.
+- `check` e diff do nó `CORE | Motor conversacional` contra o que está no ar: só esta mudança e os metadados do build.
+- Backup: `C:\Users\Admin\Desktop\backup_n8n_core_aviso_expediente_20261204_2052` e `.local/deploy_backups/2026-12-04T23-52-23-231Z`.
+
+| Workflow | No ar (antes) |
+| --- | --- |
+| `mlKNPv862H2g3Gap` NORIA CORE | `e87f58a0-a0df-41a2-8732-3b2349a31b80` |
+
+**Rollback (depois de publicar).** Reativar `e87f58a0-a0df-41a2-8732-3b2349a31b80` no n8n, ou republicar o JSON do backup. Em seguida, reverter `8a765e6` no `dev`.
+
+**Limitação.** A resposta ainda não respondeu "com quem falo" nem a pergunta sobre a sala. Com a passagem executada, o auditor tolerou a falta de cobertura e a equipe responde no próximo horário.
+
 ## Pendentes de decisão do responsável (04/12)
 
 - **Fotos ou trabalho, 14:45 UTC.** "Onde posso ver seu trabalho?" e "Pode mandar foto?" receberam "você pode conferir por aqui", sem nada anexo. O tenant não tem Instagram, portfólio nem fotos cadastrados, e a EXT não tem tópico para isso. A interpretação usa `presentation`. Falta decidir entre:
