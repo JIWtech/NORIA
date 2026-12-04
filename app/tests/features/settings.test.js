@@ -140,6 +140,61 @@ test('parseBusinessHours lida corretamente com objetos estruturados, strings e f
   );
 });
 
+// Formato por dia (schedule) gravado no I&C Salon e no Rharo: o card mostrava "22_textos_recibo_confirmacao",
+// valor do campo auxiliar holidays_added_by, porque só strings soltas eram lidas (04/12/2026).
+const SALON_HOURS = {
+  holidays: ['01-01', '04-21', '12-25'],
+  holidays_added_by: '22_textos_recibo_confirmacao',
+  schedule: {
+    segunda: { closed: true },
+    terca: { start: '09:00', end: '18:00' },
+    quarta: { start: '09:00', end: '18:00' },
+    quinta: { start: '09:00', end: '18:00' },
+    sexta: { start: '09:00', end: '18:00' },
+    sabado: { start: '09:00', end: '18:00' },
+    domingo: { closed: true },
+  },
+};
+// Gênesis: schedule junto com start/end antigos; o sábado fecha mais cedo.
+const GENESIS_HOURS = {
+  days: ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'],
+  start: '09:00',
+  end: '18:00',
+  sunday: { closed: true },
+  saturday: { start: '09:00', end: '14:00' },
+  schedule: {
+    segunda: { start: '09:00', end: '18:00' },
+    terca: { start: '09:00', end: '18:00' },
+    quarta: { start: '09:00', end: '18:00' },
+    quinta: { start: '09:00', end: '18:00' },
+    sexta: { start: '09:00', end: '18:00' },
+    sabado: { start: '09:00', end: '14:00' },
+    domingo: { closed: true },
+  },
+};
+
+test('horário por dia (schedule): agrupa os dias abertos e nunca mostra campos auxiliares', () => {
+  assert.deepEqual(parseBusinessHours(SALON_HOURS), { days: 'Terça a Sábado', time: '09:00 às 18:00', extra: null });
+  assert.equal(formatBusinessHoursSummary(SALON_HOURS), 'Terça a Sábado · 09:00 às 18:00');
+
+  assert.deepEqual(parseBusinessHours(GENESIS_HOURS), {
+    days: 'Segunda a Sexta',
+    time: '09:00 às 18:00',
+    extra: 'Sábado: 09:00 às 14:00',
+  });
+  assert.equal(formatBusinessHoursSummary(GENESIS_HOURS), 'Segunda a Sexta · 09:00 às 18:00 · Sábado: 09:00 às 14:00');
+
+  const allWeek = Object.fromEntries(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo']
+    .map(day => [day, { start: '08:00', end: '20:00' }]));
+  assert.deepEqual(parseBusinessHours({ schedule: allWeek }), { days: 'Todos os dias', time: '08:00 às 20:00', extra: null });
+
+  // Só metadados ou todos os dias fechados: sem horário para mostrar.
+  const onlyMetadata = { holidays: ['12-25'], holidays_added_by: '22_textos_recibo_confirmacao', timezone: 'America/Sao_Paulo' };
+  assert.equal(parseBusinessHours(onlyMetadata), null);
+  assert.equal(formatBusinessHoursSummary(onlyMetadata), null);
+  assert.equal(parseBusinessHours({ schedule: { segunda: { closed: true } }, holidays_added_by: 'x' }), null);
+});
+
 test('formatBusinessHoursSummary gera resumo legivel em linha unica', () => {
   assert.equal(formatBusinessHoursSummary(null), null);
   assert.equal(formatBusinessHoursSummary({}), null);
