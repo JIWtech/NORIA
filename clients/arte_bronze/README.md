@@ -73,6 +73,9 @@ Já feito em 04/12/2026:
 - **Problema (teste de 05/12):** a cliente perguntou o preço da 360. O rascunho deu os R$ 110,00 e também “o valor regular é R$ 130,00”, que estava nas notas do catálogo. O auditor de preço (`clients/ic_saloon/price_guard.cjs`) só aceita o preço cadastrado do serviço e reprova sinal em reais. A reescrita não coube no prazo, saiu o texto padrão “A Thaís confirma o valor certinho” e a conversa seguiu para o agendamento sem o preço.
 - **Correção:** nada que a IA lê traz valor regular nem sinal em reais (prompt, `payment.deposit_rule` e notas do catálogo). Nos combos, o sinal é dito como 30%. Nas máquinas, a IA diz que há sinal e que a Thaís envia o valor junto com o Pix.
 - **Regra para o futuro:** nas notas do catálogo, não escreva nenhum valor em reais além do preço do próprio serviço.
+- **Segundo problema (mesmo dia, já com a v2.2):** o rascunho “Nossa Máquina 360 é ..., tudo isso por R$ 110,00” também foi recusado. O auditor isolou a cifra num trecho próprio, longe do nome do serviço, e a guarda não achava “Máquina 360” nesse trecho. A guarda (`clients/ic_saloon/price_guard.cjs`, commit `7b7465e`) agora procura o nome na frase inteira do trecho de preço. Outro serviço na mesma frase ainda torna o preço ambíguo.
+  - Só o workflow da Arte Bronze foi republicado: versão `2df3eae4` em 05/12/2026, a anterior era `ca280077`.
+  - O I&C Salon e o Rharo recebem a correção na próxima publicação deles.
 
 Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `06` aplicado. Ele faz três coisas:
 - volta os preços regulares, com notas sem valor de sinal em reais;
