@@ -38,6 +38,30 @@ function createPriceGuard(tenantId) {
     });
     return unambiguous && (sentence.includes(subject) || (contextualMatch && hasContext));
   }
+  // Frase do trecho de preço: o auditor às vezes isola só a cifra ("R$ 110,00") e deixa o nome do serviço no trecho
+  // anterior da mesma frase (Gemini real, Arte Bronze 05/12: "Nossa Máquina 360 é ..., tudo isso por R$ 110,00").
+  // Junta os trechos vizinhos sem preço até o fim da frase. Outro preço no caminho encerra a junção, e outro serviço
+  // citado na frase deixa o nome ambíguo (hasCatalogSubject reprova).
+  const sentenceEnd = /[.!?\n]/u;
+  function sentenceOf(segments, index) {
+    let before = '';
+    for (let j = index - 1; j >= 0 && segments[j].kind === 'non_price'; j--) {
+      const text = segments[j].text;
+      const cut = Math.max(...[...text.matchAll(/[.!?\n]/gu)].map(match => match.index), -1);
+      before = text.slice(cut + 1) + before;
+      if (cut >= 0) break;
+    }
+    let after = '';
+    if (!sentenceEnd.test(segments[index].text.replace(/(?:R\s*\$\s*)?\d(?:[\d.,]*\d)?/gu, ''))) {
+      for (let j = index + 1; j < segments.length && segments[j].kind === 'non_price'; j++) {
+        const text = segments[j].text;
+        const cut = text.search(sentenceEnd);
+        after += cut >= 0 ? text.slice(0, cut) : text;
+        if (cut >= 0) break;
+      }
+    }
+    return before + segments[index].text + after;
+  }
   function authorizeText(text, services, report, conversationContext = []) {
     if (report?.complete !== true || !Array.isArray(report.segments) || !report.segments.length) return false;
     if (report.segments.some(segment => typeof segment?.text !== 'string' || !segment.text.length)) return false;
@@ -49,7 +73,7 @@ function createPriceGuard(tenantId) {
     const splitFigures = report.segments.flatMap(segment =>
       [...segment.text.normalize('NFKC').matchAll(pricePattern)].map(match => match[0]));
     if (JSON.stringify(allFigures) !== JSON.stringify(splitFigures)) return false;
-    return report.segments.every(segment => {
+    return report.segments.every((segment, index) => {
       const figures = [...segment.text.normalize('NFKC').matchAll(pricePattern)].map(([match]) =>
         writtenCents(match));
       if (segment.kind === 'non_price') return !figures.length;
@@ -57,7 +81,7 @@ function createPriceGuard(tenantId) {
       const service = services.get(segment.service_id);
       return service?.amount_cents === segment.amount_cents && ['fixed', 'from'].includes(service.price_type)
         && segment.price_type === service.price_type && figures[0] === service.amount_cents
-        && hasCatalogSubject(segment.text, service, services, segment.contextual_match === true, conversationContext.length > 0);
+        && hasCatalogSubject(sentenceOf(report.segments, index), service, services, segment.contextual_match === true, conversationContext.length > 0);
     });
   }
   const auditPrompt = [
