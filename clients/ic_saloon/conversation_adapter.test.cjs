@@ -60,6 +60,8 @@ const budgetCore = core.replace('const helpers = this.helpers;', [
   'helpers.setGeminiExtraReservation(reserveGeminiExtraCall);',
 ].join('\n'));
 const executeWithBudget = AsyncFn('$json', '$env', wrapSalonEngine(budgetCore, TENANT_PROFILES.ic_salon));
+// Mesmo escopo do I&C Salon com atendimento no feminino (addressing do perfil, como na Arte Bronze).
+const executeFeminine = AsyncFn('$json', '$env', wrapSalonEngine(core, { ...TENANT_PROFILES.ic_salon, addressing: 'feminine' }));
 const reply = (text, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] });
 const okVerdict = { allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
   claims_registration: false, claims_availability: false, price_unrequested: false,
@@ -83,7 +85,7 @@ const past = (id, status, startsAt, extra = {}) => ({ id, status, title: 'Corte 
   created_at: startsAt, metadata: { services: ['Corte'] }, ...extra });
 
 async function run({ draft = tag, evidence = true, verdict = withEvidence, priceReport, currentText, scope = input,
-  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest } = {}) {
+  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false } = {}) {
   const rpcCalls = [];
   const requests = [];
   const reviews = [];
@@ -98,7 +100,7 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
     processing_error_template: tpl.processing, review_handoff_template: tpl.review, full_name_template: tpl.fullName,
     name_confirmation_template: tpl.nameConfirm, conflict_existing_appointment_template: tpl.conflict,
   }, price_rejection_template: priceFallback };
-  const output = await (withBudget ? executeWithBudget : execute).call({ helpers: { async httpRequest(options) {
+  const output = await (feminine ? executeFeminine : withBudget ? executeWithBudget : execute).call({ helpers: { async httpRequest(options) {
     const url = new URL(options.url);
     requests.push(options);
     if (onRequest) onRequest(options);
@@ -1316,6 +1318,33 @@ test('revisor de estilo: abertura do catálogo que manda pedir a lista (já anex
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const system = JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
   assert.match(system, /dizer para a pessoa pedir a lista também é style_violation/);
+});
+
+test('revisor de estilo: sem addressing o tratamento é neutro; com addressing feminine só o masculino é desvio', async () => {
+  const judgeSystem = result => JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
+  const neutral = judgeSystem(await run({ draft: 'Posso ajudar?', verdict: okVerdict }));
+  assert.match(neutral, /trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado/);
+  const feminine = judgeSystem(await run({ draft: 'Posso ajudar?', verdict: okVerdict, feminine: true }));
+  assert.match(feminine, /trata a pessoa atendida no masculino \(o atendimento é no feminino/);
+  assert.doesNotMatch(feminine, /sem que ela tenha se identificado/);
+});
+
+test('revisor de estilo com addressing feminine: a reescrita pede tratamento no feminino, não neutro', async () => {
+  const welcome = 'Oi, seja bem-vinda! Como posso te ajudar?';
+  const fixed = 'Oi, minha maravilhosa! Como posso te ajudar?';
+  const result = await run({ draft: welcome, verdict: body => ({ ...okVerdict, style_violation: body.draft === welcome }), repairs: [fixed], feminine: true });
+  assert.equal(result.text, fixed);
+  const guidance = result.generations.at(-1).map(p => p.text).join(' ');
+  assert.ok(guidance.includes('tratando a pessoa no feminino'));
+  assert.ok(!guidance.includes('sem flexão de gênero'));
+});
+
+test('perfil: addressing aceita só feminine e só é embutido quando presente', () => {
+  const { validateTenantProfile } = require('./tenant_profiles.cjs');
+  assert.throws(() => validateTenantProfile({ ...TENANT_PROFILES.ic_salon, addressing: 'masculine' }), /TENANT_ENGINE_PROFILE_INVALID/);
+  assert.equal(TENANT_PROFILES.arte_bronze.addressing, 'feminine');
+  assert.match(wrapSalonEngine(core, TENANT_PROFILES.arte_bronze), /"addressing":"feminine"/);
+  for (const slug of ['ic_salon', 'rharo']) assert.doesNotMatch(wrapSalonEngine(core, TENANT_PROFILES[slug]).split('\n')[0], /addressing/);
 });
 
 test('resposta cortada por tamanho: a reescrita é orientada a usar a tag do catálogo em vez de prometer a lista sem ela', async () => {

@@ -22,6 +22,18 @@ const TENANT_PROFILES = Object.freeze({
     workflow_name: 'NORIA EXT | Rharo | Atendimento e Agendamentos',
     workflow_file: 'n8n/workflows/NORIA-EXT-Rharo-Atendimento-e-Agendamentos--dH6kDxJtiAIKjK0r.json',
   }),
+  // Clínica de bronzeamento (Thaís Arte Bronze, São Gonçalo). Público feminino: atendimento no feminino.
+  arte_bronze: Object.freeze({
+    tenant_id: 'a2defb01-44f8-4eb4-ac28-2b420c995a4c',
+    tenant_slug: 'arte_bronze',
+    instance: 'testes_arte_bronze',
+    label: 'ARTE BRONZE',
+    extra_lease_prefix: 'arte_bronze_extra:',
+    addressing: 'feminine',
+    workflow_id: 's8PSiFqzw3mMfrjG',
+    workflow_name: 'NORIA EXT | Arte Bronze | Atendimento e Agendamentos',
+    workflow_file: 'n8n/workflows/NORIA-EXT-Arte-Bronze-Atendimento-e-Agendamentos--s8PSiFqzw3mMfrjG.json',
+  }),
 });
 
 const REQUIRED_FIELDS = Object.freeze(['tenant_id', 'tenant_slug', 'instance', 'label', 'extra_lease_prefix']);
@@ -42,6 +54,10 @@ function validateTenantProfile(profile) {
     throw Error('TENANT_ENGINE_PROFILE_INVALID');
   }
   if (profile.workflow_file !== undefined && (typeof profile.workflow_file !== 'string' || !profile.workflow_file.trim())) {
+    throw Error('TENANT_ENGINE_PROFILE_INVALID');
+  }
+  // Tratamento da pessoa atendida: ausente = neutro até ela se identificar; 'feminine' = público feminino.
+  if (profile.addressing !== undefined && profile.addressing !== 'feminine') {
     throw Error('TENANT_ENGINE_PROFILE_INVALID');
   }
   return profile;

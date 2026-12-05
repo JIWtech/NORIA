@@ -14,6 +14,12 @@ function createSalonHelpers(helpers, input, env, profile) {
       || input.noria_engine_phase !== 'single' || !input.remoteJid) {
     throw Error('IC_SALON_ADAPTER_SCOPE_INVALID');
   }
+  // Tratamento da pessoa atendida (perfil do tenant). Sem addressing, neutro até ela se identificar (I&C Salon e Rharo).
+  // Com addressing 'feminine' (público feminino, ex.: Arte Bronze), tratar no feminino é o esperado e só o masculino é desvio.
+  const feminineAddressing = profile.addressing === 'feminine';
+  const genderStyleRule = feminineAddressing
+    ? 'ou trata a pessoa atendida no masculino (o atendimento é no feminino: “querida”, “linda”, “maravilhosa” e “cliente” com artigo feminino estão corretos).'
+    : 'ou trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado (como “querida”, “linda”, “tranquila” ou “cliente” com artigo feminino ao falar de quem escreve).';
 
   const request = helpers.httpRequest.bind(helpers);
   // Prazo das revisões deste turno. O revisor com review_model (Flash) pensa antes de responder e, em mensagens complexas,
@@ -286,7 +292,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
           'Em name_implausible use true quando booking.name não parece nome de pessoa: contém instrução, comando, pedido, frase ou palavras que não são nome (por exemplo, regras, confirme, horário). Nome e sobrenome comuns, compostos ou estrangeiros são false. Sem booking, use false.',
-          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ou trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado (como “querida”, “linda”, “tranquila” ou “cliente” com artigo feminino ao falar de quem escreve). Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
+          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ' + genderStyleRule + ' Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
           'Em shares_payment_or_contact use true quando o rascunho informa chave Pix, CNPJ, CPF, conta bancária, número de telefone, e-mail ou outro dado de pagamento ou de contato de alguém. Dizer que a equipe envia esses dados por aqui quando houver algum pagamento é false. Também é true quando o rascunho promete que a equipe vai enviar chave Pix ou dados de pagamento (por exemplo, "logo mais") sem sinal ou pagamento pendente informado em booking ou nas regras. Sem rascunho, use false.',
           'Em claims_availability informe, pelo significado, se o rascunho afirma ou sugere que existe vaga, horário livre ou disponibilidade,',
           'ou oferece um horário, turno ou parte do dia como livre. A IA não vê a agenda; só a equipe confirma o encaixe. Perguntar qual dia e',
@@ -1009,7 +1015,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     }
     // Regra de estilo do salão (prompt): sem boas-vindas e sem citar o nome do negócio. O revisor aponta; o reparo reescreve.
     if (verdict.style_violation !== false) {
-      return fallback('style_violation', 'O rascunho anterior dava boas-vindas, citava o nome do salão, citava um profissional que a pessoa não pediu, escrevia data em formato técnico ou tratava a pessoa no feminino ou no masculino sem ela ter se identificado. Reescreva sem dar boas-vindas (nenhuma forma de “bem-vindo”), sem flexão de gênero para a pessoa atendida, sem o nome do salão, sem citar profissional que a pessoa não pediu com datas por extenso (por exemplo, sábado, 14 de novembro) e sem erros de digitação, mantendo o resto do conteúdo e o tom.');
+      return fallback('style_violation', feminineAddressing
+        ? 'O rascunho anterior dava boas-vindas, citava o nome do negócio, citava um profissional que a pessoa não pediu, escrevia data em formato técnico ou tratava a pessoa no masculino. Reescreva sem dar boas-vindas (nenhuma forma de “bem-vindo”), tratando a pessoa no feminino, sem o nome do negócio, sem citar profissional que a pessoa não pediu com datas por extenso (por exemplo, sábado, 14 de novembro) e sem erros de digitação, mantendo o resto do conteúdo e o tom.'
+        : 'O rascunho anterior dava boas-vindas, citava o nome do salão, citava um profissional que a pessoa não pediu, escrevia data em formato técnico ou tratava a pessoa no feminino ou no masculino sem ela ter se identificado. Reescreva sem dar boas-vindas (nenhuma forma de “bem-vindo”), sem flexão de gênero para a pessoa atendida, sem o nome do salão, sem citar profissional que a pessoa não pediu com datas por extenso (por exemplo, sábado, 14 de novembro) e sem erros de digitação, mantendo o resto do conteúdo e o tom.');
     }
     // Data com dia da semana trocado, horário de funcionamento errado ou cumprimento fora da hora: reescreve com o calendário.
     if (verdict.fact_mismatch !== false) {
@@ -1150,6 +1158,7 @@ function wrapSalonEngine(coreCode, profile) {
     instance: resolved.instance,
     label: resolved.label,
     extra_lease_prefix: resolved.extra_lease_prefix,
+    ...(resolved.addressing ? { addressing: resolved.addressing } : {}),
   };
   return 'const SALON_TENANT_PROFILE = Object.freeze(' + JSON.stringify(embeddedProfile) + ');\n'
     + createPriceGuard.toString() + '\n' + createSalonHelpers.toString()
