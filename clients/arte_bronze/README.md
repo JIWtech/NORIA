@@ -52,15 +52,33 @@ Já feito em 04/12/2026:
 - **Máquinas:** os diferenciais de cada máquina entram no prompt.
 - **Item 52:** a IA diz que alguém da equipe vai continuar o atendimento e passa a conversa, sem recusar ninguém.
 
-Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql). Ele volta os preços regulares do questionário e tira a Black do prompt.
+[`05_sinal_combos_horarios_black.sql`](05_sinal_combos_horarios_black.sql) leva o prompt para a v2.1 (`arte_bronze_recepcao_v2_1_black`). O rollback está em [`05_sinal_combos_horarios_black_rollback.sql`](05_sinal_combos_horarios_black_rollback.sql).
 
-## Pontos a confirmar com a Thaís
+- **Sinal dos Combos Chora Boy:** 30% do valor. Na Black fica R$ 27,00 e R$ 45,00; depois, R$ 30,00 e R$ 48,00.
+- **Horários especiais da semana da Black:** cadastrados como exceção por data em `business_hours.date_hours`:
+  - 05/12: 07 às 19h
+  - 06/12: 07 às 12h
+  - 07/12: 07 às 19h
+  - 08/12: 07 às 13h
+  - 09/12: 07 às 14h
+  - 10/12: 07 às 20h
+- **Suporte no motor:** o `date_hours` veio com esta mudança. Funciona assim:
+  - a data especial prevalece sobre o feriado e o dia da semana;
+  - um pedido fora desse horário não é gravado;
+  - o revisor recebe as datas futuras.
+  - Só o workflow da Arte Bronze foi republicado (versão `ca280077` em 05/12/2026; a anterior era `927a271a`). Tenants sem `date_hours` não mudam.
 
-- **Sinal dos Combos Chora Boy:** o questionário só traz o sinal da Máquina Express (R$ 20,00 por vaga) e da Máquina 360 (R$ 50,00).
-- **O que compõe o Combo Chora Boy:** a IA não descreve a composição até haver essa informação.
-- **Manutenção da Máquina 360:** os R$ 90,00 aparecem só na arte da Black. Continua depois de 10/12?
+Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `05` aplicado. Ele faz quatro coisas:
+- volta os preços regulares;
+- recalcula o sinal dos combos;
+- tira do prompt os preços e os horários da Black;
+- desativa a manutenção da Máquina 360, porque o valor regular ainda vai ser definido.
+
+## Decisões e pontos em aberto
+
+- **Composição do Combo Chora Boy:** fora de escopo. A IA não descreve.
+- **Manutenção da Máquina 360:** os R$ 90,00 valem só na Black. O novo valor vai ser definido depois (card no Trello).
+- **Titular do Pix:** Thaís Souza, confirmado.
 - **Endereço:** o questionário diz Lote 27 e a arte diz Lote 26. Usamos o 26.
-- **Titular do Pix:** usamos Thaís Souza, a responsável no questionário. Confirmar.
-- **Horários especiais da semana da Black (02 a 10/12):** não foram cadastrados. Vale o horário regular.
 - **Lembrete de 24 horas, mensagem de pós-atendimento e convite de manutenção (5 a 15 dias):** autorizados no questionário, mas não configurados.
 - **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado. Ligar só com autorização, porque envia mensagens reais.
