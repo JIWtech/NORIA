@@ -38,16 +38,29 @@ Já feito em 04/12/2026:
 - Republicar o roteador sem o ramo `arte_bronze`, ou seja, voltar a expressão do nó ao estado com só `ic_salon` e `rharo`.
 - Desativar `s8PSiFqzw3mMfrjG`.
 
+## Ajustes de 04/12/2026 (v2) e fim da Black
+
+[`03_ajustes_divulgacao.sql`](03_ajustes_divulgacao.sql) leva o prompt para `arte_bronze_recepcao_v2_divulgacao`. As fontes foram as artes de divulgação da Thaís e as respostas do Shtorache. O rollback está em [`03_ajustes_divulgacao_rollback.sql`](03_ajustes_divulgacao_rollback.sql).
+
+- **Preços:** passam a ser os da promoção Black, prorrogada até 10/12/2026.
+- **Manutenção:** separada por máquina (Express R$ 50,00, 360 R$ 90,00).
+- **Pix:** chave 21995443348, que é o WhatsApp da arte, com titular Thaís Souza.
+- **Duração:** 15 minutos para o clareamento dos pelos e para a intensificação.
+- **Idade:** a partir de 14 anos.
+- **Feriados:** nenhum dia fechado.
+- **Endereço:** Lote 26, como na arte, e as linhas de ônibus 12, 12C, 17B e 492.
+- **Máquinas:** os diferenciais de cada máquina entram no prompt.
+- **Item 52:** a IA diz que alguém da equipe vai continuar o atendimento e passa a conversa, sem recusar ninguém.
+
+Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql). Ele volta os preços regulares do questionário e tira a Black do prompt.
+
 ## Pontos a confirmar com a Thaís
 
-- **Chave Pix e titular para o sinal:** não vieram no questionário. Enquanto faltarem, a IA informa o valor do sinal e a equipe envia os dados.
 - **Sinal dos Combos Chora Boy:** o questionário só traz o sinal da Máquina Express (R$ 20,00 por vaga) e da Máquina 360 (R$ 50,00).
 - **O que compõe o Combo Chora Boy:** a IA não descreve a composição até haver essa informação.
-- **Manutenção de R$ 50,00:** vale para qual máquina? Foi cadastrada como "Manutenção", genérica.
-- **Promoção das amigas:** existe quantidade mínima de amigas? Precisam vir juntas?
-- **Feriados:** o espaço fecha em algum? Hoje nenhum feriado está cadastrado como fechado.
-- **Duração do Clareamento dos pelos e da Intensificação.**
-- **Idade "acima de 14 anos":** a partir de 14 ou de 15? Menor de idade precisa vir acompanhada?
-- **Item 52, atendimento fora do público feminino:** a IA não responde sobre o assunto e passa a conversa para a Thaís, sem citar identidade ou orientação de ninguém.
+- **Manutenção da Máquina 360:** os R$ 90,00 aparecem só na arte da Black. Continua depois de 10/12?
+- **Endereço:** o questionário diz Lote 27 e a arte diz Lote 26. Usamos o 26.
+- **Titular do Pix:** usamos Thaís Souza, a responsável no questionário. Confirmar.
+- **Horários especiais da semana da Black (02 a 10/12):** não foram cadastrados. Vale o horário regular.
 - **Lembrete de 24 horas, mensagem de pós-atendimento e convite de manutenção (5 a 15 dias):** autorizados no questionário, mas não configurados.
 - **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado. Ligar só com autorização, porque envia mensagens reais.
