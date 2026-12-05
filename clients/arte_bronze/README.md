@@ -91,16 +91,17 @@ O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro proble
 
 **Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador). O workflow da Arte Bronze foi republicado na versão `e8c9e26f` em 05/12/2026; a anterior era `2df3eae4`.
 
-Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
+Em **11/12/2026**, depois do fim da promoção (confirmado pelo Ian em 05/12), rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
 - volta os preços regulares, com notas sem valor de sinal em reais;
 - tira do prompt os preços e os horários da Black;
-- desativa a manutenção da Máquina 360, porque o valor regular ainda vai ser definido.
+- desativa a manutenção da Máquina 360, que não tem valor fora da Black.
 
 ## Decisões e pontos em aberto
 
 - **Composição do Combo Chora Boy:** fora de escopo. A IA não descreve.
-- **Manutenção da Máquina 360:** os R$ 90,00 valem só na Black. O novo valor vai ser definido depois (card no Trello).
+- **Manutenção da Máquina 360:** os R$ 90,00 valem só na Black. Fora dela, o Ian não conhece valor de manutenção (05/12), e o `04` desativa o item. Reativar só se a Thaís informar um valor.
 - **Titular do Pix:** Thaís Souza, confirmado.
 - **Endereço:** o questionário diz Lote 27 e a arte diz Lote 26. Usamos o 26.
-- **Lembrete de 24 horas, mensagem de pós-atendimento e convite de manutenção (5 a 15 dias):** autorizados no questionário, mas não configurados.
-- **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado. Ligar só com autorização, porque envia mensagens reais.
+- **Lembrete de 24 horas:** autorizado no questionário e precisa ser configurado (Ian, 05/12). A plataforma ainda não tem lembrete antes do horário: o disparo de follow-ups (`n8n/code/whatsapp_follow_up_dispatch.js`) só faz recuperação e cancela o envio quando a conversa já tem agendamento futuro.
+- **Mensagem de pós-atendimento e convite de manutenção (5 a 15 dias):** autorizados no questionário, mas não configurados.
+- **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado de propósito. Só liga quando o cliente for ativado, para não ficar verificando e gastando à toa antes disso (Ian, 05/12). Ligar só com autorização, porque envia mensagens reais.
