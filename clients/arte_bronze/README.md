@@ -68,9 +68,14 @@ Já feito em 04/12/2026:
   - o revisor recebe as datas futuras.
   - Só o workflow da Arte Bronze foi republicado (versão `ca280077` em 05/12/2026; a anterior era `927a271a`). Tenants sem `date_hours` não mudam.
 
-Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `05` aplicado. Ele faz quatro coisas:
-- volta os preços regulares;
-- recalcula o sinal dos combos;
+[`06_sinal_sem_reais.sql`](06_sinal_sem_reais.sql) leva o prompt para a v2.2 (`arte_bronze_recepcao_v2_2_sinal`). O rollback está em [`06_sinal_sem_reais_rollback.sql`](06_sinal_sem_reais_rollback.sql).
+
+- **Problema (teste de 05/12):** a cliente perguntou o preço da 360. O rascunho deu os R$ 110,00 e também “o valor regular é R$ 130,00”, que estava nas notas do catálogo. O auditor de preço (`clients/ic_saloon/price_guard.cjs`) só aceita o preço cadastrado do serviço e reprova sinal em reais. A reescrita não coube no prazo, saiu o texto padrão “A Thaís confirma o valor certinho” e a conversa seguiu para o agendamento sem o preço.
+- **Correção:** nada que a IA lê traz valor regular nem sinal em reais (prompt, `payment.deposit_rule` e notas do catálogo). Nos combos, o sinal é dito como 30%. Nas máquinas, a IA diz que há sinal e que a Thaís envia o valor junto com o Pix.
+- **Regra para o futuro:** nas notas do catálogo, não escreva nenhum valor em reais além do preço do próprio serviço.
+
+Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `06` aplicado. Ele faz três coisas:
+- volta os preços regulares, com notas sem valor de sinal em reais;
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, porque o valor regular ainda vai ser definido.
 
