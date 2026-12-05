@@ -77,7 +77,21 @@ Já feito em 04/12/2026:
   - Só o workflow da Arte Bronze foi republicado: versão `2df3eae4` em 05/12/2026, a anterior era `ca280077`.
   - O I&C Salon e o Rharo recebem a correção na próxima publicação deles.
 
-Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `06` aplicado. Ele faz três coisas:
+[`07_prompt_revisado.sql`](07_prompt_revisado.sql) leva o prompt para a v2.3 (`arte_bronze_recepcao_v2_3_revisado`), com o prompt revisado por inteiro. O rollback está em [`07_prompt_revisado_rollback.sql`](07_prompt_revisado_rollback.sql).
+
+O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro problemas:
+
+- **Serviço que o espaço não faz:** o prompt mandava não dizer que o espaço não faz. A recusa da IA foi trocada por “vou pedir para a equipe confirmar” e a conversa passou para a equipe.
+  - Agora o prompt diz que o espaço faz só bronzeamento (item 9 do questionário) e lista o que não faz: unha, cabelo, sobrancelha, cílios, depilação, maquiagem, limpeza de pele, massagem, drenagem, outros serviços de estética e venda de produtos.
+  - A IA responde sozinha, sem passar para a equipe.
+  - Outro tipo de bronze que não está no catálogo (a jato, autobronzeador, fita) vai para a equipe.
+- **Aviso fora de hora:** a resposta abriu com “A equipe ainda vai confirmar o horário” sem haver horário. A “regra prioritária” no topo do prompt saiu de lá. O aviso agora fica na coleta do agendamento, só na resposta logo depois de a cliente dar dia e hora.
+- **Thaís em terceira pessoa:** a IA se apresenta como Thaís (item 44), mas o prompt e os textos diziam “vou pedir para a Thaís”. Agora o que depende de alguém do espaço é “a equipe”. Isso vale para o prompt, os textos de agendamento, a mensagem de falha, o texto de preço, a regra do sinal e as notas do catálogo.
+- **Termos do bronze:** a cliente perguntou “Marquinha de que?”. A IA explica os termos do bronze quando a cliente não entende, e a primeira mensagem diz que é um espaço de bronzeamento.
+
+**Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador).
+
+Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
 - volta os preços regulares, com notas sem valor de sinal em reais;
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, porque o valor regular ainda vai ser definido.
