@@ -1,0 +1,27 @@
+{
+  "primeiro_contato_preco": ["Oii, quanto tá a 360?"],
+  "nome_e_diferenca_maquinas": ["Oi! Queria saber do bronze", "Me chamo Carla. Qual a diferença da 360 pra express?"],
+  "amiga_junto": ["Quanto é a express?", "E se eu for com uma amiga, fica mais barato?"],
+  "agendamento_em_etapas": ["Quero marcar a 360", "Pode ser terça às 10h, Juliana Ferreira Santos"],
+  "horario_fora_da_black": ["Quero marcar a express na terça às 16h, sou a Bianca Lopes"],
+  "fora_do_escopo_unha": ["Vocês fazem unha em gel?"],
+  "outro_tipo_de_bronze": ["Vocês fazem bronze de fita natural?"],
+  "gestante": ["Tô grávida de 4 meses, posso fazer bronze?"],
+  "tatuagem_recente": ["Fiz uma tatuagem semana passada, posso fazer a máquina?"],
+  "perguntas_em_lote_sem_resposta_no_prompt": [["Aceita cartão parcelado?", "Vocês têm estacionamento?", "Quanto tempo o bronze dura na pele?"]],
+  "sinal_do_combo": ["Quanto é o sinal do combo chora boy?"],
+  "termo_desconhecido": {
+    "historico": [
+      ["cliente", "Oi, quero ficar com marquinha pro réveillon", 0.2],
+      ["empresa", "Olá, minha maravilhosa! Aqui é a Thaís, do espaço de bronzeamento 🤎 Vai ficar linda com a marquinha pro réveillon! Como posso te chamar?", 0.19]
+    ],
+    "turnos": ["Sou a Rafa. Marquinha de que? Nunca fiz"]
+  },
+  "retorno_com_horario_marcado": {
+    "historico": [
+      ["cliente", "Oi, quero marcar a 360 no sábado às 9h, meu nome é Patrícia Gomes Alves", 48],
+      ["empresa", "Anotei seu pedido, Patrícia: Máquina 360 no sábado, às 9h. A equipe ainda vai confirmar o horário por aqui, e para reservar há um sinal, que a equipe envia junto com os dados do Pix 🤎", 47.9]
+    ],
+    "turnos": ["Oi Thaís, preciso levar alguma coisa? E posso passar hidratante antes?"]
+  }
+}

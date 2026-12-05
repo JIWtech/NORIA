@@ -19,6 +19,15 @@ test('tenants.cjs registra ic_salon e rharo com suas pastas próprias', () => {
   assert.deepEqual(TENANTS.rharo, { ext: null, pasta: 'rharo' });
 });
 
+test('tenants.cjs registra arte_bronze, e o adaptador aceita só a identidade dela', () => {
+  const { arte_bronze: arteBronze, rharo } = TENANT_PROFILES;
+  assert.deepEqual(TENANTS.arte_bronze, { ext: null, pasta: 'arte_bronze' });
+  const rota = { tenant_id: arteBronze.tenant_id, tenant_slug: 'arte_bronze', instance: 'testes_arte_bronze' };
+  assert.equal(adaptadorSalon.perfilDaRota(rota), arteBronze);
+  assert.equal(adaptadorSalon.aceita({ ...rota, instance: 'testes' }), false);
+  assert.equal(adaptadorSalon.aceita({ ...rota, tenant_id: rharo.tenant_id }), false);
+});
+
 test('adaptador do simulador aceita apenas identidades válidas de ic_salon e rharo', () => {
   const { ic_salon: salon, rharo } = TENANT_PROFILES;
   assert.equal(adaptadorSalon.aceita({ tenant_id: salon.tenant_id, tenant_slug: 'ic_salon', instance: 'ic_saloon' }), true);

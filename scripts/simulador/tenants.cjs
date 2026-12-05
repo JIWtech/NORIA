@@ -11,4 +11,5 @@ module.exports = {
   // A pasta do cliente no repositório tem outro nome que o slug.
   ic_salon: { ext: null, pasta: 'ic_saloon' },
   rharo: { ext: null, pasta: 'rharo' },
+  arte_bronze: { ext: null, pasta: 'arte_bronze' },
 };
