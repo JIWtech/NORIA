@@ -89,7 +89,7 @@ O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro proble
 - **Thaís em terceira pessoa:** a IA se apresenta como Thaís (item 44), mas o prompt e os textos diziam “vou pedir para a Thaís”. Agora o que depende de alguém do espaço é “a equipe”. Isso vale para o prompt, os textos de agendamento, a mensagem de falha, o texto de preço, a regra do sinal e as notas do catálogo.
 - **Termos do bronze:** a cliente perguntou “Marquinha de que?”. A IA explica os termos do bronze quando a cliente não entende, e a primeira mensagem diz que é um espaço de bronzeamento.
 
-**Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador).
+**Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador). O workflow da Arte Bronze foi republicado na versão `e8c9e26f` em 05/12/2026; a anterior era `2df3eae4`.
 
 Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
 - volta os preços regulares, com notas sem valor de sinal em reais;
