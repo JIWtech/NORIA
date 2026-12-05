@@ -60,6 +60,8 @@ const budgetCore = core.replace('const helpers = this.helpers;', [
   'helpers.setGeminiExtraReservation(reserveGeminiExtraCall);',
 ].join('\n'));
 const executeWithBudget = AsyncFn('$json', '$env', wrapSalonEngine(budgetCore, TENANT_PROFILES.ic_salon));
+// Mesmo escopo do I&C Salon com atendimento no feminino (addressing do perfil, como na Arte Bronze).
+const executeFeminine = AsyncFn('$json', '$env', wrapSalonEngine(core, { ...TENANT_PROFILES.ic_salon, addressing: 'feminine' }));
 const reply = (text, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] });
 const okVerdict = { allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
   claims_registration: false, claims_availability: false, price_unrequested: false,
@@ -83,7 +85,7 @@ const past = (id, status, startsAt, extra = {}) => ({ id, status, title: 'Corte 
   created_at: startsAt, metadata: { services: ['Corte'] }, ...extra });
 
 async function run({ draft = tag, evidence = true, verdict = withEvidence, priceReport, currentText, scope = input,
-  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest } = {}) {
+  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false } = {}) {
   const rpcCalls = [];
   const requests = [];
   const reviews = [];
@@ -98,7 +100,7 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
     processing_error_template: tpl.processing, review_handoff_template: tpl.review, full_name_template: tpl.fullName,
     name_confirmation_template: tpl.nameConfirm, conflict_existing_appointment_template: tpl.conflict,
   }, price_rejection_template: priceFallback };
-  const output = await (withBudget ? executeWithBudget : execute).call({ helpers: { async httpRequest(options) {
+  const output = await (feminine ? executeFeminine : withBudget ? executeWithBudget : execute).call({ helpers: { async httpRequest(options) {
     const url = new URL(options.url);
     requests.push(options);
     if (onRequest) onRequest(options);
@@ -1255,6 +1257,41 @@ test('auditor de preço: condição de pagamento sem valor em reais é non_price
   assert.equal(authorizeText(terms, services, { complete: true, segments: [{ kind: 'non_price', text: terms }] }), true);
 });
 
+// Gemini real (Arte Bronze, 05/12): o auditor isolava só a cifra ("R$ 110,00") e deixava o nome do serviço no trecho anterior
+// da mesma frase, com contextual_match false. A guarda reprovava o preço oficial, a reescrita estourava o prazo e a cliente
+// recebia o texto padrão sem o preço. Agora o nome é procurado na frase inteira do trecho de preço.
+test('guarda de preço: nome do serviço em outro trecho da mesma frase autoriza; em outra frase ou com outro serviço, não', async () => {
+  const { authorizeText } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  const services = new Map([
+    ['maquina_360', { id: 'maquina_360', name: 'Máquina 360', amount_cents: 11000, price_type: 'fixed' }],
+    ['combo_chora_boy_360', { id: 'combo_chora_boy_360', name: 'Combo Chora Boy 360', amount_cents: 15000, price_type: 'fixed' }],
+  ]);
+  const price = (text, extra = {}) => ({ kind: 'catalog_price', text, service_id: 'maquina_360', amount_cents: 11000, price_type: 'fixed', contextual_match: false, ...extra });
+  const plain = text => ({ kind: 'non_price', text });
+  const check = (segments, context = []) => authorizeText(segments.map(s => s.text).join(''), services, { complete: true, segments }, context);
+  // Caso real: nome no começo da frase, cifra isolada no fim, pergunta depois.
+  const lead = 'Nossa Máquina 360 é uma experiência premium com tecnologia importada, apenas 20 a 40 minutos de máquina e você ainda curte sua música favorita, tudo isso por ';
+  assert.equal(check([plain(lead), price('R$ 110,00 ☀️'), plain('\n\nPara qual dia e horário você gostaria de marcar? 🤎')]), true);
+  // Nome depois da cifra, na mesma frase.
+  assert.equal(check([plain('Fica '), price('R$ 110,00'), plain(' a sessão na Máquina 360.')]), true);
+  // Nome só na frase anterior: depende do contexto marcado pelo auditor, como antes.
+  const other = [plain('A Máquina 360 é importada. Fica '), price('R$ 110,00.')];
+  assert.equal(check(other), false);
+  assert.equal(check([plain(other[0].text), price('R$ 110,00.', { contextual_match: true })], [{ role: 'customer', text: 'quanto é a 360?' }]), true);
+  // Outro serviço na mesma frase deixa o preço ambíguo.
+  assert.equal(check([plain('A Máquina 360 e o Combo Chora Boy 360 saem por '), price('R$ 110,00.')]), false);
+  // Outro preço no caminho encerra a frase do trecho.
+  assert.equal(check([plain('Máquina 360 '), { kind: 'catalog_price', text: 'Combo Chora Boy 360 por R$ 150,00', service_id: 'combo_chora_boy_360', amount_cents: 15000, price_type: 'fixed', contextual_match: false },
+    plain(' e '), price('R$ 110,00.')]), false);
+
+  // Pelo adaptador: o rascunho com a cifra isolada vai como está, sem reescrita.
+  const draft = 'Nosso Corte é feito na tesoura, tudo isso por R$ 140,00 ✂️';
+  const split = [plain('Nosso Corte é feito na tesoura, tudo isso por '), { kind: 'catalog_price', text: 'R$ 140,00 ✂️', service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false }];
+  const result = await run({ ...priceQuestion, draft, verdict: okVerdict, priceReport: split, repairs: noGeneration });
+  assert.equal(result.text, draft);
+  assert.equal(result.diagnostics.adapter_outcome, 'passed');
+});
+
 test('revisor confere data, dia da semana, horário de funcionamento e cumprimento com um calendário pronto (regressão: "sábado, 15/11")', async () => {
   const settings = { appointment_request: {}, price_rejection_template: priceFallback,
     business_hours: { schedule: { terca: { start: '09:00', end: '18:00' }, segunda: { closed: true } }, holidays: ['11-20'] } };
@@ -1316,6 +1353,33 @@ test('revisor de estilo: abertura do catálogo que manda pedir a lista (já anex
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const system = JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
   assert.match(system, /dizer para a pessoa pedir a lista também é style_violation/);
+});
+
+test('revisor de estilo: sem addressing o tratamento é neutro; com addressing feminine só o masculino é desvio', async () => {
+  const judgeSystem = result => JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
+  const neutral = judgeSystem(await run({ draft: 'Posso ajudar?', verdict: okVerdict }));
+  assert.match(neutral, /trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado/);
+  const feminine = judgeSystem(await run({ draft: 'Posso ajudar?', verdict: okVerdict, feminine: true }));
+  assert.match(feminine, /trata a pessoa atendida no masculino \(o atendimento é no feminino/);
+  assert.doesNotMatch(feminine, /sem que ela tenha se identificado/);
+});
+
+test('revisor de estilo com addressing feminine: a reescrita pede tratamento no feminino, não neutro', async () => {
+  const welcome = 'Oi, seja bem-vinda! Como posso te ajudar?';
+  const fixed = 'Oi, minha maravilhosa! Como posso te ajudar?';
+  const result = await run({ draft: welcome, verdict: body => ({ ...okVerdict, style_violation: body.draft === welcome }), repairs: [fixed], feminine: true });
+  assert.equal(result.text, fixed);
+  const guidance = result.generations.at(-1).map(p => p.text).join(' ');
+  assert.ok(guidance.includes('tratando a pessoa no feminino'));
+  assert.ok(!guidance.includes('sem flexão de gênero'));
+});
+
+test('perfil: addressing aceita só feminine e só é embutido quando presente', () => {
+  const { validateTenantProfile } = require('./tenant_profiles.cjs');
+  assert.throws(() => validateTenantProfile({ ...TENANT_PROFILES.ic_salon, addressing: 'masculine' }), /TENANT_ENGINE_PROFILE_INVALID/);
+  assert.equal(TENANT_PROFILES.arte_bronze.addressing, 'feminine');
+  assert.match(wrapSalonEngine(core, TENANT_PROFILES.arte_bronze), /"addressing":"feminine"/);
+  for (const slug of ['ic_salon', 'rharo']) assert.doesNotMatch(wrapSalonEngine(core, TENANT_PROFILES[slug]).split('\n')[0], /addressing/);
 });
 
 test('resposta cortada por tamanho: a reescrita é orientada a usar a tag do catálogo em vez de prometer a lista sem ela', async () => {
@@ -1766,6 +1830,7 @@ test('frase da recusa sem base que traz preço não é trocada; a correção do 
 
 // Gemini real (04/12, combo): o auditor de preço separou "R$ 200,00" do nome do serviço e reprovou; a reescrita do preço
 // pedia rascunho e revisão completa (~20 s) e estourava o tempo. Com a correção do revisor, ela é auditada antes.
+// (Desde 05/12 a cifra isolada na mesma frase do nome é autorizada pela guarda; o rascunho aqui é reprovado pelo auditor.)
 test('preço reprovado pelo auditor: a correção do revisor é auditada e enviada antes da reescrita do preço', async () => {
   const priceText = 'O corte custa R$ 140,00.';
   const draft = 'Bem-vinda! ' + priceText;
@@ -1773,7 +1838,7 @@ test('preço reprovado pelo auditor: a correção do revisor é auditada e envia
   const good = { kind: 'catalog_price', text: priceText, service_id: 'corte', amount_cents: 14000, price_type: 'fixed' };
   const result = await run({ ...priceQuestion, draft, verdict: body => body.draft === draft
     ? { ...okVerdict, corrected_reply: corrected } : okVerdict,
-  priceReport: message => message === draft ? [{ kind: 'non_price', text: 'Bem-vinda! O corte custa ' }, { ...good, text: 'R$ 140,00.' }]
+  priceReport: message => message === draft ? [{ kind: 'non_price', text: 'Bem-vinda! O corte custa ' }, { kind: 'reject', text: 'R$ 140,00.' }]
     : [{ kind: 'non_price', text: 'Oi! ' }, good] });
   assert.equal(result.text, corrected);
   assert.ok(result.diagnostics.adapter_trail.includes('review_correction_sent'), JSON.stringify(result.diagnostics));

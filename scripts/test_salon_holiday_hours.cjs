@@ -60,8 +60,9 @@ async function reviewerCalendar(businessHours) {
       return [];
     },
   };
+  const { TENANT_PROFILES } = require('../clients/ic_saloon/tenant_profiles.cjs');
   const salon = createSalonHelpers(helpers, { tenant_id: tenant, tenant_slug: 'ic_salon', instance: 'ic_saloon', noria_engine_phase: 'single', remoteJid: jid },
-    { SUPABASE_URL: db });
+    { SUPABASE_URL: db }, TENANT_PROFILES.ic_salon);
   await salon.httpRequest({ method: 'GET', url: db + '/rest/v1/tenant_settings?select=settings&tenant_id=eq.' + tenant, headers: {} });
   await salon.httpRequest({ method: 'GET', url: db + '/rest/v1/channel_events?select=*&tenant_slug=eq.ic_salon&channel_type=eq.whatsapp&external_conversation_id=eq.'
     + encodeURIComponent(jid) + '&or=(ai_provider.is.null,ai_provider.neq.buffer)&order=created_at.desc,id.desc&limit=50', headers: {} });
@@ -83,6 +84,32 @@ test('Salon: revisor recebe horário e próximas datas de feriado no calendário
 test('Salon: feriado fechado aparece como fechado para o revisor', async () => {
   const calendar = await reviewerCalendar({ schedule: {}, holiday: { closed: true }, holiday_dates: ['2099-12-25'] });
   assert.equal(calendar.funcionamento.feriados_horario, 'fechado');
+});
+
+test('Salon: horário especial por data (date_hours) prevalece sobre o dia da semana e o feriado', () => {
+  // Semana da Black da Arte Bronze: 08/12/2026 (terça) só até 13:00; 09/12 fechado neste teste; 10/12 sem exceção.
+  const business_hours = { ...hours, holiday: { start: '10:00', end: '11:00' }, holiday_dates: ['2026-12-08'],
+    date_hours: { '2026-12-08': { start: '07:00', end: '13:00' }, '2026-12-09': { closed: true } } };
+  const context = { settings: { business_hours } };
+  assert.equal(salon.tenantBusinessHoursStatus(context, new Date('2026-12-08T11:00:00Z')).is_open, true, '08:00 na data especial');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-08T17:00:00Z'), true, '14:00 passa do horário especial');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-09T14:00:00Z'), true, 'data especial fechada');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-10T20:00:00Z'), false, 'data sem exceção segue a grade');
+  const closed = salon.tenantBusinessHoursStatus(context, new Date('2026-12-08T18:00:00Z'));
+  assert.equal(closed.is_open, false, '15:00 depois do horário especial');
+  assert.equal(closed.next_opening?.day_key, 'quinta', 'pula a quarta 09/12 fechada e abre na quinta');
+});
+
+test('Salon: revisor recebe os horários especiais por data de hoje em diante', async () => {
+  const calendar = await reviewerCalendar({ schedule: { sexta: { start: '09:00', end: '19:00' } },
+    date_hours: { '2020-01-03': { start: '07:00', end: '13:00' }, '2099-12-08': { start: '07:00', end: '13:00' }, '2099-12-09': { closed: true } } });
+  assert.deepEqual(calendar.funcionamento['horarios_especiais_por_data (prevalecem sobre o dia da semana)'],
+    { '08/12/2099': '07:00 às 13:00', '09/12/2099': 'fechado' });
+});
+
+test('Salon: sem date_hours o revisor não recebe a chave de horários especiais', async () => {
+  const calendar = await reviewerCalendar({ schedule: { sexta: { start: '09:00', end: '19:00' } } });
+  assert.ok(!Object.keys(calendar.funcionamento).some(key => key.startsWith('horarios_especiais')));
 });
 
 test('Salon: sem holiday_dates nada muda', () => {

@@ -1,12 +1,17 @@
 // Aba Integrações (02/12/2026): o painel consulta o status do WhatsApp da empresa e pede o QR Code da Evolution
 // pelo roteador. Só dono/administrador; a chave da Evolution nunca volta ao navegador.
 // Rodar: node --test scripts/test_whatsapp_connection_commands.cjs
+// Roteador publicado: o painel fala com o nó "Executar Comando1" do roteador do n8n, que o build monta a partir do
+// export, não com n8n/code/command_router.js inteiro. Em 03/12/2026 o painel foi ao ar sem esses comandos no nó
+// ("command nao suportado"). Para conferir o código gerado, extraia o jsCode do nó para um arquivo e rode com
+// NORIA_ROUTER_CODE_FILE=<arquivo> node --test scripts/test_whatsapp_connection_commands.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const router = new AsyncFunction('$json', '$env', '$vars', fs.readFileSync(path.join(__dirname, '../n8n/code/command_router.js'), 'utf8'));
+const routerFile = process.env.NORIA_ROUTER_CODE_FILE || path.join(__dirname, '../n8n/code/command_router.js');
+const router = new AsyncFunction('$json', '$env', '$vars', fs.readFileSync(routerFile, 'utf8'));
 
 const QR = 'data:image/png;base64,iVBORw0KGgo=';
 const EVO_ENV = { EVOLUTION_API_URL_SALON: 'https://evo.test', EVOLUTION_API_KEY_SALON: 'CHAVE-SECRETA-EVO', EVOLUTION_INSTANCE_SALON: 'salon' };

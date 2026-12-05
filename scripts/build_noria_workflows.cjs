@@ -128,6 +128,78 @@ const assignConversationStart = "  if (command === 'assign_conversation') {";
 // O envio do manual_reply passou a escolher primeiro o anexo (ea8fe36d); o fim do bloco é o início desse envio.
 const assignConversationEnd = '  const sent = attachment';
 const assignConversationCommand = routerSlice(assignConversationStart, assignConversationEnd);
+// Botão "Organizar com IA" do Kanban (01/10/2026): sugerir e aplicar a ordem das colunas. Até 04/12/2026 os comandos
+// não estavam no nó "Executar Comando1" e o painel recebia "command nao suportado". Só dono, administrador ou gestor:
+// a checagem de membro do nó passa a ser a da fonte, que recebe os papéis aceitos (sem papéis, a mesma lista de antes).
+const KANBAN_FLOW_BEGIN = '  // >>> kanban_flow: projetado de n8n/code/command_router.js pelo build';
+const KANBAN_FLOW_END = '  // <<< kanban_flow';
+const kanbanFlowHelpers = routerSlice('  async function loadKanbanColumns(', '  function paymentSignalConfirmationMessage(');
+const kanbanFlowDispatch = routerSlice("  if (command === 'suggest_kanban_flow_order')", "  if (command === 'broadcast_campaign') {");
+const tenantMemberFunction = routerSlice('  async function assertTenantMember(', '  function tokenFor(');
+const routerMemberLine = routerSlice('  const membership = await assertTenantMember(', '\n') + '\n';
+function projectKanbanFlowCommands(code) {
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  let out = code.replace(new RegExp(escape(KANBAN_FLOW_BEGIN) + '[\\s\\S]*?' + escape(KANBAN_FLOW_END) + '\n\n', 'g'), '');
+  const block = text => KANBAN_FLOW_BEGIN + '\n' + text + '\n' + KANBAN_FLOW_END + '\n\n';
+  const once = (anchor, label) => { if (out.split(anchor).length !== 2) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: ' + label); };
+  // Função de checagem de membro da fonte, no lugar da do nó.
+  const memberStart = '  async function assertTenantMember(', memberEnd = '  function tokenFor(';
+  once(memberStart, 'função de membro');
+  once(memberEnd, 'fim da função de membro');
+  const from = out.indexOf(memberStart), to = out.indexOf(memberEnd);
+  if (to < from) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: ordem da função de membro');
+  out = out.slice(0, from) + tenantMemberFunction + '\n\n' + out.slice(to);
+  // Chamada da checagem igual à da fonte (papéis restritos nos comandos do Kanban).
+  if (!out.includes(routerMemberLine)) {
+    const known = ['  const membership = await assertTenantMember(user.id, tenant.id);\n', '  await assertTenantMember(user.id, tenant.id);\n']
+      .filter(line => out.includes(line));
+    if (known.length !== 1) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: checagem de membro');
+    once(known[0], 'checagem de membro');
+    out = out.replace(known[0], routerMemberLine);
+  }
+  once(routerMemberLine, 'checagem de membro');
+  // Lista de comandos aceitos (os do Kanban entram antes dos de conexão do WhatsApp, como na fonte).
+  const list = "].includes(command)) throw new Error('command nao suportado: ' + command);";
+  once(list, 'lista de comandos');
+  const listEnd = out.indexOf(list), listStart = out.lastIndexOf('\n', listEnd) + 1;
+  const listLine = out.slice(listStart, listEnd);
+  if (!listLine.includes("'apply_kanban_flow_order'")) {
+    const kanban = ", 'suggest_kanban_flow_order', 'apply_kanban_flow_order'", spread = ', ...WHATSAPP_CONNECTION_COMMANDS';
+    const updated = listLine.endsWith(spread) ? listLine.slice(0, -spread.length) + kanban + spread : listLine + kanban;
+    out = out.slice(0, listStart) + updated + out.slice(listEnd);
+  }
+  // Funções do quadro, na mesma posição da fonte (dependem de loadTenantSettings, httpJson e env do nó).
+  const helpersAnchor = '  function paymentSignalConfirmationMessage(';
+  once(helpersAnchor, 'funções do quadro');
+  out = out.replace(helpersAnchor, block(kanbanFlowHelpers) + helpersAnchor);
+  // Despacho logo depois da checagem de membro, antes da leitura do canal (os comandos do Kanban não têm canal).
+  return out.replace(routerMemberLine, routerMemberLine + block(kanbanFlowDispatch));
+}
+// Conexão do WhatsApp da empresa (status, QR Code e desconectar, 02/12/2026): o painel chama o nó "Executar Comando1".
+// Em 03/12/2026 o painel foi ao ar sem estes comandos no nó e mostrava "Não foi possível consultar o WhatsApp"
+// ("command nao suportado"). Os comandos são projetados da fonte entre marcadores, sem substituir o resto do roteador.
+const WHATSAPP_CONNECTION_BEGIN = '  // >>> whatsapp_connection: projetado de n8n/code/command_router.js pelo build';
+const WHATSAPP_CONNECTION_END = '  // <<< whatsapp_connection';
+const whatsappConnectionHelpers = routerSlice('  // Aba Integrações do painel: status e QR Code', "  const command = required(input.command, 'command');");
+const whatsappConnectionDispatch = routerSlice('  if (WHATSAPP_CONNECTION_COMMANDS.includes(command)) {', "  if (command === 'suggest_kanban_flow_order')");
+function projectWhatsappConnectionCommands(code) {
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  let out = code.replace(new RegExp(escape(WHATSAPP_CONNECTION_BEGIN) + '[\\s\\S]*?' + escape(WHATSAPP_CONNECTION_END) + '\n\n', 'g'), '');
+  const block = text => WHATSAPP_CONNECTION_BEGIN + '\n' + text + '\n' + WHATSAPP_CONNECTION_END + '\n\n';
+  const once = (anchor, label) => { if (out.split(anchor).length !== 2) throw new Error('WHATSAPP_CONNECTION_ANCHOR_MISSING: ' + label); };
+  // Funções dos comandos, antes da leitura do comando (dependem de evolutionFor e httpJson do próprio roteador).
+  const commandStart = "  const command = required(input.command, 'command');\n";
+  once(commandStart, 'leitura do comando');
+  out = out.replace(commandStart, block(whatsappConnectionHelpers) + commandStart);
+  // Lista de comandos aceitos.
+  const list = "].includes(command)) throw new Error('command nao suportado: ' + command);";
+  once(list, 'lista de comandos');
+  if (!out.includes(', ...WHATSAPP_CONNECTION_COMMANDS' + list)) out = out.replace(list, ', ...WHATSAPP_CONNECTION_COMMANDS' + list);
+  // Despacho logo depois da checagem de membro, que guarda o papel (só dono ou administrador conecta). A projeção do
+  // Kanban, que roda antes, já deixou essa linha igual à da fonte.
+  once(routerMemberLine, 'checagem de membro');
+  return out.replace(routerMemberLine, routerMemberLine + block(whatsappConnectionDispatch));
+}
 function projectAppointmentRequestCommands(code) {
   const marked = new RegExp(APPOINTMENT_REQUEST_BEGIN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[\\s\\S]*?' + APPOINTMENT_REQUEST_END + '\n\n', 'g');
   let out = code.replace(marked, '');
@@ -723,8 +795,8 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
   const assignStart = embeddedRouter.indexOf(assignConversationStart, insertEnd);
   const assignEnd = embeddedRouter.indexOf(assignConversationEnd, assignStart);
   if (assignStart < 0 || assignEnd < 0) throw new Error('ASSIGN_CONVERSATION_ROUTER_MISSING');
-  commandNode.parameters.jsCode = projectAppointmentRequestCommands(embeddedRouter.slice(0, insertStart) + routerInsertCode
-    + '\n\n' + embeddedRouter.slice(insertEnd, assignStart) + assignConversationCommand + '\n\n' + embeddedRouter.slice(assignEnd));
+  commandNode.parameters.jsCode = projectWhatsappConnectionCommands(projectKanbanFlowCommands(projectAppointmentRequestCommands(embeddedRouter.slice(0, insertStart)
+    + routerInsertCode + '\n\n' + embeddedRouter.slice(insertEnd, assignStart) + assignConversationCommand + '\n\n' + embeddedRouter.slice(assignEnd))));
   new AsyncFunction('$json', '$env', '$vars', commandNode.parameters.jsCode);
   new AsyncFunction('$json', '$env', manualReplyCaptureCode);
   set('Capturar Resposta Manual WhatsApp', manualReplyCaptureCode);
