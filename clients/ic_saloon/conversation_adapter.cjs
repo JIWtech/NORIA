@@ -82,7 +82,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       hoje: day(now),
       hora_local: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).format(now),
       // Mesma regra do motor (localGreeting): a reescrita recebe a palavra pronta em vez de deduzir pela hora.
-      cumprimento: hour < 12 ? 'bom dia' : hour < 18 ? 'boa tarde' : 'boa noite',
+      cumprimento: hour >= 5 && hour < 12 ? 'bom dia' : hour >= 12 && hour < 18 ? 'boa tarde' : 'boa noite',
       proximos_dias: Array.from({ length: 14 }, (_, index) => day(new Date(now.getTime() + index * 86400000))),
       funcionamento: businessHours || {},
     };

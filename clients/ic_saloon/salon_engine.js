@@ -273,10 +273,11 @@ function tenantTimeZone(context = {}) {
   ).trim() || 'America/Sao_Paulo';
 }
 
-// Cumprimento da hora local, na mesma regra que o revisor confere (bom dia antes das 12h, boa tarde das 12h às 18h, boa noite depois).
+// Cumprimento da hora local, na mesma regra que o revisor confere (bom dia das 5h às 12h, boa tarde das 12h às 18h, boa noite
+// das 18h às 5h). De madrugada é boa noite: "Bom dia" à 1h soava errado (Arte Bronze, 05/12).
 function localGreeting(timeZone, now = new Date()) {
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
-  return hour < 12 ? 'bom dia' : hour < 18 ? 'boa tarde' : 'boa noite';
+  return hour >= 5 && hour < 12 ? 'bom dia' : hour >= 12 && hour < 18 ? 'boa tarde' : 'boa noite';
 }
 
 function buildDateContext(context = {}, now = new Date()) {

@@ -39,12 +39,16 @@ test('o redator recebe a próxima data de cada dia da semana, a partir de amanh�
   assert.match(engine.slice(start, engine.indexOf('ESTADO OPERACIONAL', start)), /dateContext\.weekdayDates/);
 });
 
-test('o cumprimento certo vem da hora local do tenant (bom dia antes das 12h, boa tarde até 18h, boa noite depois)', () => {
+test('o cumprimento certo vem da hora local do tenant (bom dia das 5h às 12h, boa tarde até 18h, boa noite até 5h)', () => {
   assert.equal(dateContextAt('2026-12-01T13:35:00Z').greeting, 'bom dia'); // 10h35 em São Paulo
   assert.equal(dateContextAt('2026-12-01T15:00:00Z').greeting, 'boa tarde'); // 12h00
   assert.equal(dateContextAt('2026-12-01T20:59:00Z').greeting, 'boa tarde'); // 17h59
   assert.equal(dateContextAt('2026-12-01T21:00:00Z').greeting, 'boa noite'); // 18h00
   assert.equal(dateContextAt('2026-12-02T02:30:00Z').greeting, 'boa noite'); // 23h30
+  // Gemini real (Arte Bronze, 05/12 01h00): "Bom dia, Cacau!" de madrugada. Até 4h59 ainda é boa noite.
+  assert.equal(dateContextAt('2026-12-05T04:00:00Z').greeting, 'boa noite'); // 01h00
+  assert.equal(dateContextAt('2026-12-05T07:59:00Z').greeting, 'boa noite'); // 04h59
+  assert.equal(dateContextAt('2026-12-05T08:00:00Z').greeting, 'bom dia'); // 05h00
 });
 
 test('o prompt do redator traz os próximos dias e o cumprimento da hora local, valendo mesmo se o cliente usar outro', () => {
