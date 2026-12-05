@@ -1,4 +1,4 @@
-// Mensagens automáticas ligadas a agendamentos (pós-atendimento). Roda no gatilho de 1 minuto do roteador, ao lado
+// Mensagens automáticas ligadas a agendamentos (pós-atendimento e lembrete). Roda no gatilho de 1 minuto do roteador, ao lado
 // dos follow-ups. A regra de prazo, desfecho, horário de silêncio e opt-out mora no banco
 // (supabase/migrations_pending_review/20261205150000_appointment_messages.sql): a reserva só devolve o que está no
 // prazo e a conferência repete a mesma regra logo antes do envio. O texto é o modelo aprovado pelo tenant
@@ -20,7 +20,7 @@ const get = path => request.call(this, 'GET', supabaseUrl + '/rest/v1/' + path, 
 const post = (path, body) => request.call(this, 'POST', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
 const enc = encodeURIComponent;
 
-const SERVICE_BY_KIND = { aftercare: 'appointment_aftercare' };
+const SERVICE_BY_KIND = { aftercare: 'appointment_aftercare', reminder: 'appointment_reminder' };
 const MAX_TEXT = 900;
 
 // Mesma regra do despachante de follow-ups: external_id ou aliases de config, sem diferenciar caixa.

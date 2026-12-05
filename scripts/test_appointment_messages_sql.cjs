@@ -46,15 +46,18 @@ async function setup({ settingsA = { follow_up_quiet_hours: NO_QUIET, appointmen
 
 // starts/ends: minutos relativos a agora (-26 * H = 26 horas atrás). ends null = sem fim gravado.
 const H = 60;
+// created: minutos relativos a agora em que o agendamento foi criado.
 async function appointment(db, { tenant = tenantA, chat = chatA, starts = -26 * H, ends = -25 * H, status = 'completed',
-  channel = 'whatsapp', metadata = { services: ['Máquina 360'] } } = {}) {
+  channel = 'whatsapp', metadata = { services: ['Máquina 360'] }, created = -72 * H } = {}) {
   const { rows } = await db.query(`insert into appointments(tenant_id, title, starts_at, ends_at, status, channel_type,
-      external_conversation_id, contact_name, metadata)
+      external_conversation_id, contact_name, metadata, created_at)
     values ($1, 'Máquina 360', now() + make_interval(mins => $2::int),
-      case when $3::int is null then null else now() + make_interval(mins => $3::int) end, $4, $5, $6, 'Maria Souza', $7)
-    returning id`, [tenant, starts, ends, status, channel, chat, metadata]);
+      case when $3::int is null then null else now() + make_interval(mins => $3::int) end, $4, $5, $6, 'Maria Souza', $7,
+      now() + make_interval(mins => $8::int))
+    returning id`, [tenant, starts, ends, status, channel, chat, metadata, created]);
   return rows[0].id;
 }
+const minutesAgo = minutes => new Date(Date.now() - minutes * 60000).toISOString();
 const claim = async db => (await db.query('select * from magia_claim_appointment_messages(20)')).rows;
 const check = async (db, job, lease) => (await db.query('select magia_check_appointment_message($1, $2) as value', [job, lease])).rows[0].value;
 const finish = async (db, job, lease, status, error = null) =>
@@ -136,6 +139,89 @@ test('pós-atendimento: quem pediu para não receber divulgação não recebe o 
     await db.query('delete from broadcast_opt_outs');
     await db.query("insert into broadcast_opt_outs values ($1, 'whatsapp', '5521988887777')", [tenantB]);
     assert.equal((await claim(db)).length, 1, 'o bloqueio de outro tenant não vale aqui');
+  } finally { await db.close(); }
+});
+
+const REMINDER = { enabled: true, template: 'Lembrete: {servicos}, {data}, às {hora}.' };
+const reminderOnly = { settingsA: { follow_up_quiet_hours: NO_QUIET, appointment_messages: { reminder: REMINDER } } };
+const confirmed = (overrides = {}) => ({ status: 'confirmed', ends: null, metadata: { services: ['Máquina 360'], confirmed_at: minutesAgo(72 * H) }, ...overrides });
+
+test('lembrete: agendamento aprovado sai uma vez, entre 24h e 2h antes do horário', async () => {
+  const db = await setup(reminderOnly);
+  try {
+    const due = await appointment(db, confirmed({ starts: 23 * H }));
+    await appointment(db, confirmed({ chat: '5521911110001@s.whatsapp.net', starts: 24 * H + 5 })); // ainda falta mais de 24h
+    await appointment(db, confirmed({ chat: '5521911110002@s.whatsapp.net', starts: 2 * H - 1 })); // menos de 2h: tarde demais
+    const edge = await appointment(db, confirmed({ chat: '5521911110003@s.whatsapp.net', starts: 2 * H + 1 }));
+    const first = await claim(db);
+    assert.deepEqual(first.map(row => [row.appointment_id, row.kind]).sort(), [[due, 'reminder'], [edge, 'reminder']].sort());
+    assert.equal(first.find(row => row.appointment_id === due).template, REMINDER.template);
+    assert.deepEqual(await claim(db), []);
+  } finally { await db.close(); }
+});
+
+test('lembrete: só agendamento aprovado; pedido pendente, cancelado, falta e concluído não saem', async () => {
+  const db = await setup(reminderOnly);
+  try {
+    for (const status of ['pending_confirmation', 'cancelled', 'no_show', 'completed', 'pending_payment']) {
+      await appointment(db, confirmed({ status, starts: 23 * H }));
+    }
+    const scheduled = await appointment(db, confirmed({ status: 'scheduled', starts: 23 * H }));
+    assert.deepEqual((await claim(db)).map(row => row.appointment_id), [scheduled]);
+  } finally { await db.close(); }
+});
+
+test('lembrete: aprovado a menos de 24h do horário não recebe lembrete, porque a confirmação acabou de sair', async () => {
+  const db = await setup(reminderOnly);
+  try {
+    await appointment(db, confirmed({ starts: 20 * H, metadata: { confirmed_at: minutesAgo(60) } }));
+    await appointment(db, confirmed({ starts: 20 * H, metadata: { confirmed_at: 'não é data' }, created: -10 })); // vale a criação
+    await appointment(db, confirmed({ starts: 20 * H, metadata: {}, created: -10 }));
+    const old = await appointment(db, confirmed({ starts: 20 * H, metadata: {}, created: -48 * H }));
+    assert.deepEqual((await claim(db)).map(row => row.appointment_id), [old]);
+  } finally { await db.close(); }
+});
+
+test('lembrete: remarcar gera o lembrete do novo horário e a conferência recusa o horário antigo', async () => {
+  const db = await setup(reminderOnly);
+  try {
+    const id = await appointment(db, confirmed({ starts: 23 * H }));
+    const [sent] = await claim(db);
+    assert.equal(await finish(db, sent.job_id, sent.lease_token, 'sent'), true);
+    await db.query("update appointments set starts_at = now() + interval '20 hours' where id = $1", [id]);
+    const [moved] = await claim(db);
+    assert.equal(moved.appointment_id, id, 'o novo horário ganha o próprio lembrete');
+    await db.query("update appointments set starts_at = now() + interval '21 hours' where id = $1", [id]);
+    assert.deepEqual(await check(db, moved.job_id, moved.lease_token), { ok: false, reason: 'rescheduled' });
+    await db.query('update appointments set starts_at = $2 where id = $1', [id, moved.slot_at]);
+    await db.query("update appointments set status = 'cancelled' where id = $1", [id]);
+    assert.deepEqual(await check(db, moved.job_id, moved.lease_token), { ok: false, reason: 'not_eligible' });
+  } finally { await db.close(); }
+});
+
+test('lembrete: é transacional, então o opt-out de divulgação não o bloqueia; prazos vêm da configuração', async () => {
+  const db = await setup({ settingsA: { follow_up_quiet_hours: NO_QUIET,
+    appointment_messages: { reminder: { ...REMINDER, lead_minutes: 6 * H, min_lead_minutes: 30 } } } });
+  try {
+    await db.query("insert into broadcast_opt_outs values ($1, 'whatsapp', '5521988887777')", [tenantA]);
+    const due = await appointment(db, confirmed({ starts: 5 * H }));
+    await appointment(db, confirmed({ chat: '5521911110004@s.whatsapp.net', starts: 7 * H }));
+    await appointment(db, confirmed({ chat: '5521911110005@s.whatsapp.net', starts: 20 }));
+    assert.deepEqual((await claim(db)).map(row => row.appointment_id), [due]);
+  } finally { await db.close(); }
+});
+
+test('pós-atendimento e lembrete são independentes por tipo e por tenant', async () => {
+  const db = await setup({ settingsA: { follow_up_quiet_hours: NO_QUIET, appointment_messages: { aftercare: AFTERCARE } },
+    settingsB: { follow_up_quiet_hours: NO_QUIET, appointment_messages: { reminder: REMINDER } } });
+  try {
+    const aftercareA = await appointment(db);
+    await appointment(db, confirmed({ starts: 23 * H })); // A não ligou o lembrete
+    await appointment(db, { tenant: tenantB, chat: chatB }); // B não ligou o pós-atendimento
+    const reminderB = await appointment(db, confirmed({ tenant: tenantB, chat: chatB, starts: 23 * H }));
+    const rows = await claim(db);
+    assert.deepEqual(rows.map(row => [row.appointment_id, row.kind, row.tenant_slug]).sort(),
+      [[aftercareA, 'aftercare', 'arte_bronze'], [reminderB, 'reminder', 'rharo']].sort());
   } finally { await db.close(); }
 });
 

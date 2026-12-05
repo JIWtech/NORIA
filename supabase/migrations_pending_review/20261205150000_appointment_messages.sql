@@ -1,5 +1,5 @@
 -- PROPOSTA PENDENTE (05/12/2026). Não aplicar sem autorização do responsável.
--- Mensagens automáticas ligadas a agendamentos: pós-atendimento (aftercare).
+-- Mensagens automáticas ligadas a agendamentos: pós-atendimento (aftercare) e lembrete antes do horário (reminder).
 -- Plano: docs/operations/plano_mensagens_agendamento_2026-12-05.md.
 -- Rollback: 20261205150000_appointment_messages_rollback.sql.
 --
@@ -14,8 +14,12 @@
 -- Configuração por tenant (tenant_settings.settings.appointment_messages), desligada se ausente:
 --   aftercare: enabled, template, delay_minutes (1440), send_window_minutes (720), anchor ('end' | 'start'; 'end'),
 --              statuses (["completed", "done"]: "Compareceu" ou encerrado como concluído).
+--   reminder:  enabled, template, lead_minutes (1440), min_lead_minutes (120), statuses (["confirmed", "scheduled"]).
+--              Sai entre lead e min_lead antes do horário. Não sai quando a aprovação (metadata.confirmed_at; sem ela,
+--              a criação) foi depois do início da janela: a confirmação com dia e hora acabou de chegar à cliente.
 -- Horário de silêncio: o mesmo dos follow-ups (settings.follow_up_quiet_hours; padrão 21:00-06:00 no fuso do tenant).
--- Quem está em broadcast_opt_outs não recebe o pós-atendimento (leva o convite de manutenção).
+-- Quem está em broadcast_opt_outs não recebe o pós-atendimento (leva o convite de manutenção); o lembrete é
+-- transacional e sai normalmente.
 -- Custo com tudo desligado: a reserva lê só tenant_settings e volta vazia, sem ler appointments.
 -- Reaplicável (if not exists / create or replace). Não altera tabelas, funções ou gatilhos existentes.
 
@@ -25,7 +29,7 @@ create table if not exists public.appointment_message_jobs (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete cascade,
   appointment_id uuid not null references public.appointments(id) on delete cascade,
-  kind text not null check (kind in ('aftercare')),
+  kind text not null check (kind in ('aftercare', 'reminder')),
   -- starts_at do agendamento no momento da reserva: remarcar gera outro horário, e a conferência recusa o antigo.
   slot_at timestamptz not null,
   status text not null default 'processing' check (status in ('processing', 'sent', 'cancelled', 'failed', 'uncertain')),
@@ -112,8 +116,11 @@ declare
   v_statuses text[];
   v_anchor timestamptz;
   v_due timestamptz;
+  v_lead integer;
+  v_min_lead integer;
+  v_approved_at timestamptz;
 begin
-  if p_kind is distinct from 'aftercare' or jsonb_typeof(v_config) is distinct from 'object'
+  if p_kind is null or p_kind not in ('aftercare', 'reminder') or jsonb_typeof(v_config) is distinct from 'object'
     or v_config->'enabled' is distinct from 'true'::jsonb then
     return 'disabled';
   end if;
@@ -125,25 +132,44 @@ begin
 
   v_statuses := case when jsonb_typeof(v_config->'statuses') = 'array'
     then array(select lower(btrim(value)) from jsonb_array_elements_text(v_config->'statuses'))
-    else array['completed', 'done'] end;
+    when p_kind = 'aftercare' then array['completed', 'done']
+    else array['confirmed', 'scheduled'] end;
   if not (lower(btrim(coalesce(p_appointment.status, ''))) = any(v_statuses)) then return 'not_eligible'; end if;
 
-  -- Fim do atendimento; sem fim válido, o início.
-  v_anchor := case when v_config->>'anchor' = 'start' or p_appointment.ends_at is null
-      or p_appointment.ends_at < p_appointment.starts_at
-    then p_appointment.starts_at else p_appointment.ends_at end;
-  v_due := v_anchor + make_interval(mins => public.magia_appointment_message_minutes(v_config->'delay_minutes', 1440));
-  if p_now < v_due
-    or p_now >= v_due + make_interval(mins => public.magia_appointment_message_minutes(v_config->'send_window_minutes', 720)) then
-    return 'not_due';
-  end if;
-  if exists (
-    select 1 from public.broadcast_opt_outs o
-    where o.tenant_id = p_appointment.tenant_id
-      and o.channel_type = p_appointment.channel_type
-      and o.contact_key = public.broadcast_contact_key(p_appointment.external_conversation_id)
-  ) then
-    return 'opted_out';
+  if p_kind = 'aftercare' then
+    -- Fim do atendimento; sem fim válido, o início.
+    v_anchor := case when v_config->>'anchor' = 'start' or p_appointment.ends_at is null
+        or p_appointment.ends_at < p_appointment.starts_at
+      then p_appointment.starts_at else p_appointment.ends_at end;
+    v_due := v_anchor + make_interval(mins => public.magia_appointment_message_minutes(v_config->'delay_minutes', 1440));
+    if p_now < v_due
+      or p_now >= v_due + make_interval(mins => public.magia_appointment_message_minutes(v_config->'send_window_minutes', 720)) then
+      return 'not_due';
+    end if;
+    -- O pós-atendimento leva o convite de manutenção: respeita quem pediu para não receber divulgação.
+    if exists (
+      select 1 from public.broadcast_opt_outs o
+      where o.tenant_id = p_appointment.tenant_id
+        and o.channel_type = p_appointment.channel_type
+        and o.contact_key = public.broadcast_contact_key(p_appointment.external_conversation_id)
+    ) then
+      return 'opted_out';
+    end if;
+  else
+    v_lead := public.magia_appointment_message_minutes(v_config->'lead_minutes', 1440);
+    v_min_lead := public.magia_appointment_message_minutes(v_config->'min_lead_minutes', 120);
+    if v_min_lead >= v_lead
+      or p_now < p_appointment.starts_at - make_interval(mins => v_lead)
+      or p_now > p_appointment.starts_at - make_interval(mins => v_min_lead) then
+      return 'not_due';
+    end if;
+    begin
+      v_approved_at := coalesce((p_appointment.metadata->>'confirmed_at')::timestamptz, p_appointment.created_at);
+    exception when others then
+      v_approved_at := p_appointment.created_at;
+    end;
+    -- Aprovado já dentro da janela: a confirmação, com dia e hora, acabou de chegar à cliente.
+    if v_approved_at > p_appointment.starts_at - make_interval(mins => v_lead) then return 'not_due'; end if;
   end if;
 
   if public.magia_quiet_hours_active(p_settings, p_timezone, p_now) then return 'quiet_hours'; end if;
@@ -177,7 +203,7 @@ begin
       coalesce(nullif(btrim(s.timezone), ''), nullif(btrim(s.settings->>'timezone'), ''), 'America/Sao_Paulo') as config_tz
     from public.tenant_settings s
     join public.tenants t on t.id = s.tenant_id and t.deleted_at is null
-    cross join (values ('aftercare'::text)) as k(kind)
+    cross join (values ('aftercare'::text), ('reminder'::text)) as k(kind)
     where s.settings->'appointment_messages'->k.kind->'enabled' = 'true'::jsonb
   ), awake as (
     select * from config c where not public.magia_quiet_hours_active(c.config_settings, c.config_tz, v_now)

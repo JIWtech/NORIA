@@ -138,6 +138,17 @@ test('falha no envio ou na gravação depois do envio vira incerto e nunca reenv
   assert.match(eventFail.finishes[0].p_error, /^sent_event_not_recorded:wamid-1:/);
 });
 
+test('lembrete: mesmo caminho, com o serviço do lembrete no evento; tipo desconhecido não sai', async () => {
+  const r = await run({ jobs: [job({ kind: 'reminder', template: 'Lembrete do seu horário: {servicos}, {data}, às {hora}.' })] });
+  assert.equal(r.sends[0].body.text, 'Lembrete do seu horário: Máquina 360 e Clareamento dos pelos, domingo, 6 de dezembro, às 14:00.');
+  assert.equal(r.events[0].service, 'appointment_reminder');
+  assert.deepEqual(r.events[0].raw_payload.appointment_message.kind, 'reminder');
+  assert.deepEqual(r.result, [{ id: 'job-1', kind: 'reminder', status: 'sent' }]);
+  const unknown = await run({ jobs: [job({ kind: 'birthday' })] });
+  assert.equal(unknown.sends.length, 0);
+  assert.equal(unknown.finishes[0].p_status, 'failed');
+});
+
 test('uma falha não derruba a rodada: os demais itens seguem', async () => {
   const r = await run({ jobs: [job({ job_id: 'bad', template: '' }), job({ job_id: 'good', lease_token: 'lease-2' })] });
   assert.deepEqual(r.result.map(item => [item.id, item.status]), [['bad', 'failed'], ['good', 'sent']]);
