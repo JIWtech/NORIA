@@ -481,9 +481,19 @@ function createSalonHelpers(helpers, input, env, profile) {
         ? configuredHours.holiday_dates.map(String).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today).sort().slice(0, 12)
           .map(date => date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4))
         : [];
+      // Horários especiais por data (business_hours.date_hours, como o motor): só as datas de hoje em diante, em DD/MM/AAAA.
+      const dateHours = configuredHours?.date_hours && typeof configuredHours.date_hours === 'object' && !Array.isArray(configuredHours.date_hours)
+        ? configuredHours.date_hours : {};
+      const specialDates = Object.keys(dateHours).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today).sort().slice(0, 14)
+        .map(date => {
+          const day = dateHours[date] && typeof dateHours[date] === 'object' ? dateHours[date] : {};
+          const hours = day.closed === true ? 'fechado' : day.start && day.end ? String(day.start).trim() + ' às ' + String(day.end).trim() : null;
+          return hours ? [date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4), hours] : null;
+        }).filter(Boolean);
       businessHours = configuredHours && typeof configuredHours === 'object'
         ? { ...(configuredHours.schedule || {}), ...(Array.isArray(configuredHours.holidays) ? { feriados_fechado_mes_dia: configuredHours.holidays } : {}),
-          ...(holidayDates.length ? { feriados_horario: holidayHours, feriados_datas: holidayDates } : {}) }
+          ...(holidayDates.length ? { feriados_horario: holidayHours, feriados_datas: holidayDates } : {}),
+          ...(specialDates.length ? { 'horarios_especiais_por_data (prevalecem sobre o dia da semana)': Object.fromEntries(specialDates) } : {}) }
         : null;
       salonRules = [result?.[0]?.settings?.system_prompt, result?.[0]?.settings?.custom_rules]
         .filter(text => typeof text === 'string' && text.trim()).map(text => text.trim()).join('\n\n').slice(0, 16000);

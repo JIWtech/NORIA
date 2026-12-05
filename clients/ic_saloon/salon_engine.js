@@ -390,6 +390,13 @@ function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
   // Uma exceção com data completa prevalece sobre o fechamento anual da mesma data.
   const localDate = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(referenceDate);
   const hoursForDate = (isoDate, dayName) => {
+    // Horário especial de uma data (business_hours.date_hours, chave YYYY-MM-DD): prevalece sobre feriado e dia da semana.
+    const special = rawBh.date_hours && typeof rawBh.date_hours === 'object' && !Array.isArray(rawBh.date_hours)
+      ? rawBh.date_hours[isoDate] : null;
+    if (special && typeof special === 'object') {
+      if (special.closed === true) return { closed: true };
+      if (special.start && special.end) return { closed: false, start: String(special.start).trim(), end: String(special.end).trim() };
+    }
     if (rawBh.holiday && typeof rawBh.holiday === 'object' && Array.isArray(rawBh.holiday_dates)
         && rawBh.holiday_dates.map(String).includes(isoDate)) {
       if (rawBh.holiday.closed === true) return { closed: true };
