@@ -38,7 +38,8 @@
     "n8n/code/broadcast_campaign_worker.js": "79324a136a45a6f8ef90088b920bce5dc7e89c41d230367359cc1a811e9b1d65",
     "n8n/code/whatsapp_capture_manual_reply.js": "800a4c5b458fefd652776a6ca673555a85c2cb293af1137ccc73f5af0a2d0f1e",
     "n8n/code/whatsapp_prepare_context.js": "8f415a20ac1c9ec53bce931e20bc69c2a19c570cbec69e9aa499649f1d7ea305",
-    "n8n/code/whatsapp_avatar_refresh.js": "5f1511efaf64706d48262ac222f89d3a76b8198157ce1127276f0e1700cf0ce3"
+    "n8n/code/whatsapp_avatar_refresh.js": "5f1511efaf64706d48262ac222f89d3a76b8198157ce1127276f0e1700cf0ce3",
+    "n8n/code/whatsapp_appointment_messages_dispatch.js": "cb779dfafa5ecf5434b7156d97d3b0fcfd3060dc316e6b24c7353ef194068102"
   },
   "ext_sha256": "8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6",
   "ext_identity_sha256": "21669f761729ddbff7657de4b729db9b3a6dfe228658196193c164068d33663a",
@@ -77,6 +78,7 @@
     "n8n/code/whatsapp_sales.js",
     "n8n/code/whatsapp_recover_core.js",
     "n8n/code/whatsapp_follow_up_dispatch.js",
+    "n8n/code/whatsapp_appointment_messages_dispatch.js",
     "n8n/code/broadcast_campaign_worker.js",
     "n8n/code/whatsapp_sync_contact.js",
     "n8n/code/whatsapp_avatar_refresh.js",

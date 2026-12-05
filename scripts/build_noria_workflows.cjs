@@ -103,6 +103,9 @@ const RECOVERY_TRIGGER_SECONDS = 30;
 const recoveryCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_recover_core.js'), 'utf8').replace(/\r\n/g, '\n');
 // The follow-up dispatcher ("Processar Follow-ups") is projected from its source, so the CORE never drifts from it.
 const followUpDispatchCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_follow_up_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+// Mensagens automáticas de agendamento (pós-atendimento e lembrete): nó próprio no mesmo gatilho de 1 minuto.
+const APPOINTMENT_MESSAGES_NODE = 'Processar Mensagens de Agendamento';
+const appointmentMessagesCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const routerCode = fs.readFileSync(path.join(root, 'n8n/code/command_router.js'), 'utf8').replace(/\r\n/g, '\n');
 // Sincronização de contato WhatsApp: a mesma fonte testada é projetada no nó do Roteador.
 const syncContactCode = projectSharedRegion(readSource(path.join(root, 'n8n/code/whatsapp_sync_contact.js')), 'whatsapp_jid', whatsappJidSource).trimEnd();
@@ -274,6 +277,7 @@ new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', nubiaExtCo
 new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', routerSourceCode);
 new AsyncFunction('$env', '$getWorkflowStaticData', recoveryCode);
 new AsyncFunction('$env', followUpDispatchCode);
+new AsyncFunction('$env', appointmentMessagesCode);
 new AsyncFunction('$json', '$env', '$vars', routerCode);
 
 // 4. Update workflow JSON files
@@ -806,6 +810,24 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
   const followUpNode = workflow.nodes.find(n => n.name === 'Processar Follow-ups');
   if (!followUpNode || followUpNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_FOLLOW_UP_DISPATCH_NODE');
   followUpNode.parameters.jsCode = followUpDispatchCode;
+  // Nó das mensagens de agendamento: criado na primeira projeção (id determinístico, abaixo de "Processar Disparos")
+  // e ligado ao gatilho dos follow-ups. Reprojetar só atualiza o código, sem duplicar nó nem ligação.
+  const followUpTrigger = workflow.nodes.find(n => n.name === 'Verificar Follow-ups Vencidos');
+  if (!followUpTrigger || followUpTrigger.type !== 'n8n-nodes-base.scheduleTrigger') throw new Error('MISSING_FOLLOW_UP_TRIGGER');
+  let appointmentMessagesNode = workflow.nodes.find(n => n.name === APPOINTMENT_MESSAGES_NODE);
+  if (!appointmentMessagesNode) {
+    const [x, y] = followUpNode.position || [0, 0];
+    appointmentMessagesNode = { id: deterministicNodeId('noria-router', APPOINTMENT_MESSAGES_NODE), name: APPOINTMENT_MESSAGES_NODE,
+      type: 'n8n-nodes-base.code', typeVersion: 2, position: [x, y + 416], parameters: {} };
+    workflow.nodes.push(appointmentMessagesNode);
+  }
+  if (appointmentMessagesNode.type !== 'n8n-nodes-base.code') throw new Error('INVALID_APPOINTMENT_MESSAGES_NODE');
+  appointmentMessagesNode.parameters = { ...appointmentMessagesNode.parameters, jsCode: appointmentMessagesCode };
+  const tickBranches = workflow.connections[followUpTrigger.name]?.main;
+  if (!Array.isArray(tickBranches?.[0])) throw new Error('MISSING_FOLLOW_UP_TRIGGER_CONNECTION');
+  if (!tickBranches[0].some(link => link.node === APPOINTMENT_MESSAGES_NODE)) {
+    tickBranches[0].push({ node: APPOINTMENT_MESSAGES_NODE, type: 'main', index: 0 });
+  }
   const syncContactNode = workflow.nodes.find(n => n.name === 'Sincronizar Contato WhatsApp');
   if (!syncContactNode || syncContactNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_SYNC_CONTACT_NODE');
   new AsyncFunction('$json', '$env', syncContactCode);
@@ -890,7 +912,7 @@ const sourceFiles = [
   'clients/ic_saloon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
   'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
   'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
-  'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js',
+  'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
 ];
 const sourceSha256 = Object.fromEntries(sourceFiles.map(file => [file,
   // Hash do conteúdo em LF: o mesmo arquivo gera o mesmo hash em checkouts com CRLF (Windows) ou LF.
@@ -942,6 +964,7 @@ const manifest = {
     'n8n/code/whatsapp_sales.js',
     'n8n/code/whatsapp_recover_core.js',
     'n8n/code/whatsapp_follow_up_dispatch.js',
+    'n8n/code/whatsapp_appointment_messages_dispatch.js',
     'n8n/code/broadcast_campaign_worker.js',
     'n8n/code/whatsapp_sync_contact.js',
     'n8n/code/whatsapp_avatar_refresh.js',

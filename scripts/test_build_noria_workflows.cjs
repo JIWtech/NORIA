@@ -39,7 +39,7 @@ try {
     'n8n/sources/shared/tenant_identity.js', 'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
-    'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js',
+    'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
   ];
   assert.deepEqual(Object.keys(manifest.source_sha256).sort(), expected.sort());
   for (const file of expected) assert.equal(manifest.source_sha256[file], sha(path.join(root, file)), file);
@@ -58,6 +58,17 @@ try {
   const first = fs.readFileSync(manifestPath, 'utf8');
   run();
   assert.equal(fs.readFileSync(manifestPath, 'utf8'), first, 'Build repetido alterou metadados');
+  // Mensagens de agendamento: nó próprio no roteador, no gatilho de 1 minuto dos follow-ups, com a fonte testada.
+  // O build repetido não duplica o nó nem a ligação.
+  const rebuiltRouter = JSON.parse(fs.readFileSync(path.join(out, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
+  const appointmentNodes = rebuiltRouter.nodes.filter(n => n.name === 'Processar Mensagens de Agendamento');
+  assert.equal(appointmentNodes.length, 1);
+  assert.equal(appointmentNodes[0].type, 'n8n-nodes-base.code');
+  assert.equal(appointmentNodes[0].parameters.jsCode,
+    fs.readFileSync(path.join(root, 'n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd());
+  assert.deepEqual(rebuiltRouter.connections['Verificar Follow-ups Vencidos'].main.map(branch => branch.map(link => link.node)),
+    [['Processar Follow-ups', 'Processar Disparos', 'Processar Mensagens de Agendamento']]);
+  assert.ok(manifest.artifacts.includes('n8n/code/whatsapp_appointment_messages_dispatch.js'));
   console.log('Gerador: fontes preservadas, hashes completos e build repetível.');
 } finally {
   fs.rmSync(out, { recursive: true, force: true });
