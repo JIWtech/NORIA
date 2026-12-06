@@ -87,6 +87,15 @@ Já feito em 04/12/2026:
 - **Antes de aplicar, no simulador:** a v2.3 corrigiu a recusa da unha e a apresentação da primeira mensagem, sem regressão ([avaliação](simulador/avaliacao_gemini_real_2026-12-05.md)).
 - **Próximos passos:** o fim da Black e as frases fixas seguem o [plano de 06/12](../../docs/operations/plano_fim_black_e_frases_fixas_arte_bronze_2026-12-06.md).
 
+[`09_manutencao_360_black.sql`](09_manutencao_360_black.sql) marca a Manutenção Máquina 360 como preço da Black. A nota dizia “Valor fixo de R$ 90,00” e passou a dizer “Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.”. O rollback está em [`09_manutencao_360_black_rollback.sql`](09_manutencao_360_black_rollback.sql).
+
+- **Aplicado em produção em 06/12/2026, às 04h45** (07h45 UTC), com autorização do João.
+- **Conferência:**
+  - a nota é a do arquivo, o preço continua 90,00 e o item segue ativo;
+  - as outras 11 linhas do catálogo do tenant têm a mesma impressão de antes;
+  - as pré-condições do `04` seguem valendo: o prompt está na v2.3, ainda não existe `arte_bronze_v3_rollback` e as duas linhas da Black aparecem uma vez cada.
+- **Depois do `04`, em 11/12:** a nota vira “Valor de manutenção a definir.” e o item é desativado.
+
 O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro problemas:
 
 - **Serviço que o espaço não faz:** o prompt mandava não dizer que o espaço não faz. A recusa da IA foi trocada por “vou pedir para a equipe confirmar” e a conversa passou para a equipe.

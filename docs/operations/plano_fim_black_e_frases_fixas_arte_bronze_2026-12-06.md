@@ -49,11 +49,14 @@
 - Criar: `clients/arte_bronze/09_manutencao_360_black.sql` e `09_manutencao_360_black_rollback.sql`.
 - Teste: `scripts/test_arte_bronze_fim_black_sql.cjs` (PGlite, no mesmo modelo de `scripts/test_appointment_messages_sql.cjs`).
 
-- [ ] Escrever o teste `09 marca a manutenção 360 como Black até 10/12`. Partindo de uma linha com a nota atual, a nota passa a ser exatamente “Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.” O `price` continua 90.00. Rodar o `09` de novo falha com `ARTE_BRONZE_09_PRECONDITION`.
-- [ ] Rodar `node scripts/test_arte_bronze_fim_black_sql.cjs` e ver que falha porque o arquivo não existe.
-- [ ] Escrever o `09`: `update ... where external_id = 'manutencao_maquina_360' and notes = 'Valor fixo de R$ 90,00 para retorno de 3 a 15 dias.'`, com `raise` quando nenhuma linha muda. O rollback volta a nota antiga.
-- [ ] Rodar o teste e ver que passa. Commitar.
-- [ ] Com autorização, aplicar em produção e conferir com `select notes from tenant_service_catalog where external_id = 'manutencao_maquina_360'`.
+- [x] Escrever o teste `09 marca a manutenção 360 como Black até 10/12`. Partindo de uma linha com a nota atual, a nota passa a ser exatamente “Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.” O `price` continua 90.00. Rodar o `09` de novo falha com `ARTE_BRONZE_09_PRECONDITION`.
+- [x] Rodar `node scripts/test_arte_bronze_fim_black_sql.cjs` e ver que falha porque o arquivo não existe.
+- [x] Escrever o `09`: `update ... where external_id = 'manutencao_maquina_360' and notes = 'Valor fixo de R$ 90,00 para retorno de 3 a 15 dias.'`, com `raise` quando nenhuma linha muda. O rollback volta a nota antiga.
+- [x] Rodar o teste e ver que passa. Commitar.
+- [x] Com autorização, aplicar em produção e conferir com `select notes from tenant_service_catalog where external_id = 'manutencao_maquina_360'`.
+  - Aplicado em 06/12/2026, às 04h45 (07h45 UTC), com autorização do João.
+  - Conferido: a nota nova, o preço 90.00, o item ativo e as outras 11 linhas iguais às de antes.
+  - As pré-condições do `04` seguem valendo.
 
 ### Tarefa A2: preço da Black para atendimento depois de 10/12 (cancelada: D1 = fica como está)
 
