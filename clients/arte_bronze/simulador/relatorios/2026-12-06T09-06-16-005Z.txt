@@ -1,0 +1,22 @@
+Simulação arte_bronze | cópia de 2026-12-06T09:02:46.866Z (3 min)
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: complexo_preco_picado_manutencao
+
+==================== complexo_preco_picado_manutencao ====================
+  [histórico anterior] 6 mensagens
+CLIENTE: 360 | qautno e | e a manutenção dela fica quanto? se eu fizer essa semana posso voltar dia 20?
+IA: Vou pedir para a equipe continuar com você por aqui, tá bem? 🤎
+  [resultado] ok=true | serviço=atendimento_humano estágio=Atendimento humano handoff=true provedor=gemini | gemini=6 fila=done
+  [tempo] turno 38,3 s | maior chamada 21,0 s (gemini-3.6-flash, revisor)
+  [teto] SIM_TETO_DE_CHAMADAS_ATINGIDO:5 (aumente com SIM_MAX_CHAMADAS)
+  [diag] ações=human_requested
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,2 s (limite 12,0 s) | fim=STOP | Bom dia, Andreia! ☀️ A Máquina 360 custa R$ 110,00 e a manutenção dela é R$ 90,00. O retorno para a manutenção é de 3 a 15 dias depois da sessão, então para voltar dia 20 a equipe precisa verificar esse caso especial para você, tá bom? [HUMANO_SOLICITADO]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 21,0 s (limite 38,8 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"remove_prefix":"Bom dia, Andreia! ☀️ ","booking_in_progress":true,"price_request_quote":"qautno e\n\ne a manutenção dela fica quanto?","handoff_notice_clear":true,"unsupported_denial_items":[],"handoff_unneeded":true,"handoff_quote":"O retorno para a manutenção é de 3 a 15 dias depois da sessão, então para voltar dia 20 a equipe precisa verificar esse caso especial para você, tá bom?","corrected_reply":"Andreia, no nosso espaço você tem uma experiência premium climatizada e com montagem de biquíni individual! ☀️ A Máquina 360 custa R$ 110,00 e a manutenção fica por R$ 90,00. Se fizer a sessão essa semana, pode voltar dia 20 sim, pois a manutenção é feita de 3 a 15 dias após o bronze!"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,6 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Andreia, no nosso espaço você tem uma experiência premium climatizada e com montagem de biquíni individual! ☀️ ","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false},{"text":"A Máquina 360 custa R$ 110,00 ","kind":"catalog_price","service_id":"maquina_360","price_type":"fixed","amount_cents":11000,"contextual_match":false},{"text":"e a manutenção fica por R$ 90,00. ","kind":"catalog_price","service_id":"manutencao_maquina_360","price_type":"fixed","amount_cents":9000,"contextual_match":false},{"text":"Se fizer a sessão essa semana, pode voltar dia 20 sim, pois a manutenção é feita de 3 a 15 dias após o bronze!","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+  [gemini 4] gemini-3.6-flash | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,8 s (limite 12,0 s) | fim=STOP | A Máquina 360 está por R$ 110,00 na nossa Promoção Black! A manutenção dela sai por R$ 90,00, mas precisa ser feita entre 3 e 15 dias após a sessão. Se você fizer o bronze hoje (06/12), o prazo de 15 dias para a manutenção vai até dia 21/12, então dá para voltar no dia 20 tranquilamente! ☀️ Gostaria de agendar a sua sessão na Máquina 360?
+  [gemini 5] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 12,6 s (limite 14,4 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"price_request_quote":"qautno e\n\ne a manutenção dela fica quanto?","handoff_notice_clear":true,"unsupported_denial_items":[]}
+  [gemini 6] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 0,0 s (limite 5,5 s) | ERRO SIM_TETO_DE_CHAMADAS_ATINGIDO:5
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 2 chamadas, entrada 8868, saída (inclui raciocínio) 349
+gemini-3.6-flash: 3 chamadas, entrada 23796, saída (inclui raciocínio) 7983
+Total: 5 chamadas, 40996 tokens, 1 turnos.

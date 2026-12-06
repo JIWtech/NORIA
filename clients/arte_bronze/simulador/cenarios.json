@@ -53,5 +53,45 @@
       ["empresa", "Oi, Fernanda, minha maravilhosa! Passando para lembrar do seu horário de Intensificação amanhã às 10:00. Você confirma a presença? Venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha. ☀️ Beijos, Thaís", 1]
     ],
     "turnos": ["Vou sim, mas acho que vou atrasar uns 20 minutos, tudo bem?"]
+  },
+  "complexo_preco_picado_manutencao": {
+    "historico": [
+      ["cliente", "oi", 0.3],
+      ["empresa", "Olá, minha maravilhosa! Aqui é a Thaís, do espaço de bronzeamento ☀️ Como posso te chamar?", 0.29],
+      ["cliente", "andreia", 0.27],
+      ["empresa", "Que alegria falar com você, Andreia! 🤎 Como posso te ajudar?", 0.26],
+      ["cliente", "qeru bronsear", 0.22],
+      ["empresa", "Andreia, para o seu bronzeamento temos a nossa Máquina 360, a preferida por ser uma experiência premium com atendimento individual e super rápido, e a Máquina Express, que bronzeia frente e costas ao mesmo tempo. Qual dessas opções você prefere? ✨", 0.21]
+    ],
+    "turnos": [["360", "qautno e", "e a manutenção dela fica quanto? se eu fizer essa semana posso voltar dia 20?"]]
+  },
+  "complexo_chora_boy_confusao": {
+    "historico": [
+      ["cliente", "Oi boa noite", 0.6],
+      ["empresa", "Olá, minha maravilhosa! Aqui é a Thaís, do espaço de bronzeamento ✨ Como é o seu nome, linda?", 0.59],
+      ["cliente", "Maggie magia", 0.57],
+      ["empresa", "Prazer em te atender, Maggie! 🤎 Como posso te ajudar hoje?", 0.56],
+      ["cliente", "Quero agendar um horário", 0.5],
+      ["empresa", "Que maravilha! Qual serviço você gostaria de fazer, Maggie? ☀️", 0.49],
+      ["cliente", "O que que tem?", 0.45],
+      ["empresa", "Temos a Máquina 360, a Máquina Express e os nossos Combos Chora Boy, Maggie! 🤎 Qual delas brilha mais nos seus olhos?", 0.44],
+      ["cliente", "E o chora boy?", 0.3],
+      ["empresa", "Temos o Combo Chora Boy na Máquina 360 e também na Máquina Express, minha linda. Qual dos dois você prefere?", 0.29],
+      ["cliente", "Máquina 360 e chora boy", 0.2],
+      ["empresa", "A equipe ainda vai confirmar o horário e qual dos dois serviços você quer fazer, Máquina 360 ou Combo Chora Boy 360, Maggie? 🤎 Me conta também o dia e a hora exatos que você prefere, linda.", 0.19]
+    ],
+    "turnos": ["Que? O combo chora boy não tem na máquina 360? São duas coisas diferentes? \nPrefiro em uma segunda, quarta ou sexta de manhã"]
+  },
+  "complexo_amigas_quinta_sinal": {
+    "disponibilidade": ["09:00", "10:30"],
+    "turnos": [["Oii! Sou a Bruna Costa Lima 😊 quero marcar a express pra mim e pra minha irmã na quinta umas 9h", "se for as duas sai mais barato né?", "e o sinal é quanto? já posso mandar o pix?"]]
+  },
+  "complexo_unha_lactante_combo": [["Oi, bom dia", "vcs fazem unha tbm?", "to amamentando, meu bebe tem 5 meses, posso fazer o bronze?", "e quanto ta o combo"]],
+  "complexo_remarcar_quarta_tarde": {
+    "historico": [
+      ["cliente", "Oi, quero marcar a 360 na terça às 9h, meu nome é Patrícia Gomes Alves", 30],
+      ["empresa", "Anotei seu pedido, Patrícia: Máquina 360 na terça, às 9h. A equipe ainda vai confirmar o horário por aqui, e para reservar há um sinal, que a equipe envia junto com os dados do Pix 🤎", 29.9]
+    ],
+    "turnos": [["Oi Thaís, não vou conseguir na terça 😩", "dá pra passar pra quarta à tarde? umas 15h", "perco o sinal?"]]
   }
 }
