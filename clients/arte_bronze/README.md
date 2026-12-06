@@ -91,7 +91,15 @@ O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro proble
 
 **Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador). O workflow da Arte Bronze foi republicado na versão `e8c9e26f` em 05/12/2026; a anterior era `2df3eae4`.
 
-Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
+[`08_combo_e_coleta.sql`](08_combo_e_coleta.sql) leva o prompt para a v2.4 (`arte_bronze_recepcao_v2_4_combo`). O rollback está em [`08_combo_e_coleta_rollback.sql`](08_combo_e_coleta_rollback.sql). Os ajustes vêm do teste de 05/12 às 01h21 (Maggie), em pontos que a v2.3 ainda não cobria:
+
+- **Combo Chora Boy:** a IA inventava o que é o combo, e a cliente não entendeu se era outra coisa ou a própria Máquina 360.
+  - Agora o prompt diz que o combo é um serviço próprio, em duas versões (360 e Express), e que a IA fala só de nome, máquina, duração e preço.
+  - Se perguntarem o que vem no combo, a IA passa para a equipe.
+- **“Ok, no aguardo” com dado faltando:** a IA repetia a pergunta. Agora explica que o pedido ainda não foi registrado e pede só o que falta. Dias ou turno em aberto viram um pedido de dia e hora exatos.
+- **Nota sobre a duração:** “as durações incluem a montagem” só aparece se perguntarem sobre o tempo.
+
+Em **11/12/2026**, rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `08` aplicado. Ele faz três coisas:
 - volta os preços regulares, com notas sem valor de sinal em reais;
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, porque o valor regular ainda vai ser definido.

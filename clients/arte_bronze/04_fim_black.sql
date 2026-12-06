@@ -3,7 +3,7 @@
 -- da Black (preços e horários) e desativa a manutenção da Máquina 360: os R$ 90,00 eram só da Black e o valor regular
 -- ainda vai ser definido (card no Trello). Desativada, a IA diz que a equipe confirma o valor.
 -- As exceções de horário (business_hours.date_hours) ficam: são datas passadas e não afetam mais nada.
--- Requer o v2.3 (07_prompt_revisado.sql) aplicado. As notas não trazem valor em reais: o auditor de preço só aceita o
+-- Requer o v2.4 (08_combo_e_coleta.sql) aplicado. As notas não trazem valor em reais: o auditor de preço só aceita o
 -- preço cadastrado do serviço e reprova sinal em reais.
 
 begin;
@@ -19,7 +19,7 @@ declare
 begin
   select settings->>'system_prompt' into v_prompt from public.tenant_settings
   where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c'
-    and settings->>'prompt_revision' = 'arte_bronze_recepcao_v2_3_revisado'
+    and settings->>'prompt_revision' = 'arte_bronze_recepcao_v2_4_combo'
   for update;
   if v_prompt is null then
     raise exception 'ARTE_BRONZE_FIM_BLACK_PRECONDITION';
