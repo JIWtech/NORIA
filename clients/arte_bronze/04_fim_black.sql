@@ -5,12 +5,16 @@
 -- As exceções de horário (business_hours.date_hours) ficam: são datas passadas e não afetam mais nada.
 -- Requer o v2.3 (07_prompt_revisado.sql) aplicado. As notas não trazem valor em reais: o auditor de preço só aceita o
 -- preço cadastrado do serviço e reprova sinal em reais.
+-- 06/12/2026 (plano de 06/12, tarefa A3): guarda o prompt anterior em arte_bronze_v3_rollback, troca a nota da
+-- manutenção da 360 (o 09 a marcou como Black) e confere no fim que nada que a IA lê fala da Black.
+-- Rodar em 11/12, entre 00h e 06h59, antes de o espaço abrir. Rollback: 04_fim_black_rollback.sql.
 
 begin;
 
 do $$
 declare
   v_prompt text;
+  v_old text;
   v_lines text[] := array[
     E'\n- Black Thaís Arte Bronze: os preços do catálogo são da promoção Black, prorrogada até 10/12. Se perguntarem, diga que é a promoção Black e que vale até 10/12.',
     E'\n- Horários da semana da Black, no lugar do horário normal: sábado 05/12, 7h às 19h; domingo 06/12, 7h às 12h; segunda 07/12, 7h às 19h; terça 08/12, 7h às 13h; quarta 09/12, 7h às 14h; quinta 10/12, 7h às 20h.'
@@ -20,10 +24,12 @@ begin
   select settings->>'system_prompt' into v_prompt from public.tenant_settings
   where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c'
     and settings->>'prompt_revision' = 'arte_bronze_recepcao_v2_3_revisado'
+    and not (settings ? 'arte_bronze_v3_rollback')
   for update;
   if v_prompt is null then
     raise exception 'ARTE_BRONZE_FIM_BLACK_PRECONDITION';
   end if;
+  v_old := v_prompt;
   for i in 1 .. array_length(v_lines, 1) loop
     if (length(v_prompt) - length(replace(v_prompt, v_lines[i], ''))) / length(v_lines[i]) <> 1 then
       raise exception 'ARTE_BRONZE_FIM_BLACK_DRIFT: %', left(v_lines[i], 60);
@@ -33,7 +39,8 @@ begin
   update public.tenant_settings
   set settings = settings || jsonb_build_object(
         'system_prompt', v_prompt,
-        'prompt_revision', 'arte_bronze_recepcao_v3_pos_black')
+        'prompt_revision', 'arte_bronze_recepcao_v3_pos_black',
+        'arte_bronze_v3_rollback', jsonb_build_object('system_prompt', v_old))
   where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
 end $$;
 
@@ -50,8 +57,19 @@ from (values
 where c.tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and c.external_id = v.external_id;
 
 update public.tenant_service_catalog
-set active = false, updated_at = now()
+set active = false, notes = 'Valor de manutenção a definir.', updated_at = now()
 where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and external_id = 'manutencao_maquina_360';
+
+-- Conferência: nada que a IA lê fala da Black (prompt e notas do catálogo do tenant).
+do $$
+begin
+  if exists (select 1 from public.tenant_settings where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c'
+               and settings->>'system_prompt' ~ 'Black')
+     or exists (select 1 from public.tenant_service_catalog where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c'
+               and notes ~ '(Black|10/12)') then
+    raise exception 'ARTE_BRONZE_FIM_BLACK_RESTOU_BLACK';
+  end if;
+end $$;
 
 notify pgrst, 'reload schema';
 
