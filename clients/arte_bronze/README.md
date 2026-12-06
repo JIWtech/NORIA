@@ -104,12 +104,34 @@ Em **11/12/2026**, depois do fim da promoção (confirmado pelo Ian em 05/12), r
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, que não tem valor fora da Black.
 
+## Mensagens automáticas de agendamento (08, desligadas)
+
+O [`08_mensagens_agendamento.sql`](08_mensagens_agendamento.sql) grava em `settings.appointment_messages` o pós-atendimento e o lembrete, os dois com `enabled=false`. O desenho está no [plano de 05/12](../../docs/operations/plano_mensagens_agendamento_2026-12-05.md).
+
+- **Sem texto fixo (João, 05/12):** a configuração traz a voz da Thaís, o objetivo e os fatos de cada mensagem. O Gemini escreve com o mesmo modelo e a mesma cota do atendimento. Antes do envio, uma auditoria recusa dinheiro, número, data ou link fora dos fatos, nome de serviço com outra grafia, texto longo e, no pós-atendimento, mais ou menos de uma pergunta. Se o Gemini falhar ou a auditoria reprovar, nada sai: a mensagem tenta de novo depois de 10, 20, 40 e 80 minutos, dentro da janela, e depois fica registrada como falha, com o motivo.
+- **Pós-atendimento:** sai 24 horas depois do fim do atendimento, com até 12 horas de janela. Nesta ordem, pergunta como ficou o bronze, lembra os cuidados e convida para a manutenção de 3 a 15 dias. Quem fez só Intensificação ou Clareamento dos pelos não recebe o convite, porque o catálogo só tem manutenção de máquina e combo. Não sai para quem pediu para não receber divulgação.
+- **Lembrete:** sai de 24 a 2 horas antes do horário, só para pedido aprovado. Confirma a presença com o dia, a hora e o serviço e lembra o preparo. Remarcar gera o lembrete do novo horário. Cancelar ou marcar falta impede o envio.
+- **Horário de silêncio:** o mesmo dos follow-ups, das 21h às 6h.
+
+**Para ligar:**
+1. Aplicar a migração pendente `supabase/migrations_pending_review/20261205150000_appointment_messages.sql`.
+2. Republicar o roteador com o nó "Processar Mensagens de Agendamento".
+3. Rodar o `08`.
+4. Com o aval da Thaís ou do Ian para a voz, os objetivos e os fatos, mudar `enabled` para `true` em cada mensagem.
+
+Cada passo precisa de autorização. O último envia mensagens reais.
+
+**Para parar:** `enabled=false` na mensagem, ou o [`08_mensagens_agendamento_rollback.sql`](08_mensagens_agendamento_rollback.sql), que tira a chave. O `02_desligar.sql` não mexe nesta chave: desligar a IA não para essas mensagens.
+
 ## Decisões e pontos em aberto
 
 - **Composição do Combo Chora Boy:** fora de escopo. A IA não descreve.
 - **Manutenção da Máquina 360:** os R$ 90,00 valem só na Black. Fora dela, o Ian não conhece valor de manutenção (05/12), e o `04` desativa o item. Reativar só se a Thaís informar um valor.
 - **Titular do Pix:** Thaís Souza, confirmado.
 - **Endereço:** o questionário diz Lote 27 e a arte diz Lote 26. Usamos o 26.
-- **Lembrete de 24 horas:** autorizado no questionário e precisa ser configurado (Ian, 05/12). A plataforma ainda não tem lembrete antes do horário: o disparo de follow-ups (`n8n/code/whatsapp_follow_up_dispatch.js`) só faz recuperação e cancela o envio quando a conversa já tem agendamento futuro.
-- **Mensagem de pós-atendimento e convite de manutenção (5 a 15 dias):** autorizados no questionário, mas não configurados.
+- **Lembrete de 24 horas e pós-atendimento:** implementados de forma genérica na plataforma e configurados desligados pelo `08` (05/12). Ligar só com a migração aplicada, o roteador republicado, o aval da Thaís ou do Ian e autorização para enviar mensagens reais.
+- **Pós-atendimento só com "Compareceu":** a mensagem só sai se a Thaís marcar "Compareceu" no painel. Sem a marcação, não sai. O Ian aceitou esse limite em 05/12: "Se ela esquecer de clicar, a IA vai 'falhar' nessa parte. Inevitável."
+- **Prazo da manutenção:** o prompt v2.3 e o catálogo usam 3 a 15 dias, e o `08` segue esse prazo. O questionário fala em 5 a 15. Falta confirmar com a Thaís se o início é 3 ou 5 dias.
+- **Manutenção só para máquina e combo:** o catálogo não tem manutenção para Intensificação nem para Clareamento dos pelos feitos sozinhos. Falta confirmar com a Thaís.
+- **Pergunta de feedback:** o pós-atendimento pergunta como ficou o bronze, com uma pergunta só (questionário, item 63). A resposta cai na conversa normal. O prompt v2.3 já passa elogio, ardência e desconforto para a equipe, e não há fluxo novo.
 - **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado de propósito. Só liga quando o cliente for ativado, para não ficar verificando e gastando à toa antes disso (Ian, 05/12). Ligar só com autorização, porque envia mensagens reais.
