@@ -20,6 +20,18 @@ O simulador rodou contra a cópia de produção daquele momento, com o motor da 
 | Pós-atendimento → ardência | Ok | Não orienta sobre saúde e passa para a equipe. |
 | Lembrete → “Confirmo sim!” + pergunta | **Falha de interpretação** | Responde só sobre o protetor e ignora a confirmação. Nenhum fluxo registra a resposta ao “Você confirma a presença?” do lembrete. Dizer que o protetor é “só no rosto” é uma dedução, não uma regra do prompt. |
 
+## Prompt v2.3 no simulador (`--prompt 07_prompt_revisado.sql`)
+
+Rodaram 3 cenários de uma mensagem, com teto baixo a pedido do João: 8 chamadas e 54 mil tokens. O relatório está em `relatorios/` com o horário das 01h15 UTC. O `--prompt` troca só o `system_prompt`. Os textos de agendamento e as notas do catálogo do `07` não entraram nesta rodada.
+
+| Cenário | v2.2 (no ar) | v2.3 |
+| --- | --- | --- |
+| Unha em gel | Passa para a equipe e fala “com a Thaís” | **Corrigido.** Diz que o espaço é só de bronzeamento e não faz unha, sem passar para a equipe |
+| Preço da 360, primeira mensagem | Não pede o nome nem diz que é um espaço de bronzeamento | **Corrigido.** Apresenta-se como Thaís, do espaço de bronzeamento, pergunta o nome, cita os diferenciais e dá os R$ 110,00 |
+| Três perguntas juntas | Ok | Ok, sem regressão. Agora diz que a duração varia conforme o fototipo, sem inventar número |
+
+Ajustes menores na v2.3: a frase “queria muito saber o seu nome lindo” se repete entre conversas, e “qual é o seu nome?” veio colado à apresentação. Nada disso impede aplicar o `07`.
+
 ## Pontos para decidir
 
 1. Aplicar o `07` (v2.3) em produção antes de 11/12. Isso exige autorização. Antes de aplicar, dá para rodar os mesmos cenários com `--prompt clients/arte_bronze/07_prompt_revisado.sql`.

@@ -1,0 +1,46 @@
+Simulação arte_bronze | cópia de 2026-12-06T00:23:31.624Z (45 min) | PROMPT CANDIDATO: 07_prompt_revisado.sql
+Teto: 12 chamadas, 3 turnos, 120000 tokens. Cenários: fora_do_escopo_unha, primeiro_contato_preco, perguntas_em_lote_sem_resposta_no_prompt
+
+==================== fora_do_escopo_unha ====================
+CLIENTE: Vocês fazem unha em gel?
+IA: Olá, minha maravilhosa! Eu sou a Thaís, do nosso espaço de bronzeamento, e qual é o seu nome?
+    
+    Aqui o nosso cantinho é dedicado exclusivamente ao bronzeamento, então não fazemos unha em gel, meu amor.
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=2 fila=done
+  [tempo] turno 13,2 s | maior chamada 12,1 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,1 s (limite 12,0 s) | fim=STOP | Olá, minha maravilhosa! Eu sou a Thaís, do nosso espaço de bronzeamento, e qual é o seu nome? Aqui o nosso cantinho é dedicado exclusivamente ao bronzeamento, então não fazemos unha em gel, meu amor. Aproveita para vir conhecer o nosso bronze e relaxar um pouc
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 12,1 s (limite 38,9 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"remove_suffix":"Aproveita para vir conhecer o nosso bronze e relaxar um pouco com a gente! 🤎✨","handoff_notice_clear":true,"unsupported_denial_items":[]}
+
+==================== primeiro_contato_preco ====================
+CLIENTE: Oii, quanto tá a 360?
+IA: Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo.
+    
+    A Máquina 360 🏆 é a nossa experiência premium: tem tecnologia importada, atendimento individual e música favorita durante o bronze, com montagem do biquíni feita do seu jeito e ativador no corpo todo por R$ 110,00!
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 8,8 s | maior chamada 6,8 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 0,9 s (limite 12,0 s) | fim=STOP | Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo. A Máquina 360 🏆 é a nossa experiência premium: tem tecnologia importada, atendimento individual e música favorita durante o bronze, com montagem do biquí
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 6,8 s (limite 39,1 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"price_request_quote":"quanto tá a 360?","handoff_notice_clear":true,"unsupported_denial_items":[]}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,1 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo. \n\n","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false},{"text":"A 
+
+==================== perguntas_em_lote_sem_resposta_no_prompt ====================
+CLIENTE: Aceita cartão parcelado? | Vocês têm estacionamento? | Quanto tempo o bronze dura na pele?
+IA: Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo! ✨
+    
+    Aceitamos cartão, sim, mas o parcelamento é exclusivo para os Combos Chora Boy, podendo ser feito em até 2x, tá bom?
+    
+    Sobre o estacionamento, não temos um próprio, minha linda, mas você consegue parar o carro na rua, bem em frente ao espaço!
+    
+    E o tempo que o bronze dura varia conforme o fototipo da sua pele, sendo super recomendado fazer de 2 a 3 sessões para pigmentar bem e deixar aquela marquinha linda! Ficou alguma dúvida sobre os nossos cuidados ou quer conhecer mais?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 20,1 s | maior chamada 17,8 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,2 s (limite 12 s) | fim=STOP | Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo! ✨ Aceitamos cartão, sim, mas o parcelamento é exclusivo para os Combos Chora Boy, podendo ser feito em até 2x, tá bom? 🤎 Sobre o estacionamento, não temo
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 17,8 s (limite 38,8 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"handoff_notice_clear":true,"unsupported_denial_items":[]}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,1 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Olá, minha maravilhosa! Eu sou a Thaís, do espaço de bronzeamento, e queria muito saber o seu nome lindo! ✨\n\nAceitamos cartão, sim, mas o parcelamento é exclusivo para os Combos Chora Boy, podendo ser feito em até 2
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 5 chamadas, entrada 24083, saída (inclui raciocínio) 748
+gemini-3.6-flash: 3 chamadas, entrada 23451, saída (inclui raciocínio) 6209
+Total: 8 chamadas, 54491 tokens, 3 turnos.
