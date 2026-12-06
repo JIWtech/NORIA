@@ -1,6 +1,9 @@
 // Despachante das mensagens automáticas de agendamento (nó "Processar Mensagens de Agendamento" do roteador).
-// Contrato: reserva pela RPC, monta o texto do modelo do tenant (sem Gemini), confere de novo logo antes de enviar,
-// envia pela instância Evolution do próprio tenant, grava o evento sem mover o card e encerra a reserva.
+// Contrato: reserva pela RPC; o Gemini escreve a mensagem a partir de um contexto fechado (voz, objetivo e fatos do
+// tenant, mais os dados do agendamento), com o modelo e a reserva de cota do atendimento; a auditoria determinística
+// confere o texto; só então confere o agendamento de novo, envia pela instância Evolution do próprio tenant, grava o
+// evento sem mover o card e encerra a reserva. Falha do Gemini ou auditoria reprovada vai para nova tentativa, sem
+// frase pronta. Nada sai para a rede: Gemini, Supabase e Evolution são falsos.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,19 +12,41 @@ const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
-const TEMPLATE = 'Oi, {nome}! Como ficou seu bronze de {servicos} ({data}, às {hora})? Use hidratante gelado e evite banho quente por 2 dias.';
+const HOUR = 3600000;
+const at = offsetMs => new Date(Date.now() + offsetMs).toISOString();
+const TZ = 'America/Sao_Paulo';
+const fmt = (iso, options) => new Intl.DateTimeFormat('pt-BR', { ...options, timeZone: TZ }).format(new Date(iso));
+const dateLabel = iso => fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+const dateShort = iso => fmt(iso, { day: '2-digit', month: '2-digit' });
+const timeLabel = iso => fmt(iso, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+const CONTEXT = {
+  objective: 'Perguntar como ficou o bronze; lembrar os cuidados; convidar para a manutenção.',
+  facts: ['Depois: evitar banho quente por 2 dias.', 'Manutenção: retorno de 3 a 15 dias depois da sessão.'],
+  max_chars: 600, questions: 1, voice: 'Thaís, da Arte Bronze, no feminino', ai_model: 'gemini-2.5-flash', gemini_daily_limit: 80, attempt: 1,
+};
+// Atendimento de ontem (exatamente 24 horas antes de agora, no mesmo fuso): o dia relativo é "ontem".
+const YESTERDAY = at(-24 * HOUR);
 function job(overrides = {}) {
   return { job_id: 'job-1', lease_token: 'lease-1', kind: 'aftercare', tenant_id: 'tenant-a', tenant_slug: 'arte_bronze',
-    appointment_id: 'appt-1', slot_at: '2026-12-06T17:00:00Z', external_conversation_id: '5521988887777@s.whatsapp.net',
-    contact_name: 'Maria Souza', title: 'Máquina 360', starts_at: '2026-12-06T17:00:00Z', ends_at: '2026-12-06T18:00:00Z',
-    services: ['Máquina 360', 'Clareamento dos pelos'], timezone: 'America/Sao_Paulo', template: TEMPLATE, ...overrides };
+    appointment_id: 'appt-1', slot_at: YESTERDAY, external_conversation_id: '5521988887777@s.whatsapp.net',
+    contact_name: 'Maria Souza', title: 'Máquina 360', starts_at: YESTERDAY, ends_at: new Date(Date.parse(YESTERDAY) + HOUR).toISOString(),
+    services: ['Máquina 360', 'Clareamento dos pelos'], timezone: TZ, message_context: CONTEXT, ...overrides };
 }
 const ENV = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'fake', EVOLUTION_API_URL_ARTE_BRONZE: 'https://evo.test',
-  EVOLUTION_API_KEY_ARTE_BRONZE: 'fake', EVOLUTION_INSTANCE_ARTE_BRONZE: 'testes_arte_bronze' };
+  EVOLUTION_API_KEY_ARTE_BRONZE: 'fake', EVOLUTION_INSTANCE_ARTE_BRONZE: 'testes_arte_bronze', GEMINI_API_KEY: 'fake-gemini' };
+const DISTRIBUTED = { GEMINI_RATE_SCOPE: 'noria', GEMINI_MAX_RPM: '10', GEMINI_MAX_TPM: '100000', GEMINI_MAX_RPD: '1000' };
+const AFTERCARE_TEXT = 'Oi, Maria! Como ficou seu bronze? ☀️ Lembre de evitar banho quente por 2 dias. '
+  + 'A manutenção é de 3 a 15 dias depois da sessão 🤎 Beijo, Thaís';
+const geminiReply = message => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ message }) }] } }],
+  usageMetadata: { promptTokenCount: 320, candidatesTokenCount: 60, totalTokenCount: 380 } });
+const httpError = status => Object.assign(new Error('Request failed with status code ' + status), { response: { status } });
 
 async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError = null, eventError = null, lastStage = 'Agendamento confirmado',
-  channels = [{ external_id: 'testes_arte_bronze', config: {} }] } = {}) {
-  const calls = [], finishes = [], releases = [], sends = [], events = [], checks = [];
+  channels = [{ external_id: 'testes_arte_bronze', config: {} }], gemini = () => geminiReply(AFTERCARE_TEXT),
+  reserve = { allowed: true }, retryResult = { ok: true, status: 'retry', retry_at: at(10 * 60000) }, channelsError = null } = {}) {
+  const calls = [], finishes = [], releases = [], sends = [], events = [], checks = [], prompts = [], reserves = [],
+    geminiReleases = [], retries = [];
   const request = async ({ url, method, body, headers }) => {
     const u = new URL(url), name = u.pathname.split('/').at(-1);
     calls.push({ name, method, search: decodeURIComponent(u.search), body, headers });
@@ -29,12 +54,16 @@ async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError 
     if (name === 'magia_check_appointment_message') { checks.push(body); return check; }
     if (name === 'magia_finish_appointment_message') { finishes.push(body); return true; }
     if (name === 'magia_release_appointment_message') { releases.push(body); return true; }
-    if (name === 'channels') return channels;
+    if (name === 'magia_retry_appointment_message') { retries.push(body); return retryResult; }
+    if (name === 'magia_gemini_reserve') { reserves.push(body); return reserve; }
+    if (name === 'magia_gemini_release') { geminiReleases.push(body); return true; }
+    if (name === 'channels') { if (channelsError) throw new Error(channelsError); return channels; }
     if (name === 'channel_events' && method === 'GET') return lastStage === null ? [] : [{ stage: lastStage }];
     if (name === 'channel_events' && method === 'POST') {
       if (eventError) throw new Error(eventError);
       events.push(body); return [{ id: 'event-1' }];
     }
+    if (u.hostname === 'generativelanguage.googleapis.com') { prompts.push({ url, body, headers }); return gemini(body); }
     if (u.hostname === 'evo.test') {
       if (sendError) throw new Error(sendError);
       sends.push({ url, body, headers }); return { key: { id: 'wamid-1' } };
@@ -42,35 +71,66 @@ async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError 
     throw new Error('Unexpected ' + method + ' ' + url);
   };
   const result = await new AsyncFunction('$env', code).call({ helpers: { httpRequest: request } }, env);
-  return { result: result.map(item => item.json), calls, finishes, releases, sends, events, checks };
+  return { result: result.map(item => item.json), calls, finishes, releases, sends, events, checks, prompts, reserves, geminiReleases, retries };
 }
+const geminiInput = prompt => JSON.parse(prompt.body.contents[0].parts[0].text);
 
-test('sem nada no prazo, a rodada faz só a reserva (custo com o recurso desligado)', async () => {
+test('sem nada no prazo, a rodada faz só a reserva: nenhum Gemini, nenhum envio', async () => {
   const r = await run({ jobs: [] });
   assert.deepEqual(r.calls.map(call => call.name), ['magia_claim_appointment_messages']);
+  assert.deepEqual(r.prompts, []);
   assert.deepEqual(r.result, []);
 });
 
-test('pós-atendimento: monta o texto do modelo do tenant, confere, envia pela instância do tenant e registra o evento', async () => {
+test('pós-atendimento: o Gemini escreve com o contexto fechado, uma chamada; confere, envia e registra o evento', async () => {
   const r = await run();
+  assert.equal(r.prompts.length, 1, 'uma chamada ao Gemini por mensagem enviada');
+  const prompt = r.prompts[0];
+  assert.equal(prompt.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+  assert.equal(prompt.headers['x-goog-api-key'], 'fake-gemini');
+  assert.deepEqual(geminiInput(prompt), {
+    kind: 'aftercare', voice: CONTEXT.voice, objective: CONTEXT.objective, facts: CONTEXT.facts, max_chars: 600, questions: 1,
+    customer_first_name: 'Maria',
+    appointment: { services: ['Máquina 360', 'Clareamento dos pelos'], date_label: dateLabel(YESTERDAY), date_short: dateShort(YESTERDAY),
+      time: timeLabel(YESTERDAY), relative_day: 'ontem' },
+  });
+  const instructions = prompt.body.system_instruction.parts[0].text;
+  assert.doesNotMatch(instructions, /Thaís|Arte Bronze|bronze/i, 'as instruções do CORE não têm nada do tenant');
+  assert.deepEqual(prompt.body.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(prompt.body.generationConfig.responseMimeType, 'application/json');
+  assert.deepEqual(prompt.body.generationConfig.responseSchema.required, ['message']);
+  assert.equal(r.reserves.length, 1);
+  assert.equal(r.reserves[0].p_tenant_id, 'tenant-a');
+  assert.equal(r.reserves[0].p_daily_limit, 80);
+  assert.equal(r.reserves[0].p_model, 'gemini-2.5-flash');
+
   assert.equal(r.sends.length, 1);
   assert.equal(r.sends[0].url, 'https://evo.test/message/sendText/testes_arte_bronze');
-  assert.deepEqual(r.sends[0].body, { number: '5521988887777',
-    text: 'Oi, Maria! Como ficou seu bronze de Máquina 360 e Clareamento dos pelos (domingo, 6 de dezembro, às 14:00)? Use hidratante gelado e evite banho quente por 2 dias.' });
-  assert.deepEqual(r.checks, [{ p_job: 'job-1', p_lease: 'lease-1' }]);
-  const checkAt = r.calls.findIndex(call => call.name === 'magia_check_appointment_message');
-  const sendAt = r.calls.findIndex(call => call.name === 'testes_arte_bronze');
-  assert.ok(checkAt >= 0 && checkAt === sendAt - 1, 'confere logo antes de enviar');
-  assert.equal(r.events.length, 1);
-  assert.deepEqual({ ...r.events[0], message_text: undefined }, {
+  assert.deepEqual(r.sends[0].body, { number: '5521988887777', text: AFTERCARE_TEXT });
+  const names = r.calls.map(call => call.name);
+  assert.ok(names.indexOf('magia_gemini_reserve') < names.indexOf('gemini-2.5-flash:generateContent'), 'reserva a cota antes de chamar');
+  assert.equal(names.indexOf('magia_check_appointment_message'), names.indexOf('testes_arte_bronze') - 1, 'confere logo antes de enviar');
+  assert.ok(names.indexOf('gemini-2.5-flash:generateContent') < names.indexOf('magia_check_appointment_message'));
+  assert.deepEqual(r.events, [{
     tenant_id: 'tenant-a', tenant_slug: 'arte_bronze', channel_type: 'whatsapp', external_conversation_id: '5521988887777@s.whatsapp.net',
-    external_message_id: 'wamid-1', direction: 'outbound', sender_type: 'assistant', contact_name: 'Maria Souza', message_text: undefined,
-    service: 'appointment_aftercare', stage: 'Agendamento confirmado', handoff: false, ai_provider: 'configured_message', ai_model: null,
-    delivery_status: 'sent', raw_payload: { appointment_message: { job_id: 'job-1', kind: 'aftercare', appointment_id: 'appt-1', slot_at: '2026-12-06T17:00:00Z' } },
-  });
-  assert.equal(r.events[0].message_text, r.sends[0].body.text);
+    external_message_id: 'wamid-1', direction: 'outbound', sender_type: 'assistant', contact_name: 'Maria Souza', message_text: AFTERCARE_TEXT,
+    service: 'appointment_aftercare', stage: 'Agendamento confirmado', handoff: false, ai_provider: 'gemini', ai_model: 'gemini-2.5-flash',
+    ai_usage: { promptTokenCount: 320, candidatesTokenCount: 60, totalTokenCount: 380 }, delivery_status: 'sent',
+    raw_payload: { appointment_message: { job_id: 'job-1', kind: 'aftercare', appointment_id: 'appt-1', slot_at: YESTERDAY, attempt: 1 } },
+  }]);
   assert.deepEqual(r.finishes, [{ p_job: 'job-1', p_lease: 'lease-1', p_status: 'sent', p_event: 'event-1', p_error: '' }]);
+  assert.deepEqual(r.retries, []);
   assert.deepEqual(r.result, [{ id: 'job-1', kind: 'aftercare', status: 'sent' }]);
+});
+
+test('modelo: o do tenant; sem ele, GEMINI_MODEL; sem os dois, o padrão do motor; gemini-3 usa raciocínio baixo', async () => {
+  const fromEnv = await run({ jobs: [job({ message_context: { ...CONTEXT, ai_model: null } })], env: { ...ENV, GEMINI_MODEL: 'gemini-3.6-flash' } });
+  assert.match(fromEnv.prompts[0].url, /models\/gemini-3\.6-flash:generateContent$/);
+  assert.deepEqual(fromEnv.prompts[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal(fromEnv.prompts[0].body.generationConfig.maxOutputTokens, 2048, 'o raciocínio conta no limite de saída');
+  assert.equal(fromEnv.events[0].ai_model, 'gemini-3.6-flash');
+  const fallback = await run({ jobs: [job({ message_context: { ...CONTEXT, ai_model: null } })] });
+  assert.match(fallback.prompts[0].url, /models\/gemini-2\.5-flash-lite:generateContent$/);
 });
 
 test('o evento mantém o estágio atual da conversa (o card não muda de coluna) e lê só a conversa do tenant', async () => {
@@ -83,27 +143,116 @@ test('o evento mantém o estágio atual da conversa (o card não muda de coluna)
   assert.equal(empty.events[0].stage, null);
 });
 
-test('sem nome da cliente, o cumprimento fica sem o nome', async () => {
-  const r = await run({ jobs: [job({ contact_name: '', template: 'Oi, {nome}! Cuidados com o bronze.' })] });
-  assert.equal(r.sends[0].body.text, 'Oi! Cuidados com o bronze.');
-  const titleOnly = await run({ jobs: [job({ services: [], template: 'Cuidados depois de {servicos}.' })] });
-  assert.equal(titleOnly.sends[0].body.text, 'Cuidados depois de Máquina 360.');
+test('contexto: sem nome, o Gemini não recebe nome; sem serviços, vale o título; sem voz nem limite, os padrões', async () => {
+  const r = await run({ jobs: [job({ contact_name: '', services: [], message_context: { ...CONTEXT, voice: '', max_chars: null, questions: null } })],
+    gemini: () => geminiReply('Oi! Lembre de evitar banho quente por 2 dias. Como ficou?') });
+  const input = geminiInput(r.prompts[0]);
+  assert.equal(input.customer_first_name, null);
+  assert.deepEqual(input.appointment.services, ['Máquina 360']);
+  assert.equal(input.voice, null);
+  assert.equal(input.max_chars, 600);
+  assert.equal(input.questions, null);
+  assert.equal(r.sends.length, 1);
+  const old = await run({ jobs: [job({ starts_at: at(-48 * HOUR), slot_at: at(-48 * HOUR) })] });
+  assert.equal(geminiInput(old.prompts[0]).appointment.relative_day, null, 'anteontem não tem dia relativo');
 });
 
-test('modelo inválido não sai: vazio, longo, marcador desconhecido ou valor em reais', async () => {
-  const cases = [['', 'template_invalid:empty'], ['x'.repeat(901), 'template_invalid:too_long'],
-    ['Oi, {nome}! Sinal de {valor_sinal}.', 'template_invalid:placeholder'], ['Manutenção por R$ 90,00.', 'template_invalid:currency'],
-    ['Manutenção por 90 reais.', 'template_invalid:currency']];
-  for (const [template, error] of cases) {
-    const r = await run({ jobs: [job({ template })] });
-    assert.equal(r.sends.length, 0, template);
-    assert.equal(r.checks.length, 0, template);
-    assert.deepEqual(r.finishes.map(item => [item.p_status, item.p_error]), [['failed', error]], template);
+test('auditoria reprova e nada sai: vai para nova tentativa com o motivo, sem frase pronta', async () => {
+  const weekdays = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const otherDay = weekdays.find(day => !dateLabel(YESTERDAY).startsWith(day));
+  const cases = [
+    ['Como foi? A manutenção sai por R$ 90,00.', 'audit:money'],
+    ['Como foi? A manutenção sai por 90 reais.', 'audit:money'],
+    ['Como foi? Volte em 20 dias para a manutenção.', 'audit:unknown_number:20'],
+    ['Como foi sua sessão de ' + otherDay + '?', 'audit:date_word:' + otherDay.split('-')[0].normalize('NFD').replace(/[̀-ͯ]/g, '')],
+    ['Como ficou o bronze que você fez hoje?', 'audit:relative_day:hoje'],
+    ['Como foi? Veja os cuidados em https://exemplo.com/cuidados', 'audit:link'],
+    ['Como foi? Me chama no @artebronze', 'audit:link'],
+    ['Como foi? [ACAO:agendar]', 'audit:marker'],
+    ['Como foi? ' + 'a'.repeat(600), 'audit:too_long'],
+    ['Oi! Lembre de evitar banho quente por 2 dias.', 'audit:questions:0'],
+    ['Como foi? Gostou?', 'audit:questions:2'],
+    ['   ', 'audit:empty'],
+  ];
+  for (const [message, reason] of cases) {
+    const r = await run({ gemini: () => geminiReply(message) });
+    assert.equal(r.sends.length, 0, message);
+    assert.equal(r.checks.length, 0, message);
+    assert.deepEqual(r.finishes, [], message);
+    assert.equal(r.retries.length, 1, message);
+    assert.equal(r.retries[0].p_job, 'job-1');
+    assert.equal(r.retries[0].p_lease, 'lease-1');
+    assert.equal(r.retries[0].p_error.split(' | ')[0], reason, message);
+    assert.deepEqual(r.result, [{ id: 'job-1', kind: 'aftercare', status: 'retry', reason }], message);
   }
 });
 
-test('a conferência recusa: encerra como cancelado com o motivo, sem enviar', async () => {
-  for (const reason of ['not_eligible', 'rescheduled', 'disabled', 'opted_out', 'lease_lost']) {
+test('auditoria aceita números, datas e links que estão no contexto', async () => {
+  const text = 'Oi, Maria! Como foi seu bronze ' + dateLabel(YESTERDAY) + ', às ' + timeLabel(YESTERDAY) + ' (' + dateShort(YESTERDAY)
+    + ')? Evite banho quente por 2 dias; a manutenção é de 3 a 15 dias.';
+  const r = await run({ gemini: () => geminiReply(text) });
+  assert.equal(r.sends[0]?.body.text, text);
+  const withLink = await run({ jobs: [job({ message_context: { ...CONTEXT, facts: [...CONTEXT.facts, 'Instagram: @artebronze'] } })],
+    gemini: () => geminiReply('Como foi? Me acompanha no @artebronze') });
+  assert.equal(withLink.sends.length, 1);
+});
+
+test('falha do Gemini: nada sai e vai para nova tentativa com o motivo; a reserva de cota é devolvida com o desfecho', async () => {
+  const cases = [
+    [() => ({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }), 'gemini:finish_SAFETY', 'success'],
+    [() => { throw httpError(503); }, 'gemini:http_503', 'upstream_server'],
+    [() => { throw httpError(429); }, 'gemini:http_429', 'rate_limit'],
+    [() => { throw new Error('socket hang up'); }, 'gemini:request_failed', 'network_or_timeout'],
+    [() => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'não é json' }] } }] }), 'gemini:invalid_json', 'success'],
+  ];
+  for (const [gemini, reason, outcome] of cases) {
+    const r = await run({ gemini, env: { ...ENV, ...DISTRIBUTED } });
+    assert.equal(r.sends.length, 0, reason);
+    assert.deepEqual(r.finishes, [], reason);
+    assert.equal(r.retries[0]?.p_error, reason, reason);
+    assert.equal(r.reserves[0].p_scope, 'noria');
+    assert.deepEqual(r.geminiReleases.map(item => item.p_outcome), [outcome], reason);
+  }
+});
+
+test('cota recusada ou Gemini sem chave: não chama o Gemini e vai para nova tentativa', async () => {
+  const quota = await run({ reserve: { allowed: false, reason: 'tenant_daily_limit' } });
+  assert.deepEqual(quota.prompts, []);
+  assert.equal(quota.retries[0].p_error, 'GEMINI_QUOTA_DEFERRED:tenant_daily_limit');
+  const noKey = await run({ env: { ...ENV, GEMINI_API_KEY: '' } });
+  assert.deepEqual(noKey.prompts, []);
+  assert.deepEqual(noKey.reserves, []);
+  assert.equal(noKey.retries[0].p_error, 'gemini:not_configured');
+  const badModel = await run({ jobs: [job({ message_context: { ...CONTEXT, ai_model: 'gpt-4' } })] });
+  assert.deepEqual(badModel.prompts, []);
+  assert.equal(badModel.retries[0].p_error, 'gemini:not_configured');
+});
+
+test('a quinta falha volta como falha da RPC e a rodada registra o desfecho', async () => {
+  const r = await run({ gemini: () => { throw httpError(500); }, retryResult: { ok: true, status: 'failed' } });
+  assert.deepEqual(r.result, [{ id: 'job-1', kind: 'aftercare', status: 'failed', reason: 'gemini:http_500' }]);
+});
+
+test('configuração inválida falha na hora, sem chamar o Gemini', async () => {
+  const cases = [
+    [job({ message_context: { ...CONTEXT, objective: '  ' } }), 'config_invalid:objective'],
+    [job({ message_context: { ...CONTEXT, max_chars: 5000 } }), 'config_invalid:max_chars'],
+    [job({ message_context: { ...CONTEXT, max_chars: 'curta' } }), 'config_invalid:max_chars'],
+    [job({ message_context: { ...CONTEXT, questions: 'uma' } }), 'config_invalid:questions'],
+    [job({ message_context: null }), 'config_invalid:objective'],
+    [job({ kind: 'birthday' }), 'config_invalid:kind'],
+  ];
+  for (const [item, reason] of cases) {
+    const r = await run({ jobs: [item] });
+    assert.deepEqual(r.prompts, [], reason);
+    assert.equal(r.sends.length, 0, reason);
+    assert.deepEqual(r.retries, [], reason);
+    assert.deepEqual(r.finishes.map(row => [row.p_status, row.p_error]), [['failed', reason]], reason);
+  }
+});
+
+test('a conferência recusa depois do Gemini: encerra como cancelado com o motivo, sem enviar', async () => {
+  for (const reason of ['not_eligible', 'rescheduled', 'disabled', 'opted_out', 'expired', 'lease_lost']) {
     const r = await run({ check: { ok: false, reason } });
     assert.equal(r.sends.length, 0);
     assert.deepEqual(r.finishes.map(item => [item.p_status, item.p_error]), [['cancelled', reason]]);
@@ -118,38 +267,51 @@ test('o silêncio começou entre a reserva e o envio: devolve à fila, sem envia
   assert.deepEqual(r.result, [{ id: 'job-1', kind: 'aftercare', status: 'deferred', reason: 'quiet_hours' }]);
 });
 
-test('isolamento: sem credenciais do tenant ou sem o canal da instância dele, falha sem enviar', async () => {
+test('isolamento: sem credenciais do tenant ou sem o canal da instância dele, falha sem chamar o Gemini nem enviar', async () => {
   const noCreds = await run({ env: { ...ENV, EVOLUTION_API_KEY_ARTE_BRONZE: '' } });
   assert.equal(noCreds.sends.length, 0);
-  assert.equal(noCreds.finishes[0].p_status, 'failed');
+  assert.deepEqual(noCreds.prompts, []);
+  assert.deepEqual(noCreds.finishes.map(row => [row.p_status, row.p_error]), [['failed', 'config_invalid:evolution_credentials']]);
   const otherChannel = await run({ channels: [{ external_id: 'outra_instancia', config: {} }] });
   assert.equal(otherChannel.sends.length, 0);
-  assert.equal(otherChannel.finishes[0].p_status, 'failed');
+  assert.deepEqual(otherChannel.prompts, []);
+  assert.deepEqual(otherChannel.finishes.map(row => [row.p_status, row.p_error]), [['failed', 'config_invalid:channel_mismatch']]);
   const read = otherChannel.calls.find(call => call.name === 'channels');
   assert.match(read.search, /tenant_id=eq\.tenant-a/);
 });
 
-test('falha no envio ou na gravação depois do envio vira incerto e nunca reenvia', async () => {
+test('erro inesperado antes do envio vai para nova tentativa; depois do envio, incerto e nunca reenvia', async () => {
+  const before = await run({ channelsError: 'connection reset' });
+  assert.equal(before.sends.length, 0);
+  assert.deepEqual(before.finishes, []);
+  assert.equal(before.retries[0].p_error, 'error:connection reset');
   const sendFail = await run({ sendError: 'socket hang up' });
   assert.equal(sendFail.finishes[0].p_status, 'uncertain');
+  assert.deepEqual(sendFail.retries, []);
   const eventFail = await run({ eventError: 'insert failed' });
   assert.equal(eventFail.sends.length, 1);
   assert.equal(eventFail.finishes[0].p_status, 'uncertain');
   assert.match(eventFail.finishes[0].p_error, /^sent_event_not_recorded:wamid-1:/);
 });
 
-test('lembrete: mesmo caminho, com o serviço do lembrete no evento; tipo desconhecido não sai', async () => {
-  const r = await run({ jobs: [job({ kind: 'reminder', template: 'Lembrete do seu horário: {servicos}, {data}, às {hora}.' })] });
-  assert.equal(r.sends[0].body.text, 'Lembrete do seu horário: Máquina 360 e Clareamento dos pelos, domingo, 6 de dezembro, às 14:00.');
+test('lembrete: mesmo caminho, com o dia relativo "amanhã" e o serviço do lembrete no evento', async () => {
+  const tomorrow = at(24 * HOUR);
+  const text = 'Oi, Maria! Passando para lembrar do seu horário amanhã, às ' + timeLabel(tomorrow) + ': Máquina 360. Posso confirmar sua presença?';
+  const reminder = job({ kind: 'reminder', starts_at: tomorrow, slot_at: tomorrow, ends_at: null, services: ['Máquina 360'],
+    message_context: { ...CONTEXT, objective: 'Confirmar a presença, com o dia, a hora e o serviço.', facts: ['Vir de banho tomado.'] } });
+  const r = await run({ jobs: [reminder], gemini: () => geminiReply(text) });
+  assert.equal(geminiInput(r.prompts[0]).appointment.relative_day, 'amanhã');
+  assert.equal(geminiInput(r.prompts[0]).kind, 'reminder');
+  assert.equal(r.sends[0].body.text, text);
   assert.equal(r.events[0].service, 'appointment_reminder');
-  assert.deepEqual(r.events[0].raw_payload.appointment_message.kind, 'reminder');
+  assert.equal(r.events[0].raw_payload.appointment_message.kind, 'reminder');
   assert.deepEqual(r.result, [{ id: 'job-1', kind: 'reminder', status: 'sent' }]);
-  const unknown = await run({ jobs: [job({ kind: 'birthday' })] });
-  assert.equal(unknown.sends.length, 0);
-  assert.equal(unknown.finishes[0].p_status, 'failed');
+  const wrongDay = await run({ jobs: [reminder], gemini: () => geminiReply(text.replace('amanhã', 'hoje')) });
+  assert.equal(wrongDay.sends.length, 0);
+  assert.equal(wrongDay.retries[0].p_error.split(' | ')[0], 'audit:relative_day:hoje');
 });
 
 test('uma falha não derruba a rodada: os demais itens seguem', async () => {
-  const r = await run({ jobs: [job({ job_id: 'bad', template: '' }), job({ job_id: 'good', lease_token: 'lease-2' })] });
+  const r = await run({ jobs: [job({ job_id: 'bad', message_context: { ...CONTEXT, objective: '' } }), job({ job_id: 'good', lease_token: 'lease-2' })] });
   assert.deepEqual(r.result.map(item => [item.id, item.status]), [['bad', 'failed'], ['good', 'sent']]);
 });
