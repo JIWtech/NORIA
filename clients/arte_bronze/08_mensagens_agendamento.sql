@@ -14,8 +14,10 @@
 --   * o roteador republicado com o nó "Processar Mensagens de Agendamento";
 --   * o aval da Thaís ou do Ian para a voz, os objetivos e os fatos;
 --   * autorização para enviar mensagens reais.
--- Os fatos vêm do prompt v2.3 (07_prompt_revisado.sql: PREPARO E CUIDADOS e Manutenção) e não têm valor em reais; a
--- auditoria do despachante recusa qualquer valor em dinheiro, número, data ou link fora deste contexto.
+-- Os fatos vêm do prompt v2.3 (07_prompt_revisado.sql: PREPARO E CUIDADOS e Manutenção) e do catálogo, e não têm valor
+-- em reais; a auditoria do despachante recusa qualquer valor em dinheiro, número, data ou link fora deste contexto. O
+-- convite não fala de valor: a manutenção da Máquina 360 está sem valor fora da Black (04_fim_black.sql), e só máquina
+-- e combo têm manutenção no catálogo.
 -- Pré-condições: o tenant existe, o registro de desfecho ("Compareceu"/"Não veio") está ligado e a chave ainda não existe.
 -- Rollback: 08_mensagens_agendamento_rollback.sql.
 
@@ -46,10 +48,10 @@ begin
           "anchor": "end",
           "send_window_minutes": 720,
           "statuses": ["completed", "done"],
-          "objective": "Mensagem do dia seguinte à sessão. Primeiro, pergunte como ficou o bronze, com uma pergunta só, curta e leve, sem formulário e sem pedir nota. Depois, lembre os cuidados de depois do bronze. Por fim, convide para a manutenção, dizendo o prazo e que é só chamar por aqui para marcar. A pergunta sobre o bronze é a única pergunta da mensagem: o convite para a manutenção não é pergunta.",
+          "objective": "Mensagem do dia seguinte à sessão. Primeiro, pergunte como ficou o bronze (ou o serviço feito), com uma pergunta só, curta e leve, sem formulário e sem pedir nota. Depois, lembre os cuidados de depois do bronze. Por fim, se a manutenção valer para o serviço feito, convide para ela, dizendo o prazo e que é só chamar por aqui para marcar. A pergunta sobre o resultado é a única pergunta da mensagem: o convite para a manutenção não é pergunta.",
           "facts": [
             "Cuidados depois do bronze: passar hidratante gelado (tipo Nivea) ou pós-sol, usar protetor solar se estiver muito calor e evitar banho quente nos 2 primeiros dias depois da sessão.",
-            "Manutenção: retorno de 3 a 15 dias depois da sessão, com valor especial de manutenção.",
+            "Manutenção: retorno de 3 a 15 dias depois da sessão, para quem fez máquina (Máquina 360 ou Máquina Express) ou combo. Intensificação e Clareamento dos pelos, feitos sozinhos, não têm manutenção.",
             "Para marcar a manutenção, é só a cliente responder por aqui."
           ],
           "max_chars": 500,

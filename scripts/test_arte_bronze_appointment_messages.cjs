@@ -60,7 +60,7 @@ function fakeWriter(input) {
   if (input.kind === 'aftercare') {
     return 'Oi, ' + name + '! Como ficou seu bronze, minha maravilhosa? ☀️ Para ele durar mais, passe hidratante gelado ou pós-sol, '
       + 'use protetor solar se estiver muito calor e evite banho quente nos 2 primeiros dias. A manutenção é de 3 a 15 dias depois '
-      + 'da sessão, com valor especial: é só me chamar por aqui 🤎 Beijos, Thaís';
+      + 'da sessão: é só me chamar por aqui 🤎 Beijos, Thaís';
   }
   return 'Oi, ' + name + '! Passando para lembrar do seu horário de ' + input.appointment.services[0] + ', às ' + input.appointment.time
     + '. Posso confirmar sua presença, linda? Venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, '
@@ -133,6 +133,7 @@ test('Arte Bronze: sem texto pronto; voz da Thaís, objetivo na ordem pedida e f
     assert.match(objective, /sem pedir nota/);
     const aftercareFacts = messages.aftercare.facts.join(' ');
     for (const care of [/hidratante gelado/, /pós-sol/, /protetor solar/, /banho quente/, /3 a 15 dias/]) assert.match(aftercareFacts, care);
+    assert.doesNotMatch(aftercareFacts, /valor especial|desconto/, 'a manutenção da Máquina 360 está sem valor fora da Black');
     const reminderFacts = messages.reminder.facts.join(' ');
     for (const item of [/banho tomado/, /sem óleo/, /óculos de sol/, /toalha/]) assert.match(reminderFacts, item);
     assert.match(messages.reminder.objective, /confirmar a presença/);
