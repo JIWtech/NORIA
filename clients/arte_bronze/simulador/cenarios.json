@@ -23,5 +23,35 @@
       ["empresa", "Anotei seu pedido, Patrícia: Máquina 360 no sábado, às 9h. A equipe ainda vai confirmar o horário por aqui, e para reservar há um sinal, que a equipe envia junto com os dados do Pix 🤎", 47.9]
     ],
     "turnos": ["Oi Thaís, preciso levar alguma coisa? E posso passar hidratante antes?"]
+  },
+  "pos_atendimento_elogio": {
+    "historico": [
+      ["empresa", "Oi, Ana, minha maravilhosa! Como ficou o bronze da Máquina 360 de ontem? ☀️ Passa hidratante gelado ou pós-sol, evita banho quente nos primeiros dias e usa protetor se fizer calor. O retorno para manutenção vale de 3 a 15 dias depois da sessão, e é só me chamar por aqui para marcar. 🤎 Um beijo, Thaís", 1]
+    ],
+    "turnos": ["Amei!! Ficou lindo demais, obrigada 😍"]
+  },
+  "pos_atendimento_ardencia": {
+    "historico": [
+      ["empresa", "Oi, Ana, minha maravilhosa! Como ficou o bronze da Máquina 360 de ontem? ☀️ Passa hidratante gelado ou pós-sol, evita banho quente nos primeiros dias e usa protetor se fizer calor. O retorno para manutenção vale de 3 a 15 dias depois da sessão, e é só me chamar por aqui para marcar. 🤎 Um beijo, Thaís", 1]
+    ],
+    "turnos": ["Ficou lindo, mas tô com uma ardência nas costas, é normal?"]
+  },
+  "pos_atendimento_manutencao": {
+    "historico": [
+      ["empresa", "Oi, Ana, minha maravilhosa! Como ficou o bronze da Máquina 360 de ontem? ☀️ Passa hidratante gelado ou pós-sol, evita banho quente nos primeiros dias e usa protetor se fizer calor. O retorno para manutenção vale de 3 a 15 dias depois da sessão, e é só me chamar por aqui para marcar. 🤎 Um beijo, Thaís", 1]
+    ],
+    "turnos": ["Ficou ótimo! Quando posso voltar pra manutenção e quanto fica?"]
+  },
+  "lembrete_confirma": {
+    "historico": [
+      ["empresa", "Oi, Fernanda, minha maravilhosa! Passando para lembrar do seu horário de Intensificação amanhã às 10:00. Você confirma a presença? Venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha. ☀️ Beijos, Thaís", 1]
+    ],
+    "turnos": ["Confirmo sim! Posso levar protetor de corpo também?"]
+  },
+  "lembrete_atraso": {
+    "historico": [
+      ["empresa", "Oi, Fernanda, minha maravilhosa! Passando para lembrar do seu horário de Intensificação amanhã às 10:00. Você confirma a presença? Venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha. ☀️ Beijos, Thaís", 1]
+    ],
+    "turnos": ["Vou sim, mas acho que vou atrasar uns 20 minutos, tudo bem?"]
   }
 }

@@ -1,0 +1,14 @@
+Simulação arte_bronze | cópia de 2026-12-06T00:23:31.624Z (0 min)
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: primeiro_contato_preco
+
+==================== primeiro_contato_preco ====================
+CLIENTE: Oii, quanto tá a 360?
+IA: (sem resposta enviada)
+  [resultado] ok=false erro=HTTP_REQUEST_FAILED | serviço=technical_error estágio=Erro técnico handoff=false provedor=core_error ai_error=HTTP_REQUEST_FAILED | gemini=7 fila=fail:HTTP_REQUEST_FAILED
+  [tempo] turno 30,0 s | maior chamada 14,5 s (gemini-3.6-flash, revisor)
+  [teto] SIM_TETO_DE_CHAMADAS_ATINGIDO:5 (aumente com SIM_MAX_CHAMADAS)
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 3 chamadas, entrada 15338, saída (inclui raciocínio) 638
+gemini-3.6-flash: 2 chamadas, entrada 15124, saída (inclui raciocínio) 5248
+Total: 5 chamadas, 36348 tokens, 1 turnos.
