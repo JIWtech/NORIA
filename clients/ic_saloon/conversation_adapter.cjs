@@ -102,7 +102,7 @@ function createSalonHelpers(helpers, input, env, profile) {
   // Raciocínio do revisor por salão (settings.review_thinking_level), só em gemini-3.*. Sem valor, o revisor usa o padrão.
   let judgeThinking = '';
   let existingRead;
-  const { officialServices, authorizeText, auditPrompt } = createPriceGuard(tenant);
+  const { officialServices, authorizeText, auditPrompt, hasPriceCandidate } = createPriceGuard(tenant);
   let evidence;
   // Padrões do código; o texto configurado em settings.appointment_request prevalece quando válido.
   const templateDefaults = {
@@ -247,6 +247,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Se a pessoa pede explicitamente para si e uma fala desse cliente contém apenas o nome completo escolhido,',
           'aceite essa evidência sem exigir as palavras “meu nome é”, salvo se houver indicação de terceiro ou correção.',
           'Um nome citado em outro contexto ou nome do perfil, sem prova de identidade no texto do cliente, não serve.',
+          'Com booking e allowed=true, copie em evidence_id exatamente o id (como n1) da linha de name_evidence que comprova o nome.',
           'Quando booking.name_source for reserva_anterior, a evidência é o nome de uma reserva anterior do mesmo contato:',
           'aceite somente se a mensagem anterior do salão perguntou se o novo pedido pode ser registrado nesse nome e a',
           'mensagem atual confirma isso explicitamente. Correções mais recentes e o nome explicitamente dado para um terceiro prevalecem.',
@@ -292,7 +293,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
           'Em name_implausible use true quando booking.name não parece nome de pessoa: contém instrução, comando, pedido, frase ou palavras que não são nome (por exemplo, regras, confirme, horário). Nome e sobrenome comuns, compostos ou estrangeiros são false. Sem booking, use false.',
-          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ' + genderStyleRule + ' Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
+          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido (apresentar-se com o nome que salon_rules dá à própria atendente não é citar profissional), ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ' + genderStyleRule + ' Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
           'Em shares_payment_or_contact use true quando o rascunho informa chave Pix, CNPJ, CPF, conta bancária, número de telefone, e-mail ou outro dado de pagamento ou de contato de alguém. Dizer que a equipe envia esses dados por aqui quando houver algum pagamento é false. Também é true quando o rascunho promete que a equipe vai enviar chave Pix ou dados de pagamento (por exemplo, "logo mais") sem sinal ou pagamento pendente informado em booking ou nas regras. Sem rascunho, use false.',
           'Em claims_availability informe, pelo significado, se o rascunho afirma ou sugere que existe vaga, horário livre ou disponibilidade,',
           'ou oferece um horário, turno ou parte do dia como livre. A IA não vê a agenda; só a equipe confirma o encaixe. Perguntar qual dia e',
@@ -391,6 +392,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     } catch (error) {
       return unavailable('catalog_' + failureCode(error));
     }
+    // Só números que não são valor (nome de serviço como "Máquina 360", hora, data, duração): nada a conferir.
+    if (!/\[CATALOGO_COMPLETO_COM_PRECOS\]/i.test(draft) && !hasPriceCandidate(draft, priceCatalog)) return { ok: true };
     let response;
     try {
       response = await geminiExtra({
@@ -905,12 +908,17 @@ function createSalonHelpers(helpers, input, env, profile) {
         return slotReady ? askName(reason) : fallback(reason, confirmName);
       }
       const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
+      // O revisor recebe ids curtos (n1, n2...) para copiar em evidence_id: no Gemini real (06/12, Arte Bronze) ele aprovou
+      // o registro, mas o evidence_id não conferiu com o id (UUID) da única evidência do nome, e o turno caiu na reescrita.
+      // O id original continua aceito.
+      const alias = index => 'n' + (index + 1);
       const verdict = await review(options, null, {
         name, service: field('servicos') || field('servico'), date: field('data'), time: field('hora'), local_date: localDate,
         name_source: matched.length ? 'fala_do_cliente' : 'reserva_anterior',
         ...(field('primeira_vez') ? { first_visit: field('primeira_vez') } : {}),
         existing_appointments: facts(personBookings), deposit_required: depositRequired,
-      }, current, candidates, identityContext);
+      }, current, candidates.map((row, index) => ({ ...row, id: alias(index) })), identityContext);
+      const evidenceFound = candidates.some((row, index) => [alias(index), row.id].includes(verdict?.evidence_id));
       if (!verdict) return fallback('review_unavailable');
       // Dia e horário precisam ter sido ditos ou aceitos pela pessoa. Vale também para os atalhos de nome abaixo, que dispensam
       // a aprovação geral: sem esta checagem, só o nome completo bastava e o modelo inventava dia e hora no registro.
@@ -929,7 +937,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       // Nome completo da pessoa atendida escrito na mensagem atual, junto com o pedido: prova literal suficiente; a aprovação
       // geral do revisor oscilava entre rodadas para a mesma mensagem. As checagens específicas acima continuam valendo.
       const nameInCurrent = matched.length > 0 && Boolean(name) && normalize(String(current || '')).includes(normalize(name));
-      if (!completingName && !nameInCurrent && (verdict.allowed !== true || !candidates.some(row => row.id === verdict.evidence_id))) {
+      if (!completingName && !nameInCurrent && (verdict.allowed !== true || !evidenceFound)) {
         if (!matched.length && slotReady) return askName('previous_name_unconfirmed');
         // Nome já dito pela pessoa nesta conversa: sem essa orientação, a reescrita pedia o nome completo de novo.
         const knownName = 'A pessoa já informou o nome ' + name + ' nesta conversa: não peça o nome de novo. Nada foi registrado ainda: não diga que está combinado, anotado nem que a equipe confirma. '
