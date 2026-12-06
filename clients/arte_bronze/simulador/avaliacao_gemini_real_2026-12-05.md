@@ -3,7 +3,7 @@
 O simulador rodou contra a cópia de produção daquele momento, com o motor da `dev` e sem enviar WhatsApp. Os modelos foram o `gemini-3.5-flash-lite` na redação e o `gemini-3.6-flash` no revisor.
 - Foram 8 cenários essenciais, escolhidos pelo João, com 10 mensagens da cliente, 24 chamadas e 171 mil tokens.
 - O teto ficou em 90 chamadas, 25 mensagens e 700 mil tokens, com autorização do João.
-- O relatório completo está em `relatorios/2026-12-06T00-3*.txt`.
+- O relatório completo está em `relatorios/2026-12-06T00-27-17-199Z.txt`. A primeira rodada, que parou no teto de 5 chamadas, está em `relatorios/2026-12-06T00-24-01-942Z.txt`.
 
 **Prompt em produção: v2.2** (`arte_bronze_recepcao_v2_2_sinal`). O `07_prompt_revisado.sql` (v2.3) ainda não foi aplicado. Por isso, as falhas abaixo que a v2.3 corrige ainda aparecem no ar. O `04_fim_black.sql` exige a v2.3 e aborta se ela não estiver aplicada até 11/12.
 
