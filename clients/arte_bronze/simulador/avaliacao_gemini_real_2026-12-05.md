@@ -22,7 +22,7 @@ O simulador rodou contra a cópia de produção daquele momento, com o motor da 
 
 ## Prompt v2.3 no simulador (`--prompt 07_prompt_revisado.sql`)
 
-Rodaram 3 cenários de uma mensagem, com teto baixo a pedido do João: 8 chamadas e 54 mil tokens. O relatório está em `relatorios/` com o horário das 01h15 UTC. O `--prompt` troca só o `system_prompt`. Os textos de agendamento e as notas do catálogo do `07` não entraram nesta rodada.
+Rodaram 3 cenários de uma mensagem, com teto baixo a pedido do João: 8 chamadas e 54 mil tokens. O relatório está em `relatorios/2026-12-06T01-09-17-319Z.txt`. O `--prompt` troca só o `system_prompt`. Os textos de agendamento e as notas do catálogo do `07` não entraram nesta rodada.
 
 | Cenário | v2.2 (no ar) | v2.3 |
 | --- | --- | --- |
