@@ -62,14 +62,13 @@ begin
           "lead_minutes": 1440,
           "min_lead_minutes": 120,
           "statuses": ["confirmed", "scheduled"],
-          "objective": "Lembrete do horário marcado. Diga o dia, a hora e o serviço e peça para a cliente confirmar a presença. Depois, lembre em poucas palavras o preparo e o que trazer. O pedido de confirmação é a única pergunta da mensagem.",
+          "objective": "Lembrete do horário marcado. Diga o dia, a hora e o serviço e pergunte se a cliente confirma a presença. Depois, lembre em poucas palavras o preparo e o que trazer. O pedido de confirmação é a única pergunta da mensagem.",
           "facts": [
             "Antes da sessão: vir de banho tomado, sem óleo e sem hidratante no corpo. Pode esfoliar a pele em casa antes e pode usar desodorante.",
             "Trazer: óculos de sol, protetor solar para o rosto, sabonete e toalha.",
             "Se surgir algum imprevisto, é só avisar por aqui."
           ],
-          "max_chars": 550,
-          "questions": 1
+          "max_chars": 550
         }
       }$messages$::jsonb),
       updated_at = now()

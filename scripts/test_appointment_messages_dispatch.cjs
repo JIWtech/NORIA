@@ -197,6 +197,27 @@ test('auditoria aceita números, datas e links que estão no contexto', async ()
   assert.equal(withLink.sends.length, 1);
 });
 
+test('auditoria: nome de serviço deformado reprova; o nome exato, o plural e palavras parecidas passam', async () => {
+  const intensification = job({ services: ['Intensificação'] });
+  const cases = [
+    ['Como ficou sua Intensificación?', 'audit:service_name:intensificación'],
+    ['Como ficou sua Intensificacao?', 'audit:service_name:intensificacao'],
+    ['Como ficou o clareamiento?', 'audit:service_name:clareamiento', job()],
+  ];
+  for (const [message, reason, item = intensification] of cases) {
+    const r = await run({ jobs: [item], gemini: () => geminiReply(message) });
+    assert.equal(r.sends.length, 0, message);
+    assert.equal(r.retries[0]?.p_error.split(' | ')[0], reason, message);
+  }
+  for (const [message, item] of [['Como ficou sua Intensificação? Ela ajuda a intensificar o bronze.', intensification],
+    ['Como ficaram os clareamentos dos pelos?', job()]]) {
+    const r = await run({ jobs: [item], gemini: () => geminiReply(message) });
+    assert.equal(r.sends[0]?.body.text, message);
+  }
+  const r = await run({ gemini: () => geminiReply('Como foi?') });
+  assert.match(r.prompts[0].body.system_instruction.parts[0].text, /nomes dos serviços exatamente como/);
+});
+
 test('falha do Gemini: nada sai e vai para nova tentativa com o motivo; a reserva de cota é devolvida com o desfecho', async () => {
   const cases = [
     [() => ({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }), 'gemini:finish_SAFETY', 'success'],

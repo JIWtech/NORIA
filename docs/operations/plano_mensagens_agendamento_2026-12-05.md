@@ -51,6 +51,7 @@ O modelo e a chave são os mesmos do atendimento do tenant: `settings.ai_model`,
 - todo número do texto aparece nos fatos, no objetivo, na data ou na hora;
 - dia da semana e mês citados aparecem no contexto;
 - `ontem`, `hoje` e `amanhã` batem com o dia relativo calculado;
+- o nome do serviço sai com a grafia do agendamento: palavra a até duas letras de distância de um serviço, mas diferente dele (outra língua, sem acento), reprova;
 - não tem link, `@` nem marcador interno (`[ACAO:`, `[HUMANO_SOLICITADO]`, chaves) fora do contexto;
 - tem exatamente `questions` perguntas, quando a configuração pedir.
 
@@ -85,15 +86,16 @@ Configuração inválida, como objetivo vazio, vira `failed` na hora, sem chamar
 
 - **Voz:** a Thaís, da Arte Bronze, em primeira pessoa, tratando a cliente no feminino, com carinho e emojis com leveza, e assinando como Thaís.
 - **Pós-atendimento**, nesta ordem: perguntar como ficou o bronze, com uma pergunta só, curta e leve, sem formulário nem nota de 0 a 10; lembrar os cuidados depois do bronze; convidar para a manutenção de 3 a 15 dias depois da sessão. Os fatos vêm do prompt v2.3 e do catálogo. O questionário fala em 5 a 15 dias, e o prazo de 3 ou 5 dias fica para confirmar com a Thaís.
-- **Lembrete:** confirmar a presença, com o dia, a hora e o serviço, e lembrar o preparo e o que trazer.
+- **Lembrete:** confirmar a presença, com o dia, a hora e o serviço, e lembrar o preparo e o que trazer. Sem `questions`: nos cenários com o Gemini real, o pedido de confirmação às vezes veio sem "?", e a contagem exata reprovava um texto correto.
+- **Manutenção:** só máquina e combo têm manutenção no catálogo, então quem fez só Intensificação ou Clareamento dos pelos não recebe o convite. O convite não cita valor, porque a manutenção da Máquina 360 está sem valor fora da Black.
 
 ```json
 "appointment_messages": {
   "voice": "Quem escreve e o tom.",
   "aftercare": { "enabled": false, "delay_minutes": 1440, "anchor": "end", "send_window_minutes": 720,
-                 "statuses": ["completed", "done"], "objective": "...", "facts": ["..."], "max_chars": 600, "questions": 1 },
+                 "statuses": ["completed", "done"], "objective": "...", "facts": ["..."], "max_chars": 500, "questions": 1 },
   "reminder":  { "enabled": false, "lead_minutes": 1440, "min_lead_minutes": 120,
-                 "statuses": ["confirmed", "scheduled"], "objective": "...", "facts": ["..."], "max_chars": 600, "questions": 1 }
+                 "statuses": ["confirmed", "scheduled"], "objective": "...", "facts": ["..."], "max_chars": 550 }
 }
 ```
 
@@ -104,6 +106,23 @@ Configuração inválida, como objetivo vazio, vira `failed` na hora, sem chamar
 3. TDD incremental: primeiro o pós-atendimento, depois o lembrete, depois o Gemini com auditoria e nova tentativa. Cada incremento tem o próprio commit.
 4. `clients/arte_bronze/08_mensagens_agendamento.sql`, com rollback. Grava as duas mensagens desligadas, com voz, objetivo e fatos, e confere `appointment_outcome_tracking`. O README é atualizado.
 5. Cenários com o Gemini real, um de cada vez, sem enviar WhatsApp, para conferir o tom, os fatos e a pergunta de feedback.
+
+## Cenários com o Gemini real (05/12, autorizados pelo João)
+
+Os cenários rodaram pelo caminho do despachante, com a migração e o `08` num banco local, o modelo `gemini-3.5-flash-lite` (o redator do Rharo, copiado pela Arte Bronze no onboarding) e o Evolution falso. Nenhum WhatsApp saiu e o Supabase de produção não foi consultado. Foi um cenário por execução, com o cliente do simulador: chave só no processo, teto de 5 chamadas e parada no 429. No total, foram 12 chamadas e 9.191 tokens, sem nenhum 429.
+
+| Cenário | Resultado |
+| --- | --- |
+| Pós-atendimento, Máquina 360 | Enviado (302 caracteres, uma pergunta). |
+| Pós-atendimento, Combo Chora Boy Express | A primeira versão foi barrada com duas perguntas, porque o convite virou pergunta. A instrução passou a pedir convite afirmativo, e a segunda versão foi enviada (338 caracteres). |
+| Pós-atendimento, Intensificação | Enviado sem convite de manutenção, como pedem os fatos (224 caracteres). |
+| Pós-atendimento sem nome (só telefone) | Enviado com "maravilhosa", sem inventar nome (359 caracteres). |
+| Lembrete, Máquina Express, amanhã às 17h | Enviado (418 caracteres). |
+| Lembrete, Combo Chora Boy 360, amanhã às 9h30 | Enviado (391 caracteres). |
+| Lembrete, Intensificação, amanhã às 20h | A primeira versão escreveu "Intensificación" e passou: a auditoria ganhou a regra do nome do serviço. A segunda pediu a confirmação sem "?" e foi barrada pela contagem exata: o lembrete deixou de ter `questions`. A terceira foi enviada (277 caracteres). |
+| Auditoria reprova (limite de 80 caracteres) | Barrada por tamanho (181 caracteres). Nada saiu e a linha foi para nova tentativa. |
+
+Em todos os textos, a voz ficou no feminino, com "minha maravilhosa" ou "linda", e com assinatura da Thaís. Nenhum citou valor ou fato fora do contexto. Todo pós-atendimento trouxe a pergunta de feedback. Os lembretes trouxeram o dia relativo e a hora certos. Os textos ficaram entre 224 e 418 caracteres, mais longos que as 1 a 3 frases do atendimento. Se a Thaís quiser mais curto, basta baixar o `max_chars`.
 
 ## Limites
 

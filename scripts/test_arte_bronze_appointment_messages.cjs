@@ -120,9 +120,11 @@ test('Arte Bronze: sem texto pronto; voz da Thaís, objetivo na ordem pedida e f
     const messages = (await settings(db)).appointment_messages;
     for (const kind of ['aftercare', 'reminder']) {
       assert.equal(messages[kind].template, undefined, 'nenhuma frase fixa');
-      assert.equal(messages[kind].questions, 1);
       assert.ok(messages[kind].max_chars <= 600, 'mensagem curta');
     }
+    // O pós-atendimento tem de trazer a pergunta de feedback, e só ela; o lembrete pode pedir a confirmação sem "?".
+    assert.equal(messages.aftercare.questions, 1);
+    assert.equal(messages.reminder.questions, undefined);
     assert.match(messages.voice, /Thaís/);
     assert.match(messages.voice, /feminino/);
     assert.match(messages.voice, /assinando como Thaís/);
@@ -136,7 +138,7 @@ test('Arte Bronze: sem texto pronto; voz da Thaís, objetivo na ordem pedida e f
     assert.doesNotMatch(aftercareFacts, /valor especial|desconto/, 'a manutenção da Máquina 360 está sem valor fora da Black');
     const reminderFacts = messages.reminder.facts.join(' ');
     for (const item of [/banho tomado/, /sem óleo/, /óculos de sol/, /toalha/]) assert.match(reminderFacts, item);
-    assert.match(messages.reminder.objective, /confirmar a presença/);
+    assert.match(messages.reminder.objective, /confirma a presença/);
     assert.doesNotMatch(JSON.stringify(messages), /R\$|reais|\d+,\d{2}|5 a 15/i);
   } finally { await db.close(); }
 });
