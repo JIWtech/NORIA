@@ -33,7 +33,7 @@
 
 ## Pontos de atenção na revisão
 
-1. Uma cliente que, até 10/12, marca para depois de 10/12 recebe o preço da Black. Hoje o prompt não diz se a Black vale pela data do atendimento ou pela data do pedido (decisão D1). A tarefa A2 cobre esse caso.
+1. Uma cliente que, até 10/12, marca para depois de 10/12 recebe o preço da Black. O João decidiu deixar assim (D1), então esse caso não tem tarefa.
 2. Se o `04` atrasar e rodar depois das 7h de 11/12, a IA passa a manhã dando preço da Black. A tarefa A4 marca horário e responsável.
 3. O Gemini escreve a resposta do pedido com dia ou hora diferentes dos que foram gravados. A tarefa B1 tem teste em que o rascunho troca a hora e a frase fixa entra.
 4. O Gemini diz “confirmado” num pedido que ainda está pendente. O revisor do motor já confere isso; a tarefa B4 tem um cenário no simulador para esse caso.
@@ -55,7 +55,7 @@
 - [ ] Rodar o teste e ver que passa. Commitar.
 - [ ] Com autorização, aplicar em produção e conferir com `select notes from tenant_service_catalog where external_id = 'manutencao_maquina_360'`.
 
-### Tarefa A2: preço da Black para atendimento depois de 10/12 (depende de D1)
+### Tarefa A2: preço da Black para atendimento depois de 10/12 (cancelada: D1 = fica como está)
 
 **Arquivos:**
 - Modificar: o `09` da A1 (uma linha nova no prompt) e `clients/arte_bronze/04_fim_black.sql`, cuja lista `v_lines` passa a ter três linhas.
@@ -168,13 +168,15 @@ Passos:
 
 ## Decisões pendentes
 
-- **D1 (Ian):** o preço da Black vale pela data do atendimento (até 10/12) ou pela data do pedido? A A2 depende disso.
-- **D2 (João):** integrar a branch `claude/quirky-cerf-b454bb` (mensagens de pós-atendimento e lembrete) na `dev` antes da Parte B.
-- **D3 (Thaís):** a manutenção começa no 3º ou no 5º dia. Hoje está de 3 a 15.
-- **D4 (João):** o lembrete continua pedindo “Você confirma a presença?”? Nada registra a resposta. A recomendação é tirar o pedido de confirmação.
+Respostas do João em 06/12:
+
+- **D1, preço da Black depois de 10/12:** fica como está. **A tarefa A2 sai do plano.** O `04` continua com as duas linhas da Black.
+- **D2, branch das mensagens:** integrada na `dev` no merge `b9d1d6b`, com a suíte verde.
+- **D3, início da manutenção:** 3º dia. Fica de 3 a 15.
+- **D4, “Você confirma a presença?” no lembrete:** fica como está.
 
 ## Ordem
 
-1. A1, A3 e A5 já. A2 assim que o Ian responder a D1.
+1. A1, A3 e A5 já.
 2. A4 na madrugada de 11/12.
 3. Parte B depois de 11/12, para não mexer no motor na semana da Black.

@@ -131,7 +131,9 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 - **Endereço:** o questionário diz Lote 27 e a arte diz Lote 26. Usamos o 26.
 - **Lembrete de 24 horas e pós-atendimento:** implementados de forma genérica na plataforma e configurados desligados pelo `08` (05/12). Ligar só com a migração aplicada, o roteador republicado, o aval da Thaís ou do Ian e autorização para enviar mensagens reais.
 - **Pós-atendimento só com "Compareceu":** a mensagem só sai se a Thaís marcar "Compareceu" no painel. Sem a marcação, não sai. O Ian aceitou esse limite em 05/12: "Se ela esquecer de clicar, a IA vai 'falhar' nessa parte. Inevitável."
-- **Prazo da manutenção:** o prompt v2.3 e o catálogo usam 3 a 15 dias, e o `08` segue esse prazo. O questionário fala em 5 a 15. Falta confirmar com a Thaís se o início é 3 ou 5 dias.
+- **Prazo da manutenção:** de 3 a 15 dias, decidido pelo João em 06/12. É o prazo do prompt v2.3, do catálogo e do `08`. O questionário fala em 5 a 15 no item 65 e em 3 a 15 no item 11, e vale o item 11.
+- **Preço da Black para atendimento depois de 10/12:** fica como está, sem regra nova no prompt (João, 06/12). O `04` tira a Black do ar em 11/12.
+- **Pedido de confirmação no lembrete:** o “Você confirma a presença?” fica (João, 06/12). Nenhum fluxo registra a resposta. A conversa trata o “sim” como mensagem comum, e quem não puder ir é passada para a equipe.
 - **Manutenção só para máquina e combo:** o catálogo não tem manutenção para Intensificação nem para Clareamento dos pelos feitos sozinhos. Falta confirmar com a Thaís.
 - **Pergunta de feedback:** o pós-atendimento pergunta como ficou o bronze, com uma pergunta só (questionário, item 63). A resposta cai na conversa normal. O prompt v2.3 já passa elogio, ardência e desconforto para a equipe, e não há fluxo novo.
 - **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado de propósito. Só liga quando o cliente for ativado, para não ficar verificando e gastando à toa antes disso (Ian, 05/12). Ligar só com autorização, porque envia mensagens reais.
