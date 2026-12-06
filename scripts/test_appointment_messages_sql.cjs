@@ -17,7 +17,9 @@ const tenantB = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
 const chatA = '5521988887777@s.whatsapp.net';
 const chatB = '5521977776666@s.whatsapp.net';
 const NO_QUIET = { start: '00:00', end: '00:00' };
-const AFTERCARE = { enabled: true, template: 'Oi, {nome}! Cuidados com o bronze depois de {servicos}.' };
+// Sem texto pronto: a configuração traz objetivo e fatos, e o Gemini escreve.
+const AFTERCARE = { enabled: true, objective: 'Perguntar como ficou o bronze e lembrar os cuidados.',
+  facts: ['Evitar banho quente por 2 dias.'], max_chars: 500, questions: 1 };
 
 async function setup({ settingsA = { follow_up_quiet_hours: NO_QUIET, appointment_messages: { aftercare: AFTERCARE } }, settingsB = { follow_up_quiet_hours: NO_QUIET } } = {}) {
   const db = new PGlite();
@@ -36,6 +38,8 @@ async function setup({ settingsA = { follow_up_quiet_hours: NO_QUIET, appointmen
     create function broadcast_contact_key(p_external text) returns text language sql immutable as
       $$ select nullif(lower(regexp_replace(trim(coalesce(p_external, '')), '@(s\\.whatsapp\\.net|c\\.us)$', '')), '') $$;
     create table broadcast_opt_outs(tenant_id uuid, channel_type text, contact_key text, unique (tenant_id, channel_type, contact_key));
+    create table ai_agents(id uuid primary key default gen_random_uuid(), tenant_id uuid not null references tenants(id),
+      provider text default 'gemini', model text, created_at timestamptz default now());
     grant select on appointments to authenticated;
     insert into tenants values ('${tenantA}', 'arte_bronze', 'active', null), ('${tenantB}', 'rharo', 'active', null);`);
   await db.query('insert into tenant_settings(tenant_id, timezone, settings) values ($1, $2, $3), ($4, $2, $5)',
@@ -63,7 +67,13 @@ const check = async (db, job, lease) => (await db.query('select magia_check_appo
 const finish = async (db, job, lease, status, error = null) =>
   (await db.query('select magia_finish_appointment_message($1, $2, $3, null, $4) as value', [job, lease, status, error])).rows[0].value;
 const release = async (db, job, lease) => (await db.query('select magia_release_appointment_message($1, $2) as value', [job, lease])).rows[0].value;
-const jobs = async db => (await db.query('select appointment_id, kind, status, error from appointment_message_jobs order by created_at')).rows;
+const retry = async (db, job, lease, error) =>
+  (await db.query('select magia_retry_appointment_message($1, $2, $3) as value', [job, lease, error])).rows[0].value;
+const jobs = async db => (await db.query('select appointment_id, kind, status, error, attempts from appointment_message_jobs order by created_at')).rows;
+const jobsOf = async (db, appointmentId) => (await db.query(`select status, error, attempts from appointment_message_jobs
+  where appointment_id = $1 order by created_at, status`, [appointmentId])).rows.map(row => [row.status, row.error, row.attempts]);
+// Antecipa a nova tentativa, como se a espera já tivesse passado.
+const retryNow = (db, jobId) => db.query("update appointment_message_jobs set retry_at = now() - interval '1 second' where id = $1", [jobId]);
 
 test('pós-atendimento: agendamento com "Compareceu" sai uma vez, 24 horas depois do fim, com os dados para a mensagem', async () => {
   const db = await setup();
@@ -78,7 +88,8 @@ test('pós-atendimento: agendamento com "Compareceu" sai uma vez, 24 horas depoi
     assert.equal(first[0].tenant_slug, 'arte_bronze');
     assert.equal(first[0].external_conversation_id, '5521966665555@s.whatsapp.net');
     assert.equal(first[0].contact_name, 'Maria Souza');
-    assert.equal(first[0].template, AFTERCARE.template);
+    assert.deepEqual(first[0].message_context, { objective: AFTERCARE.objective, facts: AFTERCARE.facts, max_chars: 500, questions: 1,
+      voice: null, ai_model: null, gemini_daily_limit: null, attempt: 1 });
     assert.equal(first[0].timezone, 'America/Sao_Paulo');
     assert.deepEqual(first[0].services, ['Máquina 360']);
     assert.ok(first[0].lease_token);
@@ -142,7 +153,7 @@ test('pós-atendimento: quem pediu para não receber divulgação não recebe o 
   } finally { await db.close(); }
 });
 
-const REMINDER = { enabled: true, template: 'Lembrete: {servicos}, {data}, às {hora}.' };
+const REMINDER = { enabled: true, objective: 'Confirmar a presença, com o dia, a hora e o serviço.', facts: ['Vir de banho tomado.'] };
 const reminderOnly = { settingsA: { follow_up_quiet_hours: NO_QUIET, appointment_messages: { reminder: REMINDER } } };
 const confirmed = (overrides = {}) => ({ status: 'confirmed', ends: null, metadata: { services: ['Máquina 360'], confirmed_at: minutesAgo(72 * H) }, ...overrides });
 
@@ -155,7 +166,9 @@ test('lembrete: agendamento aprovado sai uma vez, entre 24h e 2h antes do horár
     const edge = await appointment(db, confirmed({ chat: '5521911110003@s.whatsapp.net', starts: 2 * H + 1 }));
     const first = await claim(db);
     assert.deepEqual(first.map(row => [row.appointment_id, row.kind]).sort(), [[due, 'reminder'], [edge, 'reminder']].sort());
-    assert.equal(first.find(row => row.appointment_id === due).template, REMINDER.template);
+    const context = first.find(row => row.appointment_id === due).message_context;
+    assert.equal(context.objective, REMINDER.objective);
+    assert.deepEqual(context.facts, REMINDER.facts);
     assert.deepEqual(await claim(db), []);
   } finally { await db.close(); }
 });
@@ -222,6 +235,125 @@ test('pós-atendimento e lembrete são independentes por tipo e por tenant', asy
     const rows = await claim(db);
     assert.deepEqual(rows.map(row => [row.appointment_id, row.kind, row.tenant_slug]).sort(),
       [[aftercareA, 'aftercare', 'arte_bronze'], [reminderB, 'reminder', 'rharo']].sort());
+  } finally { await db.close(); }
+});
+
+test('contexto do Gemini: a voz vem da configuração ou do tom do tenant; o modelo é o do atendimento do tenant', async () => {
+  const db = await setup({
+    settingsA: { follow_up_quiet_hours: NO_QUIET, tone: 'Carinhosa', gemini_daily_limit: 80,
+      appointment_messages: { voice: 'Thaís, da Arte Bronze, no feminino', aftercare: AFTERCARE } },
+    settingsB: { follow_up_quiet_hours: NO_QUIET, tone: 'Formal', ai_model: 'gemini-3-flash',
+      appointment_messages: { aftercare: { ...AFTERCARE, facts: 'não é lista' } } } });
+  try {
+    // Mesma regra do motor do salão: settings.ai_model, senão o primeiro agente Gemini do tenant.
+    await db.query(`insert into ai_agents(tenant_id, provider, model, created_at) values
+      ($1, 'openai', 'gpt-x', now() - interval '3 days'), ($1, 'gemini', 'gemini-2.5-flash', now() - interval '2 days'),
+      ($1, 'gemini', 'gemini-mais-novo', now() - interval '1 day'), ($2, 'gemini', 'gemini-2.5-flash-lite', now() - interval '2 days')`,
+    [tenantA, tenantB]);
+    await appointment(db);
+    await appointment(db, { tenant: tenantB, chat: chatB });
+    const byTenant = Object.fromEntries((await claim(db)).map(row => [row.tenant_slug, row.message_context]));
+    assert.deepEqual(byTenant.arte_bronze, { objective: AFTERCARE.objective, facts: AFTERCARE.facts, max_chars: 500, questions: 1,
+      voice: 'Thaís, da Arte Bronze, no feminino', ai_model: 'gemini-2.5-flash', gemini_daily_limit: 80, attempt: 1 });
+    assert.deepEqual(byTenant.rharo, { objective: AFTERCARE.objective, facts: [], max_chars: 500, questions: 1,
+      voice: 'Formal', ai_model: 'gemini-3-flash', gemini_daily_limit: null, attempt: 1 });
+  } finally { await db.close(); }
+});
+
+test('nova tentativa: espera de 10, 20, 40 e 80 minutos, na mesma linha; a quinta falha encerra com o motivo', async () => {
+  const db = await setup();
+  try {
+    await appointment(db);
+    let [job] = await claim(db);
+    assert.deepEqual(await retry(db, job.job_id, '00000000-0000-0000-0000-000000000000', 'x'), { ok: false, reason: 'lease_lost' });
+    const waits = [];
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      assert.equal(job.message_context.attempt, attempt);
+      const before = Date.now();
+      const result = await retry(db, job.job_id, job.lease_token, 'gemini:http_503');
+      assert.equal(result.ok, true);
+      assert.equal(result.status, 'retry');
+      waits.push(Math.round((Date.parse(result.retry_at) - before) / 60000));
+      assert.deepEqual(await jobsOf(db, job.appointment_id), [['retry', 'gemini:http_503', attempt]]);
+      assert.deepEqual(await claim(db), [], 'antes da espera, nada sai e nenhuma linha nova é criada');
+      assert.equal(await finish(db, job.job_id, job.lease_token, 'sent'), false, 'o lease antigo não vale mais');
+      await retryNow(db, job.job_id);
+      const [next] = await claim(db);
+      assert.equal(next.job_id, job.job_id);
+      assert.notEqual(next.lease_token, job.lease_token);
+      job = next;
+    }
+    assert.deepEqual(waits, [10, 20, 40, 80]);
+    assert.deepEqual(await retry(db, job.job_id, job.lease_token, 'audit:money'), { ok: true, status: 'failed' });
+    assert.deepEqual(await jobsOf(db, job.appointment_id), [['failed', 'attempts_exhausted:audit:money', 5]]);
+    assert.deepEqual(await claim(db), []);
+  } finally { await db.close(); }
+});
+
+test('nova tentativa: a reserva reavalia cada linha contra o agendamento atual', async () => {
+  const now = new Date();
+  const hhmm = date => date.toISOString().slice(11, 16);
+  const db = await setup({ settingsB: { follow_up_quiet_hours: NO_QUIET, appointment_messages: { aftercare: AFTERCARE } } });
+  try {
+    const expired = await appointment(db, { starts: -37 * H, ends: -36 * H + 2 }); // perto do fim da janela
+    const noShow = await appointment(db, { chat: '5521900000001@s.whatsapp.net' });
+    const moved = await appointment(db, { chat: '5521900000002@s.whatsapp.net' });
+    const waiting = await appointment(db, { chat: '5521900000003@s.whatsapp.net' });
+    const quiet = await appointment(db, { tenant: tenantB, chat: chatB });
+    const claimed = await claim(db);
+    assert.equal(claimed.length, 5);
+    for (const job of claimed) assert.equal((await retry(db, job.job_id, job.lease_token, 'gemini:finish_SAFETY')).status, 'retry');
+
+    await db.query("update appointments set ends_at = now() - interval '36 hours 1 minute' where id = $1", [expired]);
+    await db.query("update appointments set status = 'no_show' where id = $1", [noShow]);
+    await db.query("update appointments set starts_at = starts_at + interval '30 minutes' where id = $1", [moved]);
+    await db.query("update tenant_settings set timezone = 'UTC', settings = settings || $2::jsonb where tenant_id = $1",
+      [tenantB, { follow_up_quiet_hours: { start: hhmm(new Date(now.getTime() - 3600000)), end: hhmm(new Date(now.getTime() + 3600000)) } }]);
+    await db.query("update appointment_message_jobs set retry_at = now() - interval '1 second' where appointment_id <> $1", [waiting]);
+
+    const again = await claim(db);
+    assert.deepEqual(again.map(row => [row.appointment_id, row.message_context.attempt]), [[moved, 1]],
+      'só o horário novo da remarcada sai, como envio novo');
+    assert.deepEqual(await jobsOf(db, expired), [['failed', 'window_expired:gemini:finish_SAFETY', 1]]);
+    assert.deepEqual(await jobsOf(db, noShow), [['cancelled', 'not_eligible', 1]]);
+    assert.deepEqual(await jobsOf(db, moved), [['cancelled', 'rescheduled', 1], ['processing', null, 1]]);
+    assert.deepEqual(await jobsOf(db, waiting), [['retry', 'gemini:finish_SAFETY', 1]], 'a espera ainda não passou');
+    assert.deepEqual(await jobsOf(db, quiet), [['retry', 'gemini:finish_SAFETY', 1]], 'o silêncio segura a nova tentativa');
+
+    await db.query("update tenant_settings set settings = jsonb_set(settings, '{appointment_messages,aftercare,enabled}', 'false') where tenant_id = $1", [tenantA]);
+    assert.deepEqual(await claim(db), []);
+    assert.deepEqual(await jobsOf(db, waiting), [['cancelled', 'disabled', 1]], 'desligar encerra as novas tentativas');
+  } finally { await db.close(); }
+});
+
+test('nova tentativa do lembrete: passado o limite antes do horário, a conferência recusa e a linha falha com o motivo', async () => {
+  const db = await setup(reminderOnly);
+  try {
+    const id = await appointment(db, confirmed({ starts: 23 * H }));
+    const [job] = await claim(db);
+    await db.query("update tenant_settings set settings = jsonb_set(settings, '{appointment_messages,reminder,min_lead_minutes}', '1400') where tenant_id = $1", [tenantA]);
+    assert.deepEqual(await check(db, job.job_id, job.lease_token), { ok: false, reason: 'expired' });
+    await retry(db, job.job_id, job.lease_token, 'audit:unknown_number:24');
+    await retryNow(db, job.job_id);
+    assert.deepEqual(await claim(db), []);
+    assert.deepEqual(await jobsOf(db, id), [['failed', 'window_expired:audit:unknown_number:24', 1]]);
+  } finally { await db.close(); }
+});
+
+test('liberar uma nova tentativa a devolve à espera sem perder a contagem nem o motivo', async () => {
+  const db = await setup();
+  try {
+    await appointment(db);
+    const [first] = await claim(db);
+    await retry(db, first.job_id, first.lease_token, 'gemini:http_429');
+    await retryNow(db, first.job_id);
+    const [second] = await claim(db);
+    assert.equal(second.message_context.attempt, 2);
+    assert.equal(await release(db, second.job_id, second.lease_token), true);
+    assert.deepEqual(await jobsOf(db, first.appointment_id), [['retry', 'gemini:http_429', 1]]);
+    const [again] = await claim(db);
+    assert.equal(again.job_id, first.job_id);
+    assert.equal(again.message_context.attempt, 2);
   } finally { await db.close(); }
 });
 
@@ -312,6 +444,7 @@ test('acesso: só o service_role reserva, confere e encerra; a tabela é fechada
     await assert.rejects(check(db, job.job_id, job.lease_token), /APPOINTMENT_MESSAGE_ACCESS_DENIED/);
     await assert.rejects(finish(db, job.job_id, job.lease_token, 'sent'), /APPOINTMENT_MESSAGE_ACCESS_DENIED/);
     await assert.rejects(release(db, job.job_id, job.lease_token), /APPOINTMENT_MESSAGE_ACCESS_DENIED/);
+    await assert.rejects(retry(db, job.job_id, job.lease_token, 'x'), /APPOINTMENT_MESSAGE_ACCESS_DENIED/);
     await db.exec("reset test.role; set role authenticated");
     await assert.rejects(db.query('select * from appointment_message_jobs'), /permission denied/);
     await assert.rejects(db.query('select magia_claim_appointment_messages(1)'), /permission denied/);

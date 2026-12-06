@@ -7,8 +7,10 @@ begin;
 
 drop function if exists public.magia_release_appointment_message(uuid, uuid);
 drop function if exists public.magia_finish_appointment_message(uuid, uuid, text, uuid, text);
+drop function if exists public.magia_retry_appointment_message(uuid, uuid, text);
 drop function if exists public.magia_check_appointment_message(uuid, uuid);
 drop function if exists public.magia_claim_appointment_messages(integer);
+drop function if exists public.magia_appointment_message_context(uuid, text, jsonb, integer);
 drop function if exists public.magia_appointment_message_blocker(text, jsonb, text, public.appointments, timestamptz);
 drop function if exists public.magia_appointment_message_minutes(jsonb, integer);
 drop function if exists public.magia_quiet_hours_active(jsonb, text, timestamptz);
