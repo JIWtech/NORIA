@@ -44,7 +44,8 @@ const httpError = status => Object.assign(new Error('Request failed with status 
 
 async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError = null, eventError = null, lastStage = 'Agendamento confirmado',
   channels = [{ external_id: 'testes_arte_bronze', config: {} }], gemini = () => geminiReply(AFTERCARE_TEXT),
-  reserve = { allowed: true }, retryResult = { ok: true, status: 'retry', retry_at: at(10 * 60000) }, channelsError = null } = {}) {
+  reserve = { allowed: true }, retryResult = { ok: true, status: 'retry', retry_at: at(10 * 60000) }, channelsError = null,
+  catalog = [] } = {}) {
   const calls = [], finishes = [], releases = [], sends = [], events = [], checks = [], prompts = [], reserves = [],
     geminiReleases = [], retries = [];
   const request = async ({ url, method, body, headers }) => {
@@ -58,6 +59,7 @@ async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError 
     if (name === 'magia_gemini_reserve') { reserves.push(body); return reserve; }
     if (name === 'magia_gemini_release') { geminiReleases.push(body); return true; }
     if (name === 'channels') { if (channelsError) throw new Error(channelsError); return channels; }
+    if (name === 'tenant_service_catalog' && method === 'GET') return catalog;
     if (name === 'channel_events' && method === 'GET') return lastStage === null ? [] : [{ stage: lastStage }];
     if (name === 'channel_events' && method === 'POST') {
       if (eventError) throw new Error(eventError);
@@ -155,6 +157,56 @@ test('contexto: sem nome, o Gemini não recebe nome; sem serviços, vale o títu
   assert.equal(r.sends.length, 1);
   const old = await run({ jobs: [job({ starts_at: at(-48 * HOUR), slot_at: at(-48 * HOUR) })] });
   assert.equal(geminiInput(old.prompts[0]).appointment.relative_day, null, 'anteontem não tem dia relativo');
+});
+
+// Fato que só vale quando o serviço feito leva a um item ativo do catálogo do tenant (a manutenção daquele serviço).
+const CARE = 'Depois: evitar banho quente por 2 dias.';
+const MAINTENANCE = { text: 'Manutenção: retorno de 3 a 15 dias depois da sessão.',
+  if_active_for_service: { maquina_360: 'manutencao_maquina_360', maquina_express: 'manutencao' } };
+const MAINTENANCE_CONTEXT = { ...CONTEXT, facts: [CARE, MAINTENANCE] };
+// Como em 11/12/2026, depois do fim da Black: a manutenção da Máquina 360 desativada, a da Express ativa.
+const CATALOG = [
+  { external_id: 'maquina_360', name: 'Máquina 360', active: true },
+  { external_id: 'maquina_express', name: 'Máquina Express', active: true },
+  { external_id: 'clareamento_pelos', name: 'Clareamento dos pelos', active: true },
+  { external_id: 'manutencao_maquina_360', name: 'Manutenção Máquina 360', active: false },
+  { external_id: 'manutencao', name: 'Manutenção Máquina Express', active: true },
+];
+const CARE_ONLY_TEXT = 'Oi, Maria! Como ficou seu bronze? ☀️ Lembre de evitar banho quente por 2 dias 🤎 Beijo, Thaís';
+
+test('pós-atendimento não convida para manutenção desativada: o fato só vai ao Gemini com o item ativo no catálogo', async () => {
+  // Máquina 360 com a manutenção desativada: o Gemini não recebe o fato, e um texto com o prazo dela não sai.
+  const off = await run({ jobs: [job({ message_context: MAINTENANCE_CONTEXT })], catalog: CATALOG,
+    gemini: () => geminiReply(CARE_ONLY_TEXT) });
+  assert.deepEqual(geminiInput(off.prompts[0]).facts, [CARE]);
+  assert.equal(off.sends.length, 1);
+  const read = off.calls.find(call => call.name === 'tenant_service_catalog');
+  assert.match(read.search, /tenant_id=eq\.tenant-a/, 'só o catálogo do tenant');
+  // Data fixa (09/12, 10:00 em São Paulo), para que nem o dia nem a hora tragam o 3 ou o 15.
+  const fixed = '2026-12-09T13:00:00.000Z';
+  const invented = await run({ jobs: [job({ starts_at: fixed, slot_at: fixed, message_context: MAINTENANCE_CONTEXT })], catalog: CATALOG });
+  assert.equal(invented.sends.length, 0);
+  assert.match(invented.retries[0].p_error, /^audit:unknown_number:3 \| /);
+
+  // A mesma Máquina 360 com a manutenção ativa: o fato vai, na ordem configurada.
+  const activeCatalog = CATALOG.map(row => row.external_id === 'manutencao_maquina_360' ? { ...row, active: true } : row);
+  const on = await run({ jobs: [job({ message_context: MAINTENANCE_CONTEXT })], catalog: activeCatalog });
+  assert.deepEqual(geminiInput(on.prompts[0]).facts, [CARE, MAINTENANCE.text]);
+  assert.equal(on.sends.length, 1);
+
+  // Máquina Express, escrita com outra caixa e sem acento: a manutenção dela está ativa.
+  const express = await run({ jobs: [job({ services: ['maquina EXPRESS'], message_context: MAINTENANCE_CONTEXT })], catalog: CATALOG });
+  assert.deepEqual(geminiInput(express.prompts[0]).facts, [CARE, MAINTENANCE.text]);
+
+  // Serviço sem manutenção, serviço fora do catálogo ou catálogo vazio: o fato não vai.
+  for (const [services, catalog] of [[['Clareamento dos pelos'], CATALOG], [['Bronze de praia'], CATALOG], [['Máquina 360'], []]]) {
+    const r = await run({ jobs: [job({ services, message_context: MAINTENANCE_CONTEXT })], catalog, gemini: () => geminiReply(CARE_ONLY_TEXT) });
+    assert.deepEqual(geminiInput(r.prompts[0]).facts, [CARE], services.join());
+  }
+
+  // Sem fato condicionado, o catálogo não é consultado.
+  const plain = await run({ catalog: CATALOG });
+  assert.equal(plain.calls.some(call => call.name === 'tenant_service_catalog'), false);
 });
 
 test('auditoria reprova e nada sai: vai para nova tentativa com o motivo, sem frase pronta', async () => {
@@ -262,9 +314,15 @@ test('configuração inválida falha na hora, sem chamar o Gemini', async () => 
     [job({ message_context: { ...CONTEXT, questions: 'uma' } }), 'config_invalid:questions'],
     [job({ message_context: null }), 'config_invalid:objective'],
     [job({ kind: 'birthday' }), 'config_invalid:kind'],
+    [job({ message_context: { ...CONTEXT, facts: [{ text: 'Manutenção de 3 a 15 dias.' }] } }), 'config_invalid:facts'],
+    [job({ message_context: { ...CONTEXT, facts: [{ ...MAINTENANCE, text: ' ' }] } }), 'config_invalid:facts'],
+    [job({ message_context: { ...CONTEXT, facts: [{ ...MAINTENANCE, if_active_for_service: { maquina_360: '' } }] } }), 'config_invalid:facts'],
+    [job({ message_context: { ...CONTEXT, facts: [{ ...MAINTENANCE, if_active_for_service: { 'a,b)': 'manutencao' } }] } }), 'config_invalid:facts'],
+    [job({ message_context: { ...CONTEXT, facts: [{ ...MAINTENANCE, if_active_for_service: ['manutencao'] }] } }), 'config_invalid:facts'],
   ];
   for (const [item, reason] of cases) {
-    const r = await run({ jobs: [item] });
+    const r = await run({ jobs: [item], catalog: CATALOG });
+    assert.equal(r.calls.some(call => call.name === 'tenant_service_catalog' || call.name === 'channels'), false, reason);
     assert.deepEqual(r.prompts, [], reason);
     assert.equal(r.sends.length, 0, reason);
     assert.deepEqual(r.retries, [], reason);

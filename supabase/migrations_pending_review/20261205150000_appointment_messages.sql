@@ -19,6 +19,8 @@
 --              statuses (["confirmed", "scheduled"]). Sai entre lead e min_lead antes do horário. Não sai quando a
 --              aprovação (metadata.confirmed_at; sem ela, a criação) foi depois do início da janela: a confirmação com
 --              dia e hora acabou de chegar à cliente.
+--   facts:     lista de textos; um item pode ser { text, if_active_for_service: { serviço: item } } (external_id do
+--              catálogo): o despachante só o entrega ao Gemini quando um serviço do agendamento leva a um item ativo.
 -- Não há texto pronto: o despachante pede ao Gemini, com o modelo do atendimento do tenant (settings.ai_model, senão o
 -- primeiro agente Gemini em ai_agents), uma mensagem que cumpra o objetivo só com os fatos dados, e audita antes de enviar.
 -- Falha do Gemini ou auditoria reprovada: a linha vai para 'retry' e volta depois de 10, 20, 40 e 80 minutos; a quinta

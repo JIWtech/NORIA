@@ -19,6 +19,18 @@ const tenant = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
 const chat = '5521988887777@s.whatsapp.net';
 const MODEL = 'gemini-3.6-flash';
 
+// Catálogo da Arte Bronze em produção em 06/12/2026 (Black): external_id, nome e se está ativo. O 04 desativa a
+// manutenção da Máquina 360 em 11/12.
+const CATALOG = [
+  ['clareamento_pelos', 'Clareamento dos pelos'], ['combo_chora_boy_360', 'Combo Chora Boy 360'],
+  ['combo_chora_boy_express', 'Combo Chora Boy Express'], ['intensificacao', 'Intensificação'], ['manutencao', 'Manutenção Máquina Express'],
+  ['manutencao_combo_chora_boy_360', 'Manutenção Combo Chora Boy 360'], ['manutencao_combo_chora_boy_express', 'Manutenção Combo Chora Boy Express'],
+  ['manutencao_maquina_360', 'Manutenção Máquina 360'], ['maquina_360', 'Máquina 360'], ['maquina_express', 'Máquina Express'],
+  ['promocao_amigas_combo_chora_boy_express', 'Promoção das amigas: Combo Chora Boy Express'],
+  ['promocao_amigas_maquina_express', 'Promoção das amigas: Máquina Express'],
+];
+const factText = fact => typeof fact === 'string' ? fact : fact.text;
+
 async function setup({ outcomeTracking = true } = {}) {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role;
@@ -36,8 +48,13 @@ async function setup({ outcomeTracking = true } = {}) {
     create table broadcast_opt_outs(tenant_id uuid, channel_type text, contact_key text);
     create table ai_agents(id uuid primary key default gen_random_uuid(), tenant_id uuid not null references tenants(id),
       provider text default 'gemini', model text, created_at timestamptz default now());
+    create table tenant_service_catalog(id uuid primary key default gen_random_uuid(), tenant_id uuid references tenants(id),
+      external_id text, name text, active boolean default true);
     insert into tenants values ('${tenant}', 'arte_bronze', 'active', null);
     insert into ai_agents(tenant_id, provider, model) values ('${tenant}', 'gemini', '${MODEL}');`);
+  for (const [externalId, name] of CATALOG) {
+    await db.query('insert into tenant_service_catalog(tenant_id, external_id, name) values ($1, $2, $3)', [tenant, externalId, name]);
+  }
   // Silêncio desligado só no teste, para não depender da hora em que a suíte roda.
   await db.query("insert into tenant_settings(tenant_id, timezone, settings) values ($1, 'America/Sao_Paulo', $2)",
     [tenant, { appointment_outcome_tracking: outcomeTracking, follow_up_quiet_hours: { start: '00:00', end: '00:00' }, ai_enabled: false }]);
@@ -58,9 +75,11 @@ async function dueAppointments(db) {
 function fakeWriter(input) {
   const name = input.customer_first_name;
   if (input.kind === 'aftercare') {
+    // Como o de verdade, só convida para a manutenção quando recebe o fato dela.
+    const maintenance = input.facts.some(fact => /^Manutenção:/.test(fact))
+      ? ' A manutenção é de 3 a 15 dias depois da sessão: é só me chamar por aqui 🤎' : ' 🤎';
     return 'Oi, ' + name + '! Como ficou seu bronze, minha maravilhosa? ☀️ Para ele durar mais, passe hidratante gelado ou pós-sol, '
-      + 'use protetor solar se estiver muito calor e evite banho quente nos 2 primeiros dias. A manutenção é de 3 a 15 dias depois '
-      + 'da sessão: é só me chamar por aqui 🤎 Beijos, Thaís';
+      + 'use protetor solar se estiver muito calor e evite banho quente nos 2 primeiros dias.' + maintenance + ' Beijos, Thaís';
   }
   return 'Oi, ' + name + '! Passando para lembrar do seu horário de ' + input.appointment.services[0] + ', às ' + input.appointment.time
     + '. Posso confirmar sua presença, linda? Venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, '
@@ -82,6 +101,10 @@ async function dispatch(db, { writer = fakeWriter } = {}) {
     if (name === 'magia_release_appointment_message') return (await call('select magia_release_appointment_message($1, $2) as v', [body.p_job, body.p_lease]))[0].v;
     if (name === 'magia_gemini_reserve') return { allowed: true };
     if (name === 'channels') return [{ external_id: 'testes_arte_bronze', config: {} }];
+    if (name === 'tenant_service_catalog' && method === 'GET') {
+      const tenantId = (u.searchParams.get('tenant_id') || '').replace(/^eq\./, '');
+      return call('select external_id, name, active from tenant_service_catalog where tenant_id = $1', [tenantId]);
+    }
     if (name === 'channel_events' && method === 'GET') return [{ stage: 'Agendamento confirmado' }];
     if (name === 'channel_events' && method === 'POST') return call('insert into channel_events(id, tenant_id) values ($1, $2) returning id', [randomUUID(), body.tenant_id]);
     if (u.hostname === 'generativelanguage.googleapis.com') {
@@ -133,8 +156,20 @@ test('Arte Bronze: sem texto pronto; voz da Thaís, objetivo na ordem pedida e f
     const order = [/como ficou o bronze/i, /cuidados/i, /manutenção/i].map(pattern => objective.search(pattern));
     assert.ok(order.every(index => index >= 0) && order[0] < order[1] && order[1] < order[2], objective);
     assert.match(objective, /sem pedir nota/);
-    const aftercareFacts = messages.aftercare.facts.join(' ');
+    const aftercareFacts = messages.aftercare.facts.map(factText).join(' ');
     for (const care of [/hidratante gelado/, /pós-sol/, /protetor solar/, /banho quente/, /3 a 15 dias/]) assert.match(aftercareFacts, care);
+    // A manutenção só entra para máquina, combo ou promoção das amigas, e só com a manutenção ativa no catálogo.
+    const maintenance = messages.aftercare.facts.find(fact => typeof fact === 'object');
+    assert.match(maintenance.text, /^Manutenção: retorno de 3 a 15 dias/);
+    assert.match(maintenance.text, /responder por aqui/, 'o jeito de marcar só vale junto com a manutenção');
+    const ids = new Set(CATALOG.map(([externalId]) => externalId));
+    for (const [done, needed] of Object.entries(maintenance.if_active_for_service)) {
+      assert.ok(ids.has(done) && ids.has(needed), done + ' -> ' + needed);
+      assert.match(needed, /^manutencao/);
+    }
+    assert.deepEqual(Object.keys(maintenance.if_active_for_service).sort(), ['combo_chora_boy_360', 'combo_chora_boy_express', 'maquina_360',
+      'maquina_express', 'promocao_amigas_combo_chora_boy_express', 'promocao_amigas_maquina_express']);
+    assert.equal(messages.aftercare.facts.filter(fact => /manutenção/i.test(factText(fact))).length, 1, 'nenhum outro fato fala da manutenção');
     assert.doesNotMatch(aftercareFacts, /valor especial|desconto/, 'a manutenção da Máquina 360 está sem valor fora da Black');
     const reminderFacts = messages.reminder.facts.join(' ');
     for (const item of [/banho tomado/, /sem óleo/, /óculos de sol/, /toalha/]) assert.match(reminderFacts, item);
@@ -156,6 +191,7 @@ test('Arte Bronze ligada: o Gemini escreve com o modelo do tenant e o contexto f
     const aftercareInput = prompts.find(prompt => prompt.input.kind === 'aftercare').input;
     assert.equal(aftercareInput.customer_first_name, 'Ana');
     assert.deepEqual(aftercareInput.appointment.services, ['Máquina 360']);
+    assert.ok(aftercareInput.facts.some(fact => /^Manutenção:/.test(fact)), 'na Black, a manutenção da 360 está ativa');
     assert.match(aftercareInput.voice, /Thaís/);
     const reminderInput = prompts.find(prompt => prompt.input.kind === 'reminder').input;
     assert.equal(reminderInput.customer_first_name, 'Bia');
@@ -165,6 +201,27 @@ test('Arte Bronze ligada: o Gemini escreve com o modelo do tenant e o contexto f
     const second = await dispatch(db);
     assert.deepEqual(second.sends, [], 'a segunda rodada não reenvia');
     assert.deepEqual(second.prompts, [], 'nem chama o Gemini de novo');
+  } finally { await db.close(); }
+});
+
+test('Arte Bronze depois do 04: quem fez a Máquina 360 não é convidada para a manutenção desativada; a Express é', async () => {
+  const db = await setup();
+  try {
+    await db.exec(read(CONFIG));
+    await enableBoth(db);
+    // Como o 04_fim_black.sql deixa o item em 11/12.
+    await db.query("update tenant_service_catalog set active = false where tenant_id = $1 and external_id = 'manutencao_maquina_360'", [tenant]);
+    await db.query(`insert into appointments(tenant_id, title, starts_at, ends_at, status, channel_type, external_conversation_id, contact_name, metadata, created_at)
+      values ($1, 'Máquina 360', now() - interval '26 hours', now() - interval '25 hours', 'completed', 'whatsapp', $2, 'Ana Paula Lima', $3, now() - interval '5 days'),
+             ($1, 'Máquina Express', now() - interval '26 hours', now() - interval '25 hours', 'completed', 'whatsapp', '5521977776666@s.whatsapp.net', 'Bia', $4, now() - interval '5 days')`,
+    [tenant, chat, { services: ['Máquina 360'] }, { services: ['Máquina Express'] }]);
+    const { result, sends, prompts } = await dispatch(db);
+    assert.deepEqual(result.map(item => [item.kind, item.status]), [['aftercare', 'sent'], ['aftercare', 'sent']]);
+    const byService = Object.fromEntries(prompts.map(prompt => [prompt.input.appointment.services[0], prompt.input]));
+    assert.equal(byService['Máquina 360'].facts.some(fact => /manutenção/i.test(fact)), false);
+    assert.equal(byService['Máquina Express'].facts.some(fact => /^Manutenção:/.test(fact)), true);
+    assert.doesNotMatch(sends.find(item => item.number === '5521988887777').text, /manutenção/i);
+    assert.match(sends.find(item => item.number === '5521977776666').text, /manutenção é de 3 a 15 dias/);
   } finally { await db.close(); }
 });
 

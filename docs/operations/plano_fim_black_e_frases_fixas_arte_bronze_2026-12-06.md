@@ -91,15 +91,23 @@
 
 ### Tarefa A5: pós-atendimento só convida para manutenção que existe no catálogo
 
-Esta tarefa fica na branch `claude/quirky-cerf-b454bb`, antes de aplicar o `08`.
+Feita em 06/12 direto na `dev`, depois da integração da branch `claude/quirky-cerf-b454bb`, antes de aplicar o `08`.
 
 **Arquivos:**
 - Modificar: `n8n/code/whatsapp_appointment_messages_dispatch.js`, na montagem dos fatos do pós-atendimento, e `clients/arte_bronze/08_mensagens_agendamento.sql`.
-- Teste: `scripts/test_appointment_messages_dispatch.cjs`.
+- Teste: `scripts/test_appointment_messages_dispatch.cjs` e `scripts/test_arte_bronze_appointment_messages.cjs`.
 
-- [ ] Teste `pós-atendimento não convida para manutenção desativada`: com `manutencao_maquina_360` em `active = false`, os fatos enviados ao Gemini de uma cliente da Máquina 360 não falam de manutenção. Com o item ativo, falam.
-- [ ] O despachante consulta `tenant_service_catalog` (do tenant, só `active = true`) e decide pelo catálogo, não pelo texto fixo do `08`. No `08`, a frase “para quem fez máquina (Máquina 360 ou Máquina Express) ou combo” sai dos fatos.
-- [ ] Rodar o teste até passar. Commitar na branch.
+- [x] Teste `pós-atendimento não convida para manutenção desativada`: com `manutencao_maquina_360` em `active = false`, os fatos enviados ao Gemini de uma cliente da Máquina 360 não falam de manutenção. Com o item ativo, falam.
+- [x] O despachante consulta `tenant_service_catalog` do tenant e decide pelo catálogo, não pelo texto fixo do `08`. No `08`, a frase “para quem fez máquina (Máquina 360 ou Máquina Express) ou combo” sai dos fatos.
+- [x] Rodar o teste até passar. Commitar.
+
+Como ficou:
+- Um fato pode ser `{ text, if_active_for_service: { serviço feito: item que precisa estar ativo } }`, com os `external_id` do catálogo.
+- O despachante lê o catálogo do tenant (`external_id`, `name`, `active`) só quando há um fato assim. Ele acha o serviço feito pelo nome gravado no agendamento, sem diferenciar caixa nem acento, e só entrega o texto ao Gemini se o item correspondente estiver ativo.
+- Um fato condicionado malformado falha como `config_invalid:facts`, antes de qualquer chamada de rede.
+- No `08`, o fato da manutenção virou um só, com o jeito de marcar. Ele vale para máquina, combo e promoção das amigas.
+- O objetivo agora diz: sem o fato, não falar de manutenção nem de retorno.
+- Se o Gemini inventar o prazo sem ter recebido o fato, a auditoria reprova pelo número (`audit:unknown_number`).
 
 ---
 

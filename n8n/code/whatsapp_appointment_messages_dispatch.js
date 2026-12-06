@@ -3,7 +3,8 @@
 // (supabase/migrations_pending_review/20261205150000_appointment_messages.sql): a reserva só devolve o que está no
 // prazo e a conferência repete a mesma regra logo antes do envio. Toda escrita é cercada pelo lease da reserva.
 // Não há texto pronto: o Gemini escreve a mensagem a partir de um contexto fechado (a voz, o objetivo e os fatos que o
-// tenant configurou, mais os dados do agendamento), com o modelo e a reserva de cota do atendimento do tenant. Uma
+// tenant configurou, mais os dados do agendamento; um fato pode depender de um item ativo no catálogo do tenant, como a
+// manutenção do serviço feito), com o modelo e a reserva de cota do atendimento do tenant. Uma
 // auditoria determinística confere o texto antes do envio. Se o Gemini falhar ou a auditoria reprovar, nada sai: a
 // linha vai para nova tentativa, sem frase de reserva.
 function env(name, fallback = '') {
@@ -63,9 +64,41 @@ function calendarDay(date, timeZone) {
 }
 const RELATIVE_DAY = { '-1': 'ontem', 0: 'hoje', 1: 'amanhã' };
 
+// Um fato do tenant é um texto, que vale sempre, ou { text, if_active_for_service }: o texto só vale quando algum serviço
+// do agendamento leva a um item ativo do catálogo do tenant (por exemplo, a manutenção daquele serviço). As chaves são o
+// external_id do serviço feito e os valores, o external_id do item que precisa estar ativo.
+const CATALOG_ID = /^[A-Za-z0-9_.:-]{1,120}$/;
+function factEntries(raw) {
+  return (Array.isArray(raw) ? raw : []).flatMap(item => {
+    if (item === null || typeof item !== 'object') {
+      const text = String(item ?? '').trim();
+      return text ? [{ text, links: null }] : [];
+    }
+    const text = String(item.text ?? '').trim();
+    const map = item.if_active_for_service;
+    const links = map && typeof map === 'object' && !Array.isArray(map) ? Object.entries(map) : [];
+    if (!text || !links.length || links.some(([service, target]) => !CATALOG_ID.test(service) || !CATALOG_ID.test(String(target)))) {
+      throw new ConfigError('facts');
+    }
+    return [{ text, links }];
+  });
+}
+const hasCatalogFacts = job => factEntries(job.message_context?.facts).some(entry => entry.links);
+// Mesma comparação de nome do motor do salão ao gravar o agendamento: sem caixa, sem acento e sem espaço extra.
+const serviceName = value => plain(value).replace(/\s+/g, ' ').trim();
+// Só os fatos que valem para este agendamento. catalog: linhas { external_id, name, active } do catálogo do tenant.
+function applicableFacts(entries, services, catalog) {
+  const names = new Set(services.map(serviceName));
+  const done = new Set(catalog.filter(row => names.has(serviceName(row.name))).map(row => String(row.external_id)));
+  const active = new Set(catalog.filter(row => row.active === true).map(row => String(row.external_id)));
+  return entries.filter(entry => !entry.links || entry.links.some(([service, target]) => done.has(service) && active.has(String(target))))
+    .map(entry => entry.text);
+}
+
 // Contexto fechado que vai ao Gemini: a voz, o objetivo e os fatos do tenant e os dados deste agendamento, mais nada.
 // O prompt completo do tenant não entra, para que a mensagem não traga preço, agenda ou outro fato não autorizado.
-function messageInput(job, now = new Date()) {
+// Sem o catálogo (a primeira montagem, que só valida a configuração), os fatos condicionados ficam de fora.
+function messageInput(job, catalog = [], now = new Date()) {
   if (!SERVICE_BY_KIND[job.kind]) throw new ConfigError('kind');
   const context = job.message_context && typeof job.message_context === 'object' ? job.message_context : {};
   const objective = String(context.objective || '').trim();
@@ -79,18 +112,19 @@ function messageInput(job, now = new Date()) {
   const timeZone = validTimeZone(job.timezone);
   const services = (Array.isArray(job.services) ? job.services : []).map(item => String(item || '').trim()).filter(Boolean);
   const title = String(job.title || '').trim();
+  const appointmentServices = services.length ? services : (title ? [title] : []);
   // Só um nome de verdade: número de telefone ou apelido com dígitos não vira cumprimento.
   const firstName = String(job.contact_name || '').trim().split(/\s+/)[0] || '';
   return {
     kind: job.kind,
     voice: String(context.voice || '').trim() || null,
     objective,
-    facts: (Array.isArray(context.facts) ? context.facts : []).map(item => String(item ?? '').trim()).filter(Boolean),
+    facts: applicableFacts(factEntries(context.facts), appointmentServices, Array.isArray(catalog) ? catalog : []),
     max_chars: maxChars,
     questions,
     customer_first_name: /^\p{L}[\p{L}'-]*$/u.test(firstName) ? firstName : null,
     appointment: {
-      services: services.length ? services : (title ? [title] : []),
+      services: appointmentServices,
       date_label: formatIn(timeZone, { weekday: 'long', day: 'numeric', month: 'long' }, start),
       date_short: formatIn(timeZone, { day: '2-digit', month: '2-digit' }, start),
       time: formatIn(timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, start),
@@ -285,6 +319,12 @@ async function retryLater(job, reason, text = '') {
   return rpc('magia_retry_appointment_message', { p_job: job.job_id, p_lease: job.lease_token, p_error: error });
 }
 
+// Catálogo do próprio tenant, ativo ou não (o serviço feito pode ter sido desativado depois do atendimento).
+async function tenantCatalog(job) {
+  const rows = await get('tenant_service_catalog?select=external_id,name,active&tenant_id=eq.' + enc(job.tenant_id) + '&limit=1000');
+  return Array.isArray(rows) ? rows : [];
+}
+
 // Estágio atual da conversa no tenant: a mensagem automática não move o card no Kanban.
 async function currentStage(job) {
   const rows = await get('channel_events?select=stage&tenant_id=eq.' + enc(job.tenant_id) + '&channel_type=eq.whatsapp'
@@ -299,7 +339,8 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
   let sendAttempted = false;
   const report = (status, extra = {}) => outcome.push({ id: job.job_id, kind: job.kind, status, ...extra });
   try {
-    const input = messageInput(job);
+    // Valida a configuração antes de qualquer chamada de rede.
+    const draft = messageInput(job);
     const service = SERVICE_BY_KIND[job.kind];
 
     // Credenciais e canal do próprio tenant, como nos follow-ups. Conferidos antes do Gemini, para não gastar chamada.
@@ -311,6 +352,8 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     const channels = await get('channels?select=external_id,config&tenant_id=eq.' + enc(job.tenant_id) + '&type=eq.whatsapp&status=eq.active&limit=50');
     if (!(Array.isArray(channels) ? channels : []).some(row => channelMatchesInstance(row, instance))) throw new ConfigError('channel_mismatch');
     const stage = await currentStage(job);
+    // Só consulta o catálogo quando há fato condicionado a ele.
+    const input = hasCatalogFacts(job) ? messageInput(job, await tenantCatalog(job)) : draft;
 
     let generated;
     try { generated = await writeMessage(job, input); } catch (error) {
