@@ -79,6 +79,14 @@ Já feito em 04/12/2026:
 
 [`07_prompt_revisado.sql`](07_prompt_revisado.sql) leva o prompt para a v2.3 (`arte_bronze_recepcao_v2_3_revisado`), com o prompt revisado por inteiro. O rollback está em [`07_prompt_revisado_rollback.sql`](07_prompt_revisado_rollback.sql).
 
+- **Aplicado em produção em 06/12/2026, às 04h19,** com autorização do João. Até então o ar ainda estava na v2.2.
+- **Conferência:**
+  - o hash do prompt bate com o deste arquivo;
+  - o v2.2 ficou guardado em `arte_bronze_v23_rollback`;
+  - as duas notas do catálogo passaram a dizer “a equipe informa o valor do sinal”.
+- **Antes de aplicar, no simulador:** a v2.3 corrigiu a recusa da unha e a apresentação da primeira mensagem, sem regressão ([avaliação](simulador/avaliacao_gemini_real_2026-12-05.md)).
+- **Próximos passos:** o fim da Black e as frases fixas seguem o [plano de 06/12](../../docs/operations/plano_fim_black_e_frases_fixas_arte_bronze_2026-12-06.md).
+
 O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro problemas:
 
 - **Serviço que o espaço não faz:** o prompt mandava não dizer que o espaço não faz. A recusa da IA foi trocada por “vou pedir para a equipe confirmar” e a conversa passou para a equipe.
