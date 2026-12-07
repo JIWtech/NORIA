@@ -215,7 +215,9 @@ test('auditoria reprova e nada sai: vai para nova tentativa com o motivo, sem fr
   const cases = [
     ['Como foi? A manutenção sai por R$ 90,00.', 'audit:money'],
     ['Como foi? A manutenção sai por 90 reais.', 'audit:money'],
-    ['Como foi? Volte em 20 dias para a manutenção.', 'audit:unknown_number:20'],
+    // 120 não pode ser hora, minuto, dia nem mês: o horário do agendamento de ontem (agora - 24 h) entra nos números
+    // conhecidos, e com "20 dias" o teste falhava entre 20h e 20h59 ou no minuto 20.
+    ['Como foi? Volte em 120 dias para a manutenção.', 'audit:unknown_number:120'],
     ['Como foi sua sessão de ' + otherDay + '?', 'audit:date_word:' + otherDay.split('-')[0].normalize('NFD').replace(/[̀-ͯ]/g, '')],
     ['Como ficou o bronze que você fez hoje?', 'audit:relative_day:hoje'],
     ['Como foi? Veja os cuidados em https://exemplo.com/cuidados', 'audit:link'],
