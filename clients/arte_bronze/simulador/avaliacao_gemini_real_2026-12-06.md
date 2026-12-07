@@ -166,3 +166,17 @@ Conclusões:
 - **Auditor:** o erro de 07/12 de manhã não se repetiu. No turno 1 ele conferiu a resposta, não a mensagem da cliente. A nova tentativa não foi necessária.
 - **Seguimento:** o código funciona nos testes, mas depende de o revisor listar o pedido da segunda pessoa, e no Gemini real ele não listou. A frase nova divide atenção com cerca de 25 campos do mesmo veredito. Corrigir mexendo de novo no texto do revisor seria corrigir às cegas. Uma saída é uma pergunta própria e curta, só sobre o que o registro deixou de fora. Ela custaria uma chamada a mais por registro. A decisão é do João.
 - **Turno 3:** dois pontos separados. O redator converteu “sábado de tarde” em 13:00 e trocou o dia preferido pela alternativa, e o revisor pegou isso. Depois, a reescrita somada a uma segunda revisão não coube no prazo de 40 s, e a correção virou transferência.
+
+#### Depois do plano da pergunta do registro (07/12, fim da tarde)
+
+O [plano](../../../docs/operations/plano_pergunta_do_registro_2026-12-07.md) entrou nos commits `d5a2b00`, `925f352`, `19642eb` e `1208a7c`. Mudou só o adaptador; o motor ficou igual.
+
+- **Pergunta do registro:** quando o revisor não lista nada, o adaptador pergunta ao modelo do atendimento o que a mensagem pede além do registro.
+- **Correção do revisor:** num registro recusado por dia ou horário que a pessoa não disse, sai a correção do revisor, sem reescrita e sem segunda revisão.
+- **Alternativa:** o revisor e a reescrita foram orientados de que uma alternativa “se der errado” não substitui o pedido.
+
+| Cenário | Resultado | O que aconteceu |
+| --- | --- | --- |
+| `agendamento_em_etapas` (teto padrão) | Parcial | O turno 2 registrou a Juliana (Máquina 360, 08/12, 10:00). A pergunta do registro seria a 6ª chamada, e o teto de 5 do simulador a recusou. O adaptador registrou `creation_leftover_unavailable` e saiu só o recibo. Isso confirma no Gemini real o caminho da falha, mas não o comportamento da pergunta num registro simples. Relatório: `relatorios/2026-12-07T14-58-58-130Z.txt`. |
+
+Falta rodar com teto maior: `agendamento_em_etapas` com 8 chamadas e `agendamento_dificil_sogra` com 18 chamadas e 250 mil tokens. As duas rodadas dependem de autorização explícita do João.
