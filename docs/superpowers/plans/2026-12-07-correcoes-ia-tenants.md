@@ -117,3 +117,19 @@ Foram 38 chamadas no total, em sequência, com teto por execução.
 
 - SQL: os arquivos `_rollback.sql` de cada proposta (11, 29 e 03) devolvem a configuração ou o prompt anterior, guardado na própria aplicação.
 - Código: reverter os commits da tabela e republicar os artefatos anteriores.
+
+### Publicação de 07/12/2026, 23:58 UTC (autorizada pelo João)
+
+O motor e a EXT da NB Bronze foram publicados com `scripts/publish_exports_by_id.cjs apply --only=6jSiEH2ugboYSack,mlKNPv862H2g3Gap`. O código no ar correspondia aos recibos de 04/12. O diff publicado contém só os commits `566eb7b`, `3ca96e1`, `59d04b4` e `93203b6`.
+
+| Workflow | Versão anterior | Versão publicada |
+| --- | --- | --- |
+| `6jSiEH2ugboYSack` EXT Núbia · NB Bronze, Serviços v2 | `67207739` | `d614a459` |
+| `mlKNPv862H2g3Gap` CORE, Motor Conversacional Compartilhado | `b8209ed0` | `056cbf9c` |
+
+- Conferência: o script confirmou byte a byte o código ativo. Um novo `check` disse "sem mudança" nos dois workflows.
+- Até a publicação, não havia chegado nenhuma mensagem nova para conferir em produção.
+- Sem a proposta 11, a EXT mantém o comportamento anterior. O resumo de preço só vale com `business_facts.price_overview`.
+- Backups e recibos: `.local/deploy_backups/2026-12-07T23-58-36-336Z/`. Para reverter, reenvie o JSON de cada workflow por `PUT /workflows/<id>` e ative.
+
+Os workflows do IC Salon (`yxdKP0PeskDMUFSo`), da Rharo (`dH6kDxJtiAIKjK0r`) e da Arte Bronze **não foram publicados**. O código no ar corresponde a `b649957` (04/12). Publicá-los levaria, além do `9247507`, outros 19 commits do Salon ainda não publicados: o perfil arte_bronze, o horário especial por data, o cumprimento de madrugada, o `price_guard` e as mudanças de 07/12 de manhã no revisor e no registro. Isso exige uma decisão própria.
