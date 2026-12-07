@@ -47,3 +47,63 @@ A cópia de produção foi atualizada às 09h02 UTC, já com a v2.3 e o `09`. Os
 - **Teto do simulador:** as mensagens 1 e 3 pararam no teto de 5 chamadas. O final delas em produção é dedução pelo código do adaptador (`conversation_adapter.cjs`, reparo de preço), não foi observado.
 - **Sem agenda nem pedido no banco:** o simulador não grava o pedido da 5. A IA entendeu o pedido só pelo histórico da conversa.
 - **Modelos:** a amostra é de uma rodada por mensagem, com o `flash-lite` na redação, que varia de uma rodada para outra.
+
+## Validação depois das correções (07/12/2026, 10h)
+
+O [plano de 06/12](../../../docs/operations/plano_guarda_preco_e_mensagens_em_lote_2026-12-06.md) mudou três coisas no adaptador, nos commits `2286dff`, `17d7c73` e `f1748fa`:
+- a guarda de preço aceita o nome do serviço com as palavras espalhadas na frase;
+- a reescrita depois de um preço reprovado recebe o nome e o valor oficiais;
+- o revisor lista em `unanswered_quotes` o que a mensagem da cliente pediu e o rascunho não respondeu.
+
+**Como rodou:**
+- a cópia de produção foi atualizada às 13h27 UTC e já estava com o prompt v2.4 (ver abaixo);
+- cada cenário rodou sozinho, no teto padrão;
+- ao todo foram 7 rodadas, 22 chamadas e 159 mil tokens;
+- os relatórios estão em `relatorios/2026-12-07T13-*`.
+
+| # | Cenário | 06/12 | 07/12 | O que aconteceu |
+| --- | --- | --- | --- | --- |
+| 1 | `complexo_preco_picado_manutencao` | Falha | **Ok** | Em 3 chamadas (antes eram 6), deu R$ 110,00 da Máquina 360 e R$ 90,00 da manutenção, com o nome do serviço na frase. Ainda promete a volta no dia 20 a R$ 90,00, que é preço da Black (decisão D1). |
+| 2 | `complexo_chora_boy_confusao` | Parcial | **Ok** | Disse que Máquina 360 e Combo Chora Boy 360 são serviços diferentes, perguntou qual ela quer e pediu dia e hora exatos. |
+| 3 | `complexo_amigas_quinta_sinal` | Falha | **Falha**, por outra causa | Saiu “Vou pedir para a equipe continuar”, depois de 4 chamadas e 31 s. Detalhes abaixo. |
+| 4 | `complexo_unha_lactante_combo` | Parcial | Ok, com ressalva | Recusou a unha e passou a amamentação para a equipe. O revisor apontou “e quanto ta o combo” como sem resposta. Como a conversa já ia para a equipe, a correção disse que a equipe passa os valores. A correção também acrescentou uma frase solta sobre a montagem do biquíni. |
+| 5 | `complexo_remarcar_quarta_tarde` | Ok, com ressalva | **Ok** | Respondeu sobre o sinal: remarcação avisada com 24 horas, regra do prompt. Avisou que na quarta da Black o espaço fecha às 14h. Passou a mudança para a equipe. Não disse que já faltam menos de 24 horas para terça às 9h, e quem decide é a equipe. |
+| — | `primeiro_contato_preco` (regressão) | Ok | Ok | Deu R$ 110,00 da Máquina 360. Não pediu o nome da cliente, que a v2.4 manda pedir. |
+| — | `perguntas_em_lote_sem_resposta_no_prompt` (regressão) | Ok | Ok | Respondeu às três perguntas com dados do prompt: cartão, parcelamento dos combos em até 2x, estacionamento na rua e 2 a 3 sessões. Para “quanto tempo o bronze dura na pele”, falou das sessões, porque o prompt não tem esse dado. |
+
+**Detalhes do cenário 3:**
+- O redator e a reescrita se apresentaram como “a nova assistente do Arte Bronze”, como manda a v2.4.
+- Fora isso, a reescrita estava certa:
+  - promoção das amigas a R$ 50,00 por pessoa;
+  - quinta 10/12 às 9h, com a confirmação da equipe;
+  - sinal e Pix enviados pela equipe;
+  - pedido do nome completo da irmã.
+- O revisor marcou `style_violation` por causa do nome do negócio.
+- O reparo descarta a reescrita nesse caso (`repair_claim`) e não usa a correção do revisor.
+- Sem tempo para outra tentativa (`repair_no_time`), a conversa foi passada para a equipe.
+
+### Prompt v2.4, aplicado fora do repositório
+
+O `prompt_revision` do tenant passou a ser `arte_bronze_recepcao_v2_4_combo`, com a última alteração em 06/12, às 17h34. Nenhum commit tem esse texto. O campo `arte_bronze_v24_rollback` guarda o v2.3 do `07`, igual ao arquivo.
+
+**Diferenças para o v2.3:**
+- a primeira resposta “diga que é a nova assistente do Arte Bronze” e pede o nome da cliente;
+- a duração da sessão só entra se a cliente perguntar sobre o tempo;
+- há uma explicação do Combo Chora Boy;
+- há uma regra para vários dias ou faixa de horário, e outra para “ok” ou “no aguardo”;
+- quando perguntam o que vem no combo, a conversa passa para a equipe.
+
+**Conflito com o motor:**
+- O revisor marca `style_violation` quando a mensagem cita o nome do negócio.
+- Desde as 17h32 de 06/12, as primeiras respostas em produção dizem “nova assistente”. Três de quatro saíram pela correção do revisor, que custa uma chamada a mais.
+- Na reescrita, a mesma marcação acaba em passagem para a equipe, como no cenário 3.
+- Tirar “do Arte Bronze” da frase do prompt resolve, sem mexer no motor.
+
+**Efeito no `04`:**
+- O `04` exige `prompt_revision = arte_bronze_recepcao_v2_3_revisado`.
+- Com a v2.4 no ar, ele para em `ARTE_BRONZE_FIM_BLACK_PRECONDITION` sem alterar nada.
+- Precisa ser refeito sobre a v2.4 antes de 11/12.
+
+**Limites desta rodada:**
+- `agendamento_dificil_sogra` não rodou: com 3 turnos, precisa de pelo menos 6 chamadas, acima do teto padrão de 5.
+- Foi uma rodada por cenário, então o resultado pode variar.

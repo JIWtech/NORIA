@@ -113,6 +113,8 @@ Em **11/12/2026**, depois do fim da promoção (confirmado pelo Ian em 05/12), r
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, que não tem valor fora da Black.
 
+**Atenção:** desde 06/12, às 17h34, o prompt no ar é a v2.4 (`arte_bronze_recepcao_v2_4_combo`), aplicada fora do repositório. O `04` exige a v2.3 e, assim, para na pré-condição sem alterar nada. Ele precisa ser refeito sobre a v2.4 antes de 11/12 ([avaliação de 07/12](simulador/avaliacao_gemini_real_2026-12-06.md#prompt-v24-aplicado-fora-do-repositório)).
+
 ## Mensagens automáticas de agendamento (08, desligadas)
 
 O [`08_mensagens_agendamento.sql`](08_mensagens_agendamento.sql) grava em `settings.appointment_messages` o pós-atendimento e o lembrete, os dois com `enabled=false`. O desenho está no [plano de 05/12](../../docs/operations/plano_mensagens_agendamento_2026-12-05.md).
@@ -149,4 +151,5 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 - **Pedido de confirmação no lembrete:** o “Você confirma a presença?” fica (João, 06/12). Nenhum fluxo registra a resposta. A conversa trata o “sim” como mensagem comum, e quem não puder ir é passada para a equipe.
 - **Manutenção só para máquina e combo:** o catálogo não tem manutenção para Intensificação nem para Clareamento dos pelos feitos sozinhos. Falta confirmar com a Thaís.
 - **Pergunta de feedback:** o pós-atendimento pergunta como ficou o bronze, com uma pergunta só (questionário, item 63). A resposta cai na conversa normal. O prompt v2.3 já passa elogio, ardência e desconforto para a equipe, e não há fluxo novo.
+- **“Nova assistente do Arte Bronze” na v2.4:** o revisor do motor marca o nome do negócio como `style_violation`. A primeira resposta sai pela correção do revisor, com uma chamada a mais, e na reescrita acaba em passagem para a equipe. Tirar “do Arte Bronze” da frase do prompt resolve. Isso exige autorização para alterar produção.
 - **Follow-up de recuperação (2 horas, 1 dia e 5 dias):** criado desligado de propósito. Só liga quando o cliente for ativado, para não ficar verificando e gastando à toa antes disso (Ian, 05/12). Ligar só com autorização, porque envia mensagens reais.
