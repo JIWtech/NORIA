@@ -1,0 +1,19 @@
+Simulação arte_bronze | cópia de 2026-12-07T13:27:19.764Z (77 min)
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: primeiro_contato_preco
+
+==================== primeiro_contato_preco ====================
+CLIENTE: Oii, quanto tá a 360?
+IA: Bom dia, minha maravilhosa! Sou a nova assistente por aqui, e a montagem do biquíni é feita individualmente para valorizar a sua beleza e te deixar ainda mais linda 🤎
+    
+    A Máquina 360 custa R$ 110,00, minha linda. Posso te ajudar com mais alguma dúvida sobre ela?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 12,2 s | maior chamada 9,9 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,1 s (limite 12 s) | fim=STOP | Bom dia, minha maravilhosa! Sou a nova assistente do Arte Bronze, e por aqui a montagem do biquíni é feita individualmente para valorizar a sua beleza e te deixar ainda mais linda 🤎 A Máquina 360 custa R$ 110,00, minha linda. Posso te ajudar com mais alguma dúvida sobre ela? ✨
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 9,9 s (limite 38,8 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"price_request_quote":"quanto tá a 360?","style_violation":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[],"corrected_reply":"Bom dia, minha maravilhosa! Sou a nova assistente por aqui, e a montagem do biquíni é feita individualmente para valorizar a sua beleza e te deixar ainda mais linda 🤎\n\nA Máquina 360 custa R$ 110,00, minha linda. Posso te ajudar com mais alguma dúvida sobre ela? ✨"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,1 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Bom dia, minha maravilhosa! Sou a nova assistente por aqui, e a montagem do biquíni é feita individualmente para valorizar a sua beleza e te deixar ainda mais linda 🤎\n\n","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false},{"text":"A Máquina 360 custa R$ 110,00","kind":"catalog_price","service_id":"maquina_360","price_type":"fixed","amount_cents":11000,"contextual_match":false},{"text":", minha linda. Posso te ajudar com mais alguma dúvida sobre ela? ✨","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 2 chamadas, entrada 8613, saída (inclui raciocínio) 285
+gemini-3.6-flash: 1 chamadas, entrada 8198, saída (inclui raciocínio) 2358
+Total: 3 chamadas, 19454 tokens, 1 turnos.

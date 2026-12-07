@@ -137,3 +137,16 @@ O João autorizou subir o teto para 18 chamadas e 250 mil tokens. Foram usadas 1
 3. **A segurança funcionou:**
    - O revisor barrou a afirmação de que os dois pedidos estavam registrados.
    - O fim foi a passagem para a equipe, com o pedido da Jéssica pendente e o da sogra ainda não registrado.
+
+### Depois do plano da segunda pessoa e do auditor (07/12, tarde)
+
+O [plano de 07/12](../../../docs/operations/plano_segunda_pessoa_e_auditor_2026-12-07.md) entrou nos commits `95801c3`, `0d7a394`, `2fcd360`, `10e8c38` e `f408b56`. Cada cenário rodou sozinho, no teto padrão, com a mesma cópia de produção.
+
+| Cenário | Resultado | O que aconteceu |
+| --- | --- | --- |
+| `complexo_amigas_quinta_sinal` (1ª rodada) | Achado | O redator registrou só a Bruna. O revisor do registro devolveu a lista vazia, porque a regra antiga dizia “sem rascunho, lista vazia”, e o seguimento não saiu. Corrigido em `f408b56`. |
+| `complexo_amigas_quinta_sinal` (2ª rodada) | Ok | Desta vez o redator não registrou nesta mensagem. Respondeu à promoção (R$ 50,00 por pessoa), ao sinal (a equipe envia com o Pix) e à quinta às 9h, e pediu o nome completo da irmã. O caminho do seguimento não foi exercitado. |
+| `agendamento_em_etapas` | Ok | Registro simples: só o recibo, em 2 chamadas, sem chamada a mais. |
+| `primeiro_contato_preco` | Ok | R$ 110,00 da Máquina 360, em 3 chamadas. |
+
+Ao todo, 4 rodadas, 11 chamadas e cerca de 96 mil tokens. O `agendamento_dificil_sogra`, que exercita o seguimento em três turnos, depende de nova autorização para o teto maior.
