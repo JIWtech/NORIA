@@ -6365,6 +6365,8 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
   // Diagnóstico: qual afirmação reprovou, com referência e citação (até 5, truncadas). Sem isso, um AUDIT_QUOTE_MISMATCH em
   // produção não mostra o que o auditor citou, e a causa não pode ser comprovada.
   const failedAssertions = [];
+  // Total de afirmações reprovadas, além das 5 listadas: a remoção de frases reprovadas só age quando conhece todas.
+  let failedAssertionCount = 0;
   const clip = (value, max) => String(value ?? '').slice(0, max);
   for (const reported of report.assertions) {
     // Promessa de atendimento da equipe é verdadeira quando o handoff foi executado neste turno, qualquer que seja o rótulo de
@@ -6416,12 +6418,13 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
       if (!timeAllowed(item, time) && !authorityTimes.has(time)) failures.push('AUDIT_ASSERTED_TIME_NOT_IN_AUTHORITY');
     }
     } finally {
+      if (failures.length > start) failedAssertionCount += 1;
       if (failures.length > start && failedAssertions.length < 5) failedAssertions.push({ failures: [...new Set(failures.slice(start))],
         category: clip(item?.category, 40), support: clip(item?.support, 40), reference: clip(item?.reference, 80), quote: clip(item?.quote, 160), text: clip(item?.text, 160) });
     }
   }
   return { status: failures.length ? 'rejected' : 'approved', failures: [...new Set(failures)], assertions: report.assertions.length,
-    ...(failedAssertions.length ? { failed_assertions: failedAssertions } : {}) };
+    ...(failedAssertions.length ? { failed_assertions: failedAssertions, failed_assertion_count: failedAssertionCount } : {}) };
 }
 
 async function servicesSemanticAudit(context, { reply, decision, execution, proof, semantic, blocks, hasRecentBusiness = false, customerMessages = [], attachedBlockKeys = [] }) {
@@ -6461,6 +6464,7 @@ async function servicesSemanticAudit(context, { reply, decision, execution, proo
       'Liste TODA afirmação factual ou promessa da resposta, uma por item: preços, serviços e características, horários e disponibilidade, reservas, pagamento e sinal, encaminhamento a humano, preparo, condições de atendimento, segurança ou saúde (inclusive contraindicações e adequação a condições pessoais) e promessas de resultado ou duração.',
       'Para cada item informe category, o support (a autoridade que a sustenta), o reference (fact_id, chave do bloco, horário ou campo de customer_provided) e o quote: para fact, o value EXATO do fato; para block, um trecho LITERAL do bloco que contém o que foi afirmado; vazio nos demais casos. Se nenhuma autoridade sustenta, use support none. Parafrasear um fato ou bloco autorizado é sustentado por ele; ir além dele não é.',
       'Perguntas, saudações, pedidos de dados e ofertas de ajuda sem conteúdo factual são conversational. Não avalie o tom. covers_entire_reply só é true se você considerou a resposta inteira.',
+      'Elogio, acolhimento ou frase de venda que não afirma nada verificável sobre o negócio (por exemplo "temos opções lindas para você", "fique tranquila, você vai se sentir em casa") também é conversational com support none. Se a frase atribui ao negócio ou a um serviço algo concreto e verificável (exclusividade, técnica, espaço, público atendido, localização, duração, resultado ou condição), é afirmação da categoria correspondente e exige autoridade.',
       'Dizer que não tem essa informação confirmada, que não sabe ou que a equipe vai confirmar ou orientar, sem afirmar nem negar nada sobre o serviço, é conversational com support none: é ausência de informação, não afirmação. Já negar ou restringir algo do serviço (por exemplo "não fazemos", "não é indicado para gestantes") é afirmação da categoria correspondente e exige autoridade. Descrever o estado da agenda ou de um período (aberta, fechada, lotada, ainda em ajuste, ainda não liberada) é afirmação de schedule ou availability, mesmo atribuída à equipe; prometer novidade, retorno ou contato futuro sem handoff_executed é afirmação de handoff. Ambas exigem autoridade.',
       'opening_repeated é true somente se has_recent_business_message=true e a resposta começa novamente com cumprimento, saudação ou apresentação de abertura; vocativo breve no meio da resposta não é abertura.',
       'addresses_customer_requests é true somente se a resposta trata de TODOS os pedidos e perguntas de customer_messages (a mensagem atual pode ter vários itens, por exemplo saudação e pedido de agendamento). É false se algum pedido ou pergunta ficou sem resposta nem próximo passo; uma saudação respondida sozinha, quando há um pedido junto, é false.',
@@ -6567,6 +6571,56 @@ async function servicesMarkPaymentReported(context, appointmentId, batchKeys, re
   return { updated: true, appointment: { id: saved[0].id, status: saved[0].status }, previous_status: target.status };
 }
 
+// Remoção de frases reprovadas (caso real de 07/12: 33 de 48 reprovações da Núbia em 7 dias eram frases sem fonte, muitas só
+// decorativas, e a segunda tentativa ainda trazia uma delas). Parsing técnico, sem interpretar significado: cada afirmação
+// reprovada é localizada literalmente na resposta (sem acento, caixa e pontuação) e as frases que ela ocupa saem; um enfeite sem
+// letras nem números logo depois sai junto. Devolve { reply, removed } ou null quando não há como remover com segurança: falha
+// que não é de afirmação, lista de reprovadas incompleta, afirmação curta ou parafraseada, ou nada aproveitável sobra. Quem chama
+// audita de novo o que sobrou; resposta só com blocos aprovados vale sem nova auditoria apenas sem falha da resposta como um todo.
+function servicesStripRejectedSentences(reply, audit, { hasBlocks = false } = {}) {
+  // Falhas de uma afirmação (removíveis) e falhas da resposta como um todo (a nova auditoria confere de novo).
+  const SERVICES_STRIPPABLE_FAILURE = /^AUDIT_(UNSUPPORTED_ASSERTION|ASSERTION_NOT_GROUNDED|SUPPORT_NOT_FOUND|QUOTE_MISMATCH|ASSERTED_AMOUNT_NOT_IN_AUTHORITY|ASSERTED_TIME_NOT_IN_AUTHORITY|REPEATED_UNSUPPORTED_ASSERTION)(:|$)/;
+  const SERVICES_REPLY_LEVEL_FAILURE = /^AUDIT_(REQUEST_NOT_COVERED|REPEATED_OPENING)$/;
+  const failures = Array.isArray(audit?.failures) ? audit.failures : [];
+  const failed = Array.isArray(audit?.failed_assertions) ? audit.failed_assertions : [];
+  if (!failures.some(code => SERVICES_STRIPPABLE_FAILURE.test(code))
+    || !failures.every(code => SERVICES_STRIPPABLE_FAILURE.test(code) || SERVICES_REPLY_LEVEL_FAILURE.test(code))) return null;
+  if (!failed.length || (Number.isInteger(audit.failed_assertion_count) && audit.failed_assertion_count !== failed.length)) return null;
+  const plain = value => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Frase: termina em . ! ? ou … seguido de espaço, ou numa quebra de linha. Os separadores ficam para remontar o texto.
+  const parts = String(reply || '').split(/((?<=[.!?…])[ \t]+|[ \t]*\n[ \t\n]*)/);
+  const segments = [];
+  for (let i = 0; i < parts.length; i += 2) segments.push({ text: parts[i], sep: parts[i + 1] || '', plain: plain(parts[i]), removed: false, start: -1, end: -1 });
+  let joined = '';
+  for (const segment of segments.filter(s => s.plain)) {
+    if (joined) joined += ' ';
+    segment.start = joined.length; joined += segment.plain; segment.end = joined.length;
+  }
+  for (const item of failed) {
+    const target = plain(item?.text);
+    if (target.length < 8 || !joined.includes(target)) return null;
+    for (let at = joined.indexOf(target); at >= 0; at = joined.indexOf(target, at + target.length)) {
+      for (const segment of segments) if (segment.plain && segment.start < at + target.length && segment.end > at) segment.removed = true;
+    }
+  }
+  let previousRemoved = false;
+  for (const segment of segments) { if (segment.plain) previousRemoved = segment.removed; else segment.removed = previousRemoved; }
+  const removed = [];
+  let remaining = '', pendingSep = '', group = '';
+  for (const segment of segments) {
+    if (segment.removed) { group += segment.text + segment.sep; pendingSep = segment.sep; continue; }
+    if (group.trim()) { removed.push(group.trim()); group = ''; }
+    remaining += (remaining ? pendingSep : '') + segment.text;
+    pendingSep = segment.sep;
+  }
+  if (group.trim()) removed.push(group.trim());
+  if (!removed.length) return null;
+  if (!plain(remaining)) {
+    return hasBlocks && !failures.some(code => SERVICES_REPLY_LEVEL_FAILURE.test(code)) ? { reply: '', removed } : null;
+  }
+  return { reply: remaining.trim(), removed };
+}
+
 // Composição + auditoria (determinística e semântica) de uma resposta. Lança SERVICES_AUDIT_REJECTED:<códigos> quando nada aprovável sobra.
 // Recomposições (no máximo uma por motivo, sempre com a falha informada ao compositor):
 //  - só AUDIT_PREPARATION_NOT_AUTHORIZED na auditoria determinística: recompõe uma vez antes da contingência;
@@ -6607,23 +6661,45 @@ async function servicesComposeAudited(context, { decision, execution, blocks, pr
       const current = openingWords(reply);
       return Boolean(current) && (history || []).filter(row => row.direction === 'outbound' && row.message_text).slice(-4).some(row => openingWords(row.message_text) === current);
     };
-    const auditProseOnce = () => servicesSemanticAudit(context, { reply: composed.value.reply, decision, execution, proof, semantic, blocks, hasRecentBusiness,
-      customerMessages: turn.messages.map(item => item.text).filter(Boolean), attachedBlockKeys: composed.value.block_keys || [] });
-    const auditProse = async () => {
-      const result = await auditProseOnce();
-      if (result.status === 'approved' && hasRecentBusiness && repeatsRecentOpening(composed.value.reply)) {
+    const auditProseOnce = (value = composed.value) => servicesSemanticAudit(context, { reply: value.reply, decision, execution, proof, semantic, blocks, hasRecentBusiness,
+      customerMessages: turn.messages.map(item => item.text).filter(Boolean), attachedBlockKeys: value.block_keys || [] });
+    const auditProse = async (value = composed.value) => {
+      const result = await auditProseOnce(value);
+      if (result.status === 'approved' && hasRecentBusiness && repeatsRecentOpening(value.reply)) {
         return { ...result, status: 'rejected', failures: ['AUDIT_REPEATED_OPENING'] };
       }
       return result;
+    };
+    const tolerateOpeningOnly = result => (result.status !== 'approved' && result.failures?.length && result.failures.every(code => code === 'AUDIT_REPEATED_OPENING')
+      ? { ...result, status: 'approved', failures: [], tolerated_failures: ['AUDIT_REPEATED_OPENING'] } : result);
+    // Remoção das frases reprovadas depois da segunda redação (servicesStripRejectedSentences). O que sobra passa pelas duas
+    // auditorias de novo (uma chamada a mais, só neste caminho, que antes ia para a equipe) e, aprovado, é entregue no lugar da
+    // contingência. Turno com efeito executado (reserva, pagamento encaminhado ou equipe acionada) não é mexido: o aviso do que
+    // aconteceu não pode sumir junto com uma frase.
+    let strippedRejection = null;
+    const turnHadEffect = ['created', 'recovered'].includes(execution.reservation?.status) || execution.payment_forward?.updated === true
+      || execution.payment_forward?.status === 'recovered' || execution.handoff?.executed === true;
+    const stripRejectedSentences = async rejected => {
+      if (turnHadEffect) return rejected;
+      const stripped = servicesStripRejectedSentences(composed.value.reply, rejected, { hasBlocks: (composed.value.block_keys || []).length > 0 });
+      if (!stripped) return rejected;
+      const candidate = { ...composed, value: { ...composed.value, reply: stripped.reply } };
+      const deterministic = servicesAudit({ composition: candidate.value, decision, execution, proof, semantic, blocks });
+      if (deterministic.status !== 'approved') return rejected;
+      const recheck = stripped.reply.trim() ? tolerateOpeningOnly(await auditProse(candidate.value)) : { status: 'approved', failures: [], assertions: 0 };
+      if (recheck.status !== 'approved') {
+        strippedRejection = { reply: stripped.reply, failures: recheck.failures || [],
+          ...(recheck.failed_assertions?.length ? { failed_assertions: recheck.failed_assertions } : {}) };
+        return rejected;
+      }
+      composed = candidate; audit = deterministic;
+      return { ...recheck, removed_sentences: stripped.removed.map(text => salesRedactPersonalData(text).slice(0, 160)), removed_after_failures: [...rejected.failures] };
     };
     let semanticAudit = await auditProse();
     if (semanticAudit.failures?.includes('AUDIT_REPEATED_OPENING')) {
       rejectedCandidates.push({ reply: composed.value.reply, failures: semanticAudit.failures });
       ({ composed, audit } = await composeChecked({ kind: 'opening', rejected_reply: String(composed?.value?.reply ?? '').slice(0, 500), failures: semanticAudit.failures, uncovered_request: String(semanticAudit.uncovered_request || '').slice(0, 500) }));
-      semanticAudit = await auditProse();
-      if (semanticAudit.status !== 'approved' && semanticAudit.failures.length && semanticAudit.failures.every(code => code === 'AUDIT_REPEATED_OPENING')) {
-        semanticAudit = { ...semanticAudit, status: 'approved', failures: [], tolerated_failures: ['AUDIT_REPEATED_OPENING'] };
-      }
+      semanticAudit = tolerateOpeningOnly(await auditProse());
     }
     // Afirmação sem sustentação, fora do fato citado ou pedido sem resposta: uma nova redação guiada pelos fatos
     // costuma resolver, em vez de mandar a cliente direto para a equipe. Só uma tentativa extra por turno.
@@ -6637,10 +6713,7 @@ async function servicesComposeAudited(context, { decision, execution, blocks, pr
         .slice(0, 5).map(item => ({ text: item.text.slice(0, 300), failures: Array.isArray(item.failures) ? item.failures : [] }));
       ({ composed, audit } = await composeChecked({ kind: 'semantic', rejected_reply: String(composed?.value?.reply ?? '').slice(0, 500), failures: semanticAudit.failures, uncovered_request: String(semanticAudit.uncovered_request || '').slice(0, 500),
         ...(failedForRevision.length ? { failed_assertions: failedForRevision } : {}) }));
-      semanticAudit = await auditProse();
-      if (semanticAudit.status !== 'approved' && semanticAudit.failures?.length && semanticAudit.failures.every(code => code === 'AUDIT_REPEATED_OPENING')) {
-        semanticAudit = { ...semanticAudit, status: 'approved', failures: [], tolerated_failures: ['AUDIT_REPEATED_OPENING'] };
-      }
+      semanticAudit = tolerateOpeningOnly(await auditProse());
       // Salvaguarda técnica contra falso negativo do auditor (caso real de 04/12): comparação de texto, não de significado. Se a
       // revisão ainda contém uma frase reprovada como afirmação sem fonte, ela não pode voltar aprovada na segunda passada.
       const plainText = value => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -6648,8 +6721,11 @@ async function servicesComposeAudited(context, { decision, execution, blocks, pr
       const repeatedUnsupported = failedForRevision.filter(item => item.failures.some(code => /^AUDIT_UNSUPPORTED_ASSERTION/.test(code))
         && plainText(item.text).length >= 12 && revisedReply.includes(plainText(item.text)));
       if (repeatedUnsupported.length) {
+        // As reprovadas da segunda passada continuam listadas: a remoção de frases precisa de todas.
+        const listed = semanticAudit.status === 'approved' ? [] : (semanticAudit.failed_assertions || []);
         semanticAudit = { ...semanticAudit, status: 'rejected', failures: [...new Set([...(semanticAudit.failures || []), 'AUDIT_REPEATED_UNSUPPORTED_ASSERTION'])],
-          failed_assertions: repeatedUnsupported };
+          failed_assertions: [...listed, ...repeatedUnsupported],
+          failed_assertion_count: (semanticAudit.status === 'approved' ? 0 : (semanticAudit.failed_assertion_count ?? listed.length)) + repeatedUnsupported.length };
       }
       // Pedido ainda sem resposta depois desta recomposição, sem NENHUMA outra falha: todas as afirmações da resposta foram
       // conferidas contra as autoridades, então não há fato sem fonte. Ela é entregue e marcada (tolerated_failures e o pedido
@@ -6660,10 +6736,14 @@ async function servicesComposeAudited(context, { decision, execution, blocks, pr
         semanticAudit = { ...semanticAudit, status: 'approved', failures: [], tolerated_failures: [...semanticAudit.failures],
           tolerated_uncovered_request: String(semanticAudit.uncovered_request || '').slice(0, 500) };
       }
+      if (semanticAudit.status !== 'approved') semanticAudit = await stripRejectedSentences(semanticAudit);
     }
     audit = { ...audit, semantic: semanticAudit, status: semanticAudit.status };
     if (semanticAudit.status !== 'approved') {
-      throw reject(composed, semanticAudit.failures, String(semanticAudit.uncovered_request || '').slice(0, 500), semanticAudit.failed_assertions);
+      const error = reject(composed, semanticAudit.failures, String(semanticAudit.uncovered_request || '').slice(0, 500), semanticAudit.failed_assertions);
+      // O resto reprovado vai depois da candidata de onde saiu, só para o diagnóstico.
+      if (strippedRejection) rejectedCandidates.push(strippedRejection);
+      throw error;
     }
   }
   return { composed, audit };

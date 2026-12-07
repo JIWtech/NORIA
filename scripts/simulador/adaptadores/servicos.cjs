@@ -66,7 +66,14 @@ function relatorio(textos, r) {
   linhas.push('IA: ' + (r.sink.entregue?.texto || '(sem resposta)').replace(/\n/g, '\n    '));
   linhas.push('  [resultado] handoff=' + (r.sink.entregue?.handoff === true) + ' provedor=' + evento.ai_provider + (evento.ai_error ? ' erro=' + evento.ai_error : '')
     + (sp.audit?.semantic?.tolerated_failures ? ' | TOLERADO=' + sp.audit.semantic.tolerated_failures.join(',') : ''));
-  for (const c of sp.rejected_candidates || []) linhas.push('  [candidata rejeitada] ' + c.failures.join(',') + ' :: ' + String(c.reply || '').slice(0, 160));
+  // Frases reprovadas removidas da segunda redação antes da entrega (servicesStripRejectedSentences no motor).
+  for (const frase of sp.audit?.semantic?.removed_sentences || []) {
+    linhas.push('  [frase removida após ' + (sp.audit.semantic.removed_after_failures || []).join(',') + '] ' + frase);
+  }
+  for (const c of sp.rejected_candidates || []) {
+    linhas.push('  [candidata rejeitada] ' + c.failures.join(',') + ' :: ' + String(c.reply || '').slice(0, 160));
+    for (const a of c.failed_assertions || []) linhas.push('      [reprovada] ' + (a.failures || []).join(',') + ' :: ' + String(a.text || '').slice(0, 160));
+  }
   // SIM_DETALHE=1 mostra cada chamada (início); SIM_DETALHE=completo mostra o texto inteiro, com as claims do compositor.
   const limite = process.env.SIM_DETALHE === 'completo' ? Infinity : 400;
   if (['1', 'completo'].includes(process.env.SIM_DETALHE)) for (const [i, c] of (r.chamadas || []).entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c.modelo + ' | fim=' + c.fim + ' | ' + c.texto.slice(0, limite));

@@ -1064,16 +1064,18 @@ test('cobertura: candidata rejeitada guarda as afirmações que falharam no diag
 });
 
 // Orquestração composição + auditoria com o compositor e o auditor semântico simulados (sem Gemini).
-function composedFlow({ compositions, semanticReports }) {
-  const calls = { compose: [], semantic: 0 };
-  const names = ['servicesComposeAudited', 'servicesAudit', 'servicesHasRecentBusiness', 'conversationForModel', 'servicesPreparationBlockKeys', 'servicesAttachCopiedBlocks'];
-  const core = loadCore(names, { ...COMPOSE_CONSTS, inputJson: { semantic_intent: { slots: {} } }, turn: { messages: [] },
+function composedFlow({ compositions, semanticReports, execution = null }) {
+  const calls = { compose: [], semantic: 0, semanticReplies: [] };
+  const names = ['servicesComposeAudited', 'servicesAudit', 'servicesHasRecentBusiness', 'conversationForModel', 'servicesPreparationBlockKeys', 'servicesAttachCopiedBlocks',
+    'servicesStripRejectedSentences'];
+  const core = loadCore(names, { ...COMPOSE_CONSTS, inputJson: { semantic_intent: { slots: {} } }, turn: { messages: [] }, salesRedactPersonalData: text => String(text),
     servicesComposeReply: async (_c, _d, _e, _b, _p, _h, note) => { calls.compose.push(note); return { value: compositions[Math.min(calls.compose.length, compositions.length) - 1], model: 'm', usage: {} }; },
-    servicesSemanticAudit: async () => semanticReports[Math.min(calls.semantic++, semanticReports.length - 1)] });
+    servicesSemanticAudit: async (_c, args) => { calls.semanticReplies.push(args?.reply); return semanticReports[Math.min(calls.semantic++, semanticReports.length - 1)]; } });
   const decision = { services: [{ service_id: 's1' }], facts: [], approved_blocks: [{ key: 'prep', purpose: 'preparation', applies_to_service_ids: ['s1'] }, { key: 'other', purpose: 'preparation', applies_to_service_ids: ['s9'] }] };
-  const run = () => core.servicesComposeAudited({}, { decision, execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } },
+  const turnExecution = () => execution || { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } };
+  const run = () => core.servicesComposeAudited({}, { decision, execution: turnExecution(),
     blocks: [{ key: 'prep', text: 't' }, { key: 'other', text: 't' }], proof: null, history: [outboundRow] });
-  const runWithHistory = history => core.servicesComposeAudited({}, { decision, execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: false } },
+  const runWithHistory = history => core.servicesComposeAudited({}, { decision, execution: turnExecution(),
     blocks: [{ key: 'prep', text: 't' }, { key: 'other', text: 't' }], proof: null, history });
   return { run, runWithHistory, calls };
 }
@@ -1100,14 +1102,100 @@ test('revisão semântica recebe as afirmações reprovadas e não pode repeti-l
     failed_assertions: [{ text: 'A nossa agenda para dezembro já está aberta sim.', quote: '', support: 'none', category: 'schedule', reference: '',
       failures: ['AUDIT_UNSUPPORTED_ASSERTION:schedule'] }] };
   const repetida = 'Boa noite! A nossa agenda para dezembro ja esta aberta sim. Qual serviço e qual dia?';
+  // A frase repetida nunca chega à cliente: sem ela, o resto da revisão passa por uma nova auditoria e é entregue (Frente 2, 07/12).
   let flow = composedFlow({ compositions: [reply('Boa noite! A nossa agenda para dezembro já está aberta sim. Qual serviço?'), reply(repetida)],
-    semanticReports: [semFonte, okReport] });
-  await assert.rejects(flow.runWithHistory([]), /AUDIT_REPEATED_UNSUPPORTED_ASSERTION/);
+    semanticReports: [semFonte, okReport, okReport] });
+  const stripped = await flow.runWithHistory([]);
+  assert.equal(stripped.composed.value.reply, 'Boa noite! Qual serviço e qual dia?');
+  assert.equal(flow.calls.semanticReplies.at(-1), 'Boa noite! Qual serviço e qual dia?');
+  assert.deepEqual(stripped.audit.semantic.removed_sentences, ['A nossa agenda para dezembro ja esta aberta sim.']);
+  assert.deepEqual(stripped.audit.semantic.removed_after_failures, ['AUDIT_REPEATED_UNSUPPORTED_ASSERTION']);
   assert.deepEqual(flow.calls.compose[1].failed_assertions, [{ text: 'A nossa agenda para dezembro já está aberta sim.', failures: ['AUDIT_UNSUPPORTED_ASSERTION:schedule'] }]);
+  // Sem resto aproveitável, a repetição continua indo para a contingência.
+  flow = composedFlow({ compositions: [reply('A nossa agenda para dezembro já está aberta sim.'), reply('A nossa agenda para dezembro ja esta aberta sim!')],
+    semanticReports: [semFonte, okReport, okReport] });
+  await assert.rejects(flow.runWithHistory([]), /AUDIT_REPEATED_UNSUPPORTED_ASSERTION/);
+  assert.equal(flow.calls.semanticReplies.length, 2, 'nenhuma auditoria extra sem resto');
   // Revisão que removeu a afirmação segue o fluxo normal.
   flow = composedFlow({ compositions: [reply('Boa noite! A nossa agenda para dezembro já está aberta sim. Qual serviço?'), reply('Boa noite! Qual serviço e qual dia você quer?')],
     semanticReports: [semFonte, okReport] });
   assert.equal((await flow.runWithHistory([])).audit.status, 'approved');
+});
+
+// Frente 2 (07/12): 33 de 48 reprovações da Núbia em 7 dias eram frases sem fonte, muitas decorativas, e a segunda tentativa
+// ainda trazia uma delas. Remover só as frases reprovadas (localizadas literalmente) e auditar de novo o que sobra.
+test('remoção de frases reprovadas: só frases localizadas literalmente, falhas de afirmação e com resto', () => {
+  const { servicesStripRejectedSentences: strip } = loadCore(['servicesStripRejectedSentences'], {});
+  const audit = (texts, failures = ['AUDIT_UNSUPPORTED_ASSERTION:service'], extra = {}) => ({ status: 'rejected', failures,
+    failed_assertions: texts.map(text => ({ text, failures })), failed_assertion_count: texts.length, ...extra });
+  const reply = 'Oi, meu bem! Temos várias opções lindas de bronzeamento para você brilhar muito. ✨\nO Bronze Clássico é feito na máquina.\nQual dia você prefere?';
+  assert.deepEqual(strip(reply, audit(['Temos várias opções lindas de bronzeamento para você brilhar muito.']), { hasBlocks: false }),
+    { reply: 'Oi, meu bem!\nO Bronze Clássico é feito na máquina.\nQual dia você prefere?', removed: ['Temos várias opções lindas de bronzeamento para você brilhar muito. ✨'] });
+  // Afirmação que atravessa duas frases leva as duas; acento e pontuação não impedem a localização.
+  assert.deepEqual(strip('Temos sim, meu bem! O desconto de amiga vai para a equipe. Qual dia?', audit(['Temos sim, meu bem! O desconto de amiga']), { hasBlocks: false }).reply, 'Qual dia?');
+  assert.equal(strip(reply, audit(['opcoes LINDAS de bronzeamento']), { hasBlocks: false }).removed.length, 1);
+  // Não remove: afirmação parafraseada ou curta, lista incompleta, falha que não é de afirmação, ou nada sobra.
+  assert.equal(strip(reply, audit(['o agendamento ... pela equipe']), { hasBlocks: false }), null);
+  assert.equal(strip(reply, audit(['lindas']), { hasBlocks: false }), null);
+  assert.equal(strip(reply, audit(['Temos várias opções lindas de bronzeamento'], undefined, { failed_assertion_count: 6 }), { hasBlocks: false }), null);
+  assert.equal(strip(reply, audit(['Temos várias opções lindas de bronzeamento'], ['AUDIT_UNSUPPORTED_ASSERTION:service', 'AUDIT_COVERAGE_NOT_CONFIRMED']), { hasBlocks: false }), null);
+  assert.equal(strip(reply, audit([]), { hasBlocks: false }), null);
+  assert.equal(strip('Temos opções lindas para você. ✨', audit(['Temos opções lindas para você']), { hasBlocks: false }), null);
+  // Só blocos aprovados sobram: vale quando nenhuma falha é da resposta como um todo (cobertura e abertura pedem nova auditoria do texto).
+  assert.deepEqual(strip('Temos opções lindas para você.', audit(['Temos opções lindas para você']), { hasBlocks: true }), { reply: '', removed: ['Temos opções lindas para você.'] });
+  assert.equal(strip('Temos opções lindas para você.', audit(['Temos opções lindas para você'], ['AUDIT_UNSUPPORTED_ASSERTION:service', 'AUDIT_REQUEST_NOT_COVERED']), { hasBlocks: true }), null);
+  // Cobertura e abertura junto com afirmações sem fonte: remove e deixa a nova auditoria decidir.
+  assert.equal(strip(reply, audit(['Temos várias opções lindas de bronzeamento'], ['AUDIT_UNSUPPORTED_ASSERTION:service', 'AUDIT_REQUEST_NOT_COVERED', 'AUDIT_REPEATED_OPENING']), { hasBlocks: false }).removed.length, 1);
+});
+
+test('frase decorativa reprovada duas vezes é removida, o resto é auditado de novo e entregue; sem nova aprovação, contingência', async () => {
+  const decorativa = (text, failures = ['AUDIT_UNSUPPORTED_ASSERTION:service']) => ({ status: 'rejected', failures, assertions: 2,
+    failed_assertions: [{ text, failures }], failed_assertion_count: 1 });
+  const first = reply('Temos opções maravilhosas para te deixar com uma marquinha perfeita! Para qual dia você quer ver horários?');
+  const second = reply('Temos várias opções lindas de bronzeamento para você brilhar muito. Qual dia fica melhor para você?');
+  let flow = composedFlow({ compositions: [first, second],
+    semanticReports: [decorativa('Temos opções maravilhosas para te deixar com uma marquinha perfeita'), decorativa('Temos várias opções lindas de bronzeamento para você brilhar muito.'), okReport] });
+  const result = await flow.run();
+  assert.equal(result.composed.value.reply, 'Qual dia fica melhor para você?');
+  assert.equal(result.audit.status, 'approved');
+  assert.deepEqual(result.audit.semantic.removed_after_failures, ['AUDIT_UNSUPPORTED_ASSERTION:service']);
+  assert.equal(flow.calls.semantic, 3);
+  // A nova auditoria reprova o que sobrou: vale a reprovação anterior e a cliente vai para a equipe.
+  flow = composedFlow({ compositions: [first, second], semanticReports: [decorativa('Temos opções maravilhosas para te deixar com uma marquinha perfeita'),
+    decorativa('Temos várias opções lindas de bronzeamento para você brilhar muito.'), { status: 'rejected', failures: ['AUDIT_REQUEST_NOT_COVERED'], assertions: 1 }] });
+  await assert.rejects(flow.run(), error => {
+    assert.match(error.message, /AUDIT_UNSUPPORTED_ASSERTION:service/);
+    assert.equal(error.rejected_candidates.at(-1).reply, 'Qual dia fica melhor para você?', 'o resto reprovado fica no diagnóstico');
+    return true;
+  });
+  // Turno com efeito (encaminhamento executado, reserva ou pagamento): nada é removido, para não sumir com o aviso do que aconteceu.
+  flow = composedFlow({ compositions: [first, second], execution: { reservation: { status: 'not_attempted' }, payment_forward: { status: 'not_attempted' }, handoff: { executed: true } },
+    semanticReports: [decorativa('Temos opções maravilhosas para te deixar com uma marquinha perfeita'), decorativa('Temos várias opções lindas de bronzeamento para você brilhar muito.'), okReport] });
+  await assert.rejects(flow.run(), /AUDIT_UNSUPPORTED_ASSERTION:service/);
+  assert.equal(flow.calls.semantic, 2);
+});
+
+test('auditor: elogio e frase de venda sem nada verificável são conversa; atribuir algo concreto ao negócio exige autoridade', async () => {
+  let captured = null;
+  const core = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], { ...AUDIT_CONSTS, inputJson: {},
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: null }),
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { captured = rules; return { value: { assertions: [], covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true }, model: 'm' }; } });
+  await core.servicesSemanticAudit({}, { reply: 'x', decision: { facts: [], approved_blocks: [] }, execution: { handoff: { executed: false } }, proof: null, semantic: { slots: {} }, blocks: [] });
+  const rule = captured.find(line => /frase de venda/.test(line));
+  assert.ok(rule, 'regra das frases decorativas');
+  assert.match(rule, /conversational/);
+  assert.match(rule, /exclusividade/);
+  assert.match(rule, /resultado/);
+});
+
+test('auditoria: relatório conta todas as afirmações reprovadas, além das 5 listadas', () => {
+  const verify = loadCore(['servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], AUDIT_CONSTS).servicesVerifySemanticReport;
+  const base = { decision: { facts: [], approved_blocks: [] }, execution: { handoff: { executed: false } }, proof: null, semantic: { slots: {} }, blocks: [] };
+  const report = n => ({ covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true,
+    assertions: Array.from({ length: n }, (_, i) => ({ text: 'Frase ' + i, category: 'service', support: 'none', reference: '', quote: '', polarity: 'affirms' })) });
+  assert.equal(verify(report(7), base).failed_assertion_count, 7);
+  assert.equal(verify(report(7), base).failed_assertions.length, 5);
+  assert.equal('failed_assertion_count' in verify({ ...report(0), assertions: [{ text: 'Oi', category: 'conversational', support: 'none', reference: '', quote: '', polarity: 'affirms' }] }, base), false);
 });
 
 // Regressão (22/11, homologação com os blocos reais da Núbia): a redação copiou o bloco aprovado inteiro para dentro de reply em vez de
