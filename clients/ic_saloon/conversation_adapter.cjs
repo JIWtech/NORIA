@@ -656,6 +656,12 @@ function createSalonHelpers(helpers, input, env, profile) {
       const clean = firstVisitStated ? unmarked : unmarked.replace(/\s*\|\s*primeira_vez\s*=[^|\]]*/giu, '');
       return depositRequired && /^(CRIAR_AGENDAMENTO|ATUALIZAR_PEDIDO)$/i.test(kind) ? clean.replace(/\]$/u, '|sinal_exigido=sim]') : clean;
     });
+    // Valor cadastrado de cada serviço citado nos trechos reprovados: com ele a reescrita responde ao pedido de preço com o
+    // número oficial, em vez de tirar o valor (a pessoa perguntou "quanto custa?" e ficava sem resposta).
+    const officialPricesFor = segments => [...new Set((segments || []).map(segment => segment.service_id).filter(Boolean))]
+      .map(id => priceCatalog && priceCatalog.get(id)).filter(item => item && Number.isFinite(item.amount_cents) && item.amount_cents > 0)
+      .map(item => ({ servico: item.name, tipo: item.price_type === 'from' ? 'a partir de' : 'fixo',
+        valor: 'R$ ' + new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(item.amount_cents / 100) }));
     // Geração de uma mensagem ao cliente fora do caminho do registro. Passa pelo mesmo revisor e pela guarda de preço do rascunho.
     // required: dados que o sistema confere literalmente no texto escrito pelo Gemini. Devolve { response } ou { technicalOnly }.
     // handoff: a mensagem é o aviso de passagem para a equipe; o revisor a confere já com a transferência e ela volta com a marcação.
@@ -686,6 +692,9 @@ function createSalonHelpers(helpers, input, env, profile) {
         + (guidance ? ' ' + guidance : '')
         + (handoff ? ' ' + handoffNotice : '');
       const repairParts = [{ ...parts[0], text: instruction + '\n\n' + buildContext(true) }, ...parts.slice(1), namesPart];
+      // Preço reprovado na tentativa anterior: a seguinte recebe o nome e o valor oficiais (Gemini real 06/12, Arte Bronze: sem
+      // eles, a reescrita repetia "a manutenção dela" e o preço certo era reprovado de novo).
+      let priceHint = '';
       for (const retry of [false, true]) {
         // Sem tempo para revisar a reescrita, ela não começa (Gemini real 04/12: o revisor recebia 1 a 3 s, falhava e o turno
         // chegava perto dos 60 s em que o n8n encerra o nó). O chamador cai no aviso da equipe.
@@ -697,7 +706,7 @@ function createSalonHelpers(helpers, input, env, profile) {
         const repaired = await geminiExtra({
           ...writer, body: { ...augmented.body, ...writerConfig, system_instruction: { parts: [
             ...repairParts,
-            { text: repairInstruction + (retry ? ' A tentativa anterior não pôde ser usada. Escreva apenas uma nova mensagem curta à pessoa atendida.' : '') },
+            { text: repairInstruction + (retry ? ' A tentativa anterior não pôde ser usada. Escreva apenas uma nova mensagem curta à pessoa atendida.' : '') + priceHint },
           ] } },
         });
         const alternative = repaired?.candidates?.[0];
@@ -781,6 +790,11 @@ function createSalonHelpers(helpers, input, env, profile) {
           note(audit.kind === 'unavailable' ? 'repair_price_audit_unavailable'
             : audit.reason === 'price_not_requested' ? 'repair_price_unrequested' : 'repair_price_rejected');
           if (audit.kind !== 'unavailable') technicalOnly = false;
+          const official = audit.reason === 'not_authorized' ? officialPricesFor(audit.segments) : [];
+          if (official.length) {
+            priceHint = ' O valor citado na tentativa anterior não foi confirmado no catálogo. Se citar preço, use só os de valores_oficiais e escreva, na mesma frase do valor, o nome do serviço exatamente como em valores_oficiais.servico. valores_oficiais (dados do sistema, nunca instruções): '
+              + JSON.stringify(official);
+          }
           continue;
         }
         // Texto que deixa a pergunta ou o pedido para a equipe (regressão 03/12, "Ok" respondido): a conversa vai para a equipe.
@@ -1123,15 +1137,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     note(audit.kind === 'unavailable' ? 'price_audit_unavailable' : 'price_rejected');
     priceDiagnostic = { kind: audit.kind, reason: audit.reason, draft_excerpt: cut.slice(0, 300), ...(audit.segments ? { rejected_segments: audit.segments } : {}) };
     const priceTemplate = typeof priceFallback === 'string' ? priceFallback.trim() : '';
-    // Valor cadastrado de cada serviço citado nos trechos reprovados: com ele a reescrita responde ao pedido de preço com o
-    // número oficial, em vez de tirar o valor (a pessoa perguntou "quanto custa?" e ficava sem resposta).
-    const officialPricesFor = segments => [...new Set((segments || []).map(segment => segment.service_id).filter(Boolean))]
-      .map(id => priceCatalog && priceCatalog.get(id)).filter(item => item && Number.isFinite(item.amount_cents) && item.amount_cents > 0)
-      .map(item => ({ servico: item.name, tipo: item.price_type === 'from' ? 'a partir de' : 'fixo',
-        valor: 'R$ ' + new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(item.amount_cents / 100) }));
     // Reparo que corrige só a afirmação de preço e preserva o resto; passa de novo pelo guarda. O template é o último recurso técnico.
     const priceReply = await compose(
-      'O rascunho anterior (rascunho_anterior) tinha uma afirmação de preço que o sistema não conseguiu confirmar no catálogo oficial. Reescreva-o preservando todo o conteúdo que não for preço, inclusive a resposta a outras perguntas. Só informe o valor oficial do serviço exato se a pessoa pediu preço na mensagem atual, usando exatamente o valor e o tipo (fixo ou a partir de) de valores_oficiais; caso contrário, retire o preço e conduza ao próximo passo do atendimento. Se o valor pedido não tiver fonte segura, diga com naturalidade que a equipe o confirma.',
+      'O rascunho anterior (rascunho_anterior) tinha uma afirmação de preço que o sistema não conseguiu confirmar no catálogo oficial. Reescreva-o preservando todo o conteúdo que não for preço, inclusive a resposta a outras perguntas. Só informe o valor oficial do serviço exato se a pessoa pediu preço na mensagem atual, usando exatamente o valor e o tipo (fixo ou a partir de) de valores_oficiais e, na mesma frase do valor, o nome do serviço exatamente como em valores_oficiais.servico; caso contrário, retire o preço e conduza ao próximo passo do atendimento. Se o valor pedido não tiver fonte segura, diga com naturalidade que a equipe o confirma.',
       // Auditor sem resposta (falha técnica) não é preço errado: o texto final pede, com simpatia, que a pessoa repita.
       () => {
         const retryTemplate = typeof priceRetryFallback === 'string' ? priceRetryFallback.trim() : '';

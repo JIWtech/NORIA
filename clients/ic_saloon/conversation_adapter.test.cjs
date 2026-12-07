@@ -422,6 +422,25 @@ test('resposta informativa passa, e a guarda de preço usa só o preço oficial 
   assert.deepEqual(repairedPrice.diagnostics.adapter_trail, ['claims_booking', 'repair_price_rejected', 'repair_price_rejected']);
 });
 
+// Gemini real (Arte Bronze, 06/12, complexo_preco_picado_manutencao): a reescrita repetia "a manutenção dela" e o preço certo
+// era reprovado de novo, porque a nova tentativa só sabia que "a tentativa anterior não pôde ser usada".
+test('reescrita depois de preço reprovado recebe o nome e o valor oficiais', async () => {
+  const draft = 'Bem-vindo! O corte custa R$ 140,00.';
+  const vague = 'Ele custa R$ 140,00.';
+  const named = 'O Corte custa R$ 140,00.';
+  const segment = text => [{ kind: 'catalog_price', text, service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false }];
+  const result = await run({ ...priceQuestion, draft, repairs: [vague, named], priceReport: segment,
+    verdict: body => ({ ...okVerdict, style_violation: body.draft === draft }) });
+  assert.equal(result.text, named);
+  assert.ok(result.diagnostics.adapter_trail.includes('repair_price_rejected'));
+  const first = result.generations[1].at(-1).text;
+  const second = result.generations[2].at(-1).text;
+  assert.doesNotMatch(first, /valores_oficiais/);
+  assert.ok(second.includes('"servico":"Corte"'), second);
+  assert.ok(second.includes('"valor":"R$ 140,00"'));
+  assert.match(second, /na mesma frase do valor, o nome do serviço exatamente como em valores_oficiais\.servico/);
+});
+
 test('preço reprovado: o reparo corrige só a afirmação de preço e preserva o resto; o auditor indisponível é diagnosticado à parte', async () => {
   const draft = 'O corte custa R$ 50,00. Amanhã atendemos até as 18h.';
   const fixed = 'O Corte custa R$ 140,00. Amanhã atendemos até as 18h.';
@@ -437,6 +456,7 @@ test('preço reprovado: o reparo corrige só a afirmação de preço e preserva 
   const instruction = repaired.generations.at(-1).at(-1).text;
   assert.ok(instruction.includes('Amanhã atendemos até as 18h.'), 'o rascunho vai ao reparo para preservar o resto');
   assert.match(instruction, /valor oficial do serviço exato se a pessoa pediu preço/);
+  assert.match(instruction, /na mesma frase do valor, o nome do serviço exatamente como em valores_oficiais\.servico/);
   // Diagnóstico: motivo, trecho do rascunho da IA e segmentos reprovados.
   const audit = repaired.diagnostics.adapter_price_audit;
   assert.equal(audit.kind, 'rejected');
