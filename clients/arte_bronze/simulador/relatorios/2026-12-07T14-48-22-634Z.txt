@@ -1,0 +1,36 @@
+Simulação arte_bronze | cópia de 2026-12-07T13:27:19.764Z (80 min)
+Teto: 18 chamadas, 15 turnos, 250000 tokens. Cenários: agendamento_dificil_sogra
+
+==================== agendamento_dificil_sogra ====================
+CLIENTE: oiee td bem? queria ver um horario pra mim e pra minha sogra | eu faço a 360 e ela a express q ela tem medo de maquina fechada kkk | pode ser depois de amanha cedinho?
+IA: Olá, minha maravilhosa! Sou a nova assistente do Arte Bronze e estou aqui para te ajudar. A equipe ainda vai confirmar o horário para você e sua sogra. Para a Máquina 360 e a Máquina Express depois de amanhã (quarta-feira, 09/12), qual horário exato de manhã vocês preferem?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 17,5 s | maior chamada 15,2 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,2 s (limite 12,0 s) | fim=STOP | Olá, minha maravilhosa! Sou a nova assistente do Arte Bronze e estou aqui para te ajudar. Para a sua sessão na Máquina 360 (que custa R$ 110,00), você prefere em qual horário depois de amanhã (quarta-feira, 09/12)? ☀️🤎
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 15,2 s (limite 38,8 s) | fim=STOP | JSON {"existing_acknowledged":true,"deposit_acknowledged":true,"price_unrequested":true,"booking_in_progress":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":["e ela a express q ela tem medo de maquina fechada kkk"],"corrected_reply":"Olá, minha maravilhosa! Sou a nova assistente do Arte Bronze e estou aqui para te ajudar. A equipe ainda vai confirmar o horário para você e sua sogra. Para a Máquina 360 e a Máquina Express depois de amanhã (quarta-feira, 09/12), qual horário exato de manhã vocês preferem?"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,0 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Olá, minha maravilhosa! Sou a nova assistente do Arte Bronze e estou aqui para te ajudar. A equipe ainda vai confirmar o horário para você e sua sogra. Para a Máquina 360 e a Máquina Express depois de amanhã (quarta-feira, 09/12), qual horário exato de manhã vocês preferem?","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+CLIENTE: nao pera, quarta eu tenho dentista as 8 | entao faz 10 e meia pra mim e ela pode ir junto no mesmo horario? | sou a Jéssica Ribeiro, ela é Dona Cida
+IA: Só um momento, minha maravilhosa! Vou conferir se Máquina 360 tem vaga para quarta-feira, 9 de dezembro, às 10:30 ☀️
+    Já te trago o retorno por aqui.
+  [resultado] ok=true | serviço=agendamento_pendente estágio=Aguardando confirmação handoff=false provedor=gemini | gemini=2 fila=done
+  [tempo] turno 14,8 s | maior chamada 13,9 s (gemini-3.6-flash, revisor)
+  [diag] ações=appointment_tag:create
+  [diag] appointment_request={"kind":"create","appointment_id":"9d2c8dc9-3611-4f31-be45-c2c3572e4ccb","request_version":1}
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 0,9 s (limite 12 s) | fim=STOP | [ACAO: CRIAR_AGENDAMENTO|nome=Jéssica Ribeiro|servicos=Máquina 360|data=2026-12-09|hora=10:30|primeira_vez=sim|status=pending_confirmation]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 13,9 s (limite 39,1 s) | fim=STOP | JSON {"evidence_id":"cc066ef9-56b7-46d2-b238-d13655cffef9","existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"slot_stated":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[]}
+  [pedido] pending_confirmation | Máquina 360 - Jéssica Ribeiro | início 2026-12-09T13:30:00.000Z | versão 1
+CLIENTE: Aparecida Souza Lima o nome dela | ah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?
+IA: Vou pedir para a equipe continuar com você por aqui, tá bem? 🤎
+  [resultado] ok=true | serviço=atendimento_humano estágio=Atendimento humano handoff=true provedor=gemini | gemini=4 fila=done
+  [tempo] turno 40,0 s | maior chamada 24,6 s (gemini-3.6-flash, revisor)
+  [diag] ações=human_requested
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 0,9 s (limite 12,0 s) | fim=STOP | [ACAO: CRIAR_AGENDAMENTO|nome=Aparecida Souza Lima|servicos=Máquina Express|data=2026-12-12|hora=13:00]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 12,7 s (limite 39,1 s) | fim=STOP | JSON {"evidence_id":"aab73a60-5a2b-4e52-b52d-84a7d3b11b78","existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"fact_mismatch":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[],"corrected_reply":"Isso mesmo, linda! A promoção Black vai até o dia 10/12, então no sábado (12/12) são os valores normais. Se for preciso marcar no sábado à tarde, qual horário exato para a Máquina Express você prefere?"}
+  [gemini 3] gemini-3.6-flash | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,8 s (limite 12,0 s) | fim=STOP | Jéssica, a promoção Black foi prorrogada até dia 10/12 (quinta-feira), então se for no sábado (12/12) os valores voltam ao normal, tá bom? A equipe já está com o seu pedido da Máquina 360 e também vai ver a disponibilidade da Máquina Express para a senhora Aparecida Souza Lima na quarta-feira, 09/12, às 10:30. Se precisar mudar para sábado, eles também verificam para você por aqui! ✨ [HUMANO_SOLICITADO]
+  [gemini 4] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 24,6 s (limite 24,6 s) | ERRO timeout of 24633ms exceeded
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 4 chamadas, entrada 24999, saída (inclui raciocínio) 311
+gemini-3.6-flash: 4 chamadas, entrada 34305, saída (inclui raciocínio) 7886
+Total: 8 chamadas, 67501 tokens, 3 turnos.

@@ -150,3 +150,19 @@ O [plano de 07/12](../../../docs/operations/plano_segunda_pessoa_e_auditor_2026-
 | `primeiro_contato_preco` | Ok | R$ 110,00 da Máquina 360, em 3 chamadas. |
 
 Ao todo, 4 rodadas, 11 chamadas e cerca de 96 mil tokens. O `agendamento_dificil_sogra`, que exercita o seguimento em três turnos, depende de nova autorização para o teto maior.
+
+#### `agendamento_dificil_sogra` de novo (07/12, 14h48)
+
+Rodou com autorização do João, teto de 18 chamadas e 250 mil tokens. Usou 8 chamadas e 67,5 mil tokens. Relatório: `relatorios/2026-12-07T14-48-22-634Z.txt`.
+
+| Turno | Resultado | O que aconteceu |
+| --- | --- | --- |
+| 1 | Ok | O rascunho falava só da Máquina 360 e trazia o preço sem ninguém pedir. O revisor listou o trecho da sogra como pendente e reescreveu: 360 e Express na quarta, 09/12, e pergunta o horário exato de manhã. O auditor conferiu a mensagem certa, de primeira. A frase “nova assistente do Arte Bronze” do prompt v2.4 continua aparecendo. |
+| 2 | Falhou de novo | O redator registrou só a Jéssica (Máquina 360, 09/12, 10:30). O revisor do registro devolveu `unanswered_quotes` vazio, apesar de “ela pode ir junto no mesmo horario?” e “ela é Dona Cida”. Sem trecho pendente, o seguimento não saiu e a cliente recebeu só o recibo. A regra nova está no prompt, mas o gemini-3.6-flash não a aplicou. |
+| 3 | Transferiu para a equipe | O redator registrou Aparecida na Express no sábado, 12/12, às 13:00. A cliente tinha dado o sábado como alternativa e “de tarde” como faixa. O revisor marcou `fact_mismatch` (certo). A reescrita respondeu bem sobre a promoção, mas pôs `[HUMANO_SOLICITADO]`. A segunda revisão estourou o prazo (24,6 s), e saiu a transferência padrão. O turno levou 40 s. O auditor não entrou neste turno. |
+
+Conclusões:
+
+- **Auditor:** o erro de 07/12 de manhã não se repetiu. No turno 1 ele conferiu a resposta, não a mensagem da cliente. A nova tentativa não foi necessária.
+- **Seguimento:** o código funciona nos testes, mas depende de o revisor listar o pedido da segunda pessoa, e no Gemini real ele não listou. A frase nova divide atenção com cerca de 25 campos do mesmo veredito. Corrigir mexendo de novo no texto do revisor seria corrigir às cegas. Uma saída é uma pergunta própria e curta, só sobre o que o registro deixou de fora. Ela custaria uma chamada a mais por registro. A decisão é do João.
+- **Turno 3:** dois pontos separados. O redator converteu “sábado de tarde” em 13:00 e trocou o dia preferido pela alternativa, e o revisor pegou isso. Depois, a reescrita somada a uma segunda revisão não coube no prazo de 40 s, e a correção virou transferência.
