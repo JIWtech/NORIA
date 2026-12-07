@@ -23,7 +23,8 @@ const core = [
   'const helpers = this.helpers;',
   'for (const options of $json.calls) await helpers.httpRequest(options);',
   'const response = await helpers.httpRequest($json.modelRequest);',
-  'return { response, diagnostics: helpers.salonAdapterDiagnostics() };',
+  // followUp: o seguimento que o motor juntaria ao recibo de um pedido gravado (null quando o adaptador não oferece a leitura).
+  "return { response, diagnostics: helpers.salonAdapterDiagnostics(), followUp: typeof helpers.salonCreationFollowUp === 'function' ? helpers.salonCreationFollowUp() : null };",
 ].join('\n');
 
 const base = 'https://db.test';
@@ -166,7 +167,8 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
       : repairs[Math.min(repairIndex++, repairs.length - 1)];
     return typeof next === 'string' ? reply(next) : reply(next.text, next.finishReason);
   } } }, scope, { SUPABASE_URL: base });
-  return { text: output.response.candidates[0].content.parts[0].text, diagnostics: output.diagnostics, requests, reviews, generations, audits, rpcCalls };
+  return { text: output.response.candidates[0].content.parts[0].text, diagnostics: output.diagnostics, followUp: output.followUp,
+    requests, reviews, generations, audits, rpcCalls };
 }
 
 test('ação de registro só é liberada com evidência do cliente e sem pendências; o texto final é só a tag', async () => {
@@ -487,6 +489,68 @@ test('pedido sem resposta com passagem necessária: a correção mantém a passa
   assert.ok(result.text.startsWith('O Corte custa R$ 140,00.'), result.text);
   assert.ok(result.text.endsWith(handoff));
   assert.equal(result.text.split('[HUMANO_SOLICITADO]').length, 2);
+});
+
+// Registro que deixa de fora o pedido para outra pessoa (Gemini real 07/12, Arte Bronze: a sogra sumia depois do recibo).
+const companion = 'minha mãe pode ir junto no mesmo horário?';
+const followText = 'Para a sua mãe, me passa o nome completo dela que eu registro o pedido dela separado?';
+const companionVerdict = body => (body.booking ? { ...withEvidence, unanswered_quotes: [companion] } : okVerdict);
+
+test('registro que deixa a outra pessoa de fora: o seguimento do Gemini vai ao motor, e a resposta continua só a marcação', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText] });
+  assert.equal(result.text, tag);
+  assert.equal(result.followUp, followText);
+  assert.equal(result.diagnostics.adapter_outcome, 'creation_allowed');
+  assert.ok(result.diagnostics.adapter_trail.includes('creation_follow_up'));
+  const guidance = result.generations.at(-1).map(part => part.text).join(' ');
+  assert.ok(guidance.includes(companion));
+  assert.match(guidance, /pedido_registrado/);
+});
+
+test('registro sem nada de fora: nenhum seguimento e nenhuma geração a mais', async () => {
+  const result = await run();
+  assert.equal(result.followUp, '');
+  assert.equal(result.generations.length, 1);
+});
+
+test('seguimento que afirma o registro da outra pessoa é descartado e o recibo sai sozinho', async () => {
+  const result = await run({ currentText: 'E ' + companion, repairs: ['Já registrei a sua mãe também!'],
+    verdict: body => (body.booking ? companionVerdict(body) : { ...okVerdict, claims_registration: true }) });
+  assert.equal(result.text, tag);
+  assert.equal(result.followUp, '');
+});
+
+test('trecho do revisor que não está na mensagem atual não gera seguimento', async () => {
+  const result = await run({ verdict: body => (body.booking ? { ...withEvidence, unanswered_quotes: ['quero cancelar'] } : okVerdict) });
+  assert.equal(result.followUp, '');
+  assert.equal(result.generations.length, 1);
+});
+
+test('seguimento sai sem marcações', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText + ' [HUMANO_SOLICITADO]'] });
+  assert.equal(result.followUp, followText);
+});
+
+test('sem tempo para o seguimento, o recibo sai sozinho', async () => {
+  const realNow = Date.now;
+  let clock = realNow.call(Date);
+  Date.now = () => clock;
+  try {
+    // A revisão do registro "demora" 31 s: restam 9 s, menos que REPAIR_MIN_MS (10 s).
+    const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText],
+      onRequest: options => { if (isReviewRequest(options)) clock += 31000; } });
+    assert.equal(result.text, tag);
+    assert.equal(result.followUp, '');
+    assert.ok(result.diagnostics.adapter_trail.includes('repair_no_time'));
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('revisor do registro recebe a regra de unanswered_quotes para o que o registro não cobre', async () => {
+  const result = await run();
+  const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
+  assert.match(system, /Na conferência de um registro \(com booking\), liste em unanswered_quotes/);
 });
 
 test('revisor recebe o campo unanswered_quotes no contrato', async () => {
