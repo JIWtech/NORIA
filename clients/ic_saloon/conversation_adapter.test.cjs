@@ -637,6 +637,38 @@ test('pergunta do registro: modelo do atendimento, JSON, limite de saída e o te
   assert.match(check.body.system_instruction.parts[0].text, /nunca copie dele/);
 });
 
+// Registro com dia ou horário que a pessoa não disse (Gemini real 07/12, 14h48: sábado 13:00 no lugar da quarta 10:30).
+const slotCorrection = 'Para a sua mãe, posso registrar o Corte na quarta, às 10:30?';
+const slotVerdict = extra => body => (body.booking ? { ...withEvidence, slot_stated: false, corrected_reply: slotCorrection, ...extra } : okVerdict);
+
+test('registro com dia ou horário não dito: a correção do revisor do registro sai sem reescrita nem nova revisão', async () => {
+  const result = await run({ verdict: slotVerdict() });
+  assert.equal(result.text, slotCorrection);
+  assert.equal(result.diagnostics.adapter_outcome, 'review_correction');
+  assert.deepEqual(result.diagnostics.adapter_trail, ['slot_unstated', 'review_correction_sent']);
+  assert.equal(result.reviews.length, 1);
+  assert.equal(result.generations.length, 1);
+});
+
+test('correção do revisor do registro com marcação de ação é descartada e segue a reescrita', async () => {
+  const result = await run({ verdict: slotVerdict({ corrected_reply: slotCorrection + ' [ACAO: CRIAR_AGENDAMENTO|nome=Ana Souza]' }) });
+  assert.equal(result.text, repairText);
+  assert.ok(result.diagnostics.adapter_trail.includes('review_correction_invalid'));
+});
+
+test('correção do revisor do registro só vale para dia ou horário não dito', async () => {
+  const result = await run({ verdict: body => (body.booking ? { ...withEvidence, recipient_assumed: true, corrected_reply: slotCorrection } : okVerdict) });
+  assert.equal(result.text, repairText);
+  assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'));
+});
+
+test('revisor do registro recebe a regra de corrected_reply quando o registro não sai', async () => {
+  const result = await run();
+  const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
+  assert.match(system, /Na conferência de um registro \(com booking\) em que slot_stated é false, escreva em corrected_reply/);
+  assert.doesNotMatch(system, /Sem problema ou sem rascunho, use texto vazio/);
+});
+
 test('revisor recebe o campo unanswered_quotes no contrato', async () => {
   const result = await run({ draft: 'Tudo bem? Como posso ajudar?', verdict: okVerdict });
   const review = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;

@@ -326,7 +326,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
           'Em unanswered_quotes liste cada pergunta ou pedido da mensagem atual do cliente (current) que o rascunho deixou sem resposta, copiando o trecho literalmente, sem alterar nada. Conta como sem resposta: não responder; responder só outra parte da mensagem; deixar para a equipe algo que o catálogo ou salon_rules respondem (preço cadastrado, sinal, pagamento, diferença entre serviços, regra de cancelamento); ignorar um pedido de marcar com dia ou horário. Não conta: cumprimento, agradecimento, comentário sem pergunta, o que o rascunho segue pedindo o dado que falta para marcar e o que o rascunho passa para a equipe por um dos casos em que salon_rules mandam passar. Sem rascunho e sem booking, ou sem nada assim, use lista vazia.',
           'Na conferência de um registro (com booking), liste em unanswered_quotes os trechos da mensagem atual que pedem algo que o registro de booking não cobre, como serviço, dia ou horário para outra pessoa ou outra pergunta; o próprio registro (nome, serviço, dia e hora de booking) não entra.',
-          'Em corrected_reply, quando o rascunho tem algum problema pelos critérios acima (allowed false ou qualquer campo que aponte problema), escreva a resposta completa corrigida para enviar à pessoa: mantenha o tom e o que estava certo, corrija só os problemas, siga salon_rules e calendar, não use marcação de ação e termine com [HUMANO_SOLICITADO] somente se a passagem para a equipe for necessária pelos critérios de handoff_unneeded e unsupported_denial. Essa resposta é revisada de novo antes de sair. Sem problema ou sem rascunho, use texto vazio.',
+          'Em corrected_reply, quando o rascunho tem algum problema pelos critérios acima (allowed false ou qualquer campo que aponte problema), escreva a resposta completa corrigida para enviar à pessoa: mantenha o tom e o que estava certo, corrija só os problemas, siga salon_rules e calendar, não use marcação de ação e termine com [HUMANO_SOLICITADO] somente se a passagem para a equipe for necessária pelos critérios de handoff_unneeded e unsupported_denial. Essa resposta é revisada de novo antes de sair. Sem problema, ou sem rascunho fora da conferência de registro descrita a seguir, use texto vazio.',
+          'Na conferência de um registro (com booking) em que slot_stated é false, escreva em corrected_reply a mensagem à pessoa no lugar do registro, sem marcação de ação e sem dizer que registrou, anotou ou confirmou: responda o que a mensagem atual pergunta; se a pessoa já disse ou aceitou na conversa dia e horário exatos para esse serviço e essa pessoa, pergunte se pode registrar nesse dia e horário; se ainda não disse, pergunte qual dia e horário ficam bons, sem sugerir.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
@@ -677,8 +678,10 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Leitura do revisor sobre o rascunho (handoff_unneeded): a mensagem atual não precisa da equipe. Com ela, a reescrita
     // de qualquer motivo vai sem a passagem (Gemini real 04/12, caso Camila: reprovação por estilo levava a passagem junto).
     let handoffUnneeded = false;
-    // Resposta corrigida pelo revisor do rascunho (corrected_reply), usada como primeira tentativa da reescrita.
+    // Resposta corrigida pelo revisor do rascunho (corrected_reply), usada como primeira tentativa da reescrita. No registro,
+    // vale só quando o dia ou o horário não foram ditos pela pessoa (slot_unstated).
     let reviewCorrection = '';
+    const correctionOf = verdict => (typeof verdict?.corrected_reply === 'string' ? verdict.corrected_reply.trim().slice(0, 4000) : '');
     // Cada geração principal começa sem seguimento: só o registro desta geração pode deixar um.
     creationFollowUp = '';
     let priceRequestQuote = '';
@@ -1001,6 +1004,9 @@ function createSalonHelpers(helpers, input, env, profile) {
       // Dia e horário precisam ter sido ditos ou aceitos pela pessoa. Vale também para os atalhos de nome abaixo, que dispensam
       // a aprovação geral: sem esta checagem, só o nome completo bastava e o modelo inventava dia e hora no registro.
       if (verdict.slot_stated !== true) {
+        // A correção que o revisor do registro escreveu sai sem reescrita nem segunda revisão (Gemini real 07/12, 14h48: a
+        // reescrita e a revisão dela estouraram o prazo de 40 s e a pessoa recebeu a transferência padrão).
+        reviewCorrection = correctionOf(verdict);
         return fallback('slot_unstated', 'Nada foi registrado. A pessoa ainda não disse nem aceitou o dia e o horário exatos. Agradeça o dado recebido e pergunte, em uma frase curta, qual dia e horário ficam bons, citando o serviço conversado. Não sugira dia nem horário.');
       }
       // Nome que não é nome de pessoa (ex.: uma instrução escrita no lugar do nome): não registra e pede o nome real.
@@ -1065,7 +1071,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     if (/\[HUMANO_SOLICITADO\]/iu.test(draft) && !visibleText(draft)) return fallback('empty_handoff');
     const verdict = await review(options, draft, null, current, [], identityContext);
     handoffUnneeded = draftHandoff && verdict?.handoff_unneeded === true;
-    reviewCorrection = typeof verdict?.corrected_reply === 'string' ? verdict.corrected_reply.trim().slice(0, 4000) : '';
+    reviewCorrection = correctionOf(verdict);
     priceRequestQuote = typeof verdict?.price_request_quote === 'string' ? verdict.price_request_quote : '';
     // Pediu a lista de serviços (leitura do revisor) e o rascunho não usou a tag do catálogo: a IA escrevia a lista ela mesma
     // (sem categorias) ou prometia a lista sem mandar. Fica só a abertura (texto antes do primeiro item) e entra a tag; o
