@@ -352,3 +352,97 @@ test('trava de laço com falha na contagem não bloqueia o atendimento (falha ab
     assert.equal(await pipelineLoopGuardTrip({ tenant: { id: T } }, []), null);
   }
 });
+
+// ---- Caminho padrão em texto livre (runTurn sem canonical_v2) ----------------------------------------------------------
+// 02/12, noria: a IA respondeu 9 vezes ao robô de uma operadora (template, botões e menus) até ela mesma encaminhar.
+// A resposta em texto livre não traz contact_context; a checagem é uma interpretação curta, só com indício técnico.
+const DEFAULT_CHECK = ['defaultPathAutomatedContact', 'defaultPathAutomatedContactHints', 'pipelineWithContactContext', 'pipelineSemanticMessage',
+  'pipelineLoopGuardConfig', 'pipelineContactRepetition', 'pipelineAutomatedContact', 'pipelineRecentlyIgnoredBusinesses', 'groundingAutomatedContactVerdict'];
+function defaultCheck({ messages, history = [], value, settings = {}, geminiError = null } = {}) {
+  const log = { gemini: [] };
+  const core = loadCore(DEFAULT_CHECK, {
+    turn: { messages, token: 'tok-1' }, normalizeText, audioHistoryText: row => row.message_text || '',
+    settingsFor: () => ({ ai_model: 'gemini-fixture', system_prompt: 'persona do tenant', ...settings }),
+    servicesGeminiJson: async (context, label, input, schema, rules, options = {}) => {
+      log.gemini.push({ label, input, schema, rules, options });
+      if (geminiError) throw new Error(geminiError);
+      return { value: { contact_context: value }, model: options.model, usage: { totalTokenCount: 10 } };
+    },
+  });
+  return { log, run: () => core.defaultPathAutomatedContact({ tenant: { id: T, name: 'NORIA' } }, history), hints: core.defaultPathAutomatedContactHints };
+}
+const TEMPLATE = [{ event_id: 'm1', text: 'Este é o canal oficial da Claro. A sua linha foi cancelada por falta de recarga.', raw: { content_type: 'template' } }];
+const claroProof = minutes => ({ id: 'ig' + minutes, direction: 'outbound', sender_type: 'system', ai_provider: 'automated_contact_ignored',
+  created_at: minutesAgo(minutes), raw_payload: { contact_context: { contract: 'noria_semantic_contact_ignore_v1', kind: 'external_automated_contact',
+    other_business: 'Claro', evidence_ids: ['x1'], quoted_or_forwarded: false, contains_customer_request: false } } });
+
+test('caminho padrão: conversa comum, sem indício técnico de automação, não chama o Gemini a mais', async () => {
+  const h = defaultCheck({ messages: [{ event_id: 'm1', text: 'Oi, quero saber como funciona a plataforma', raw: { content_type: 'text' } }], value: automated(['m1']) });
+  assert.equal(await h.run(), null);
+  assert.equal(h.log.gemini.length, 0);
+});
+
+test('caminho padrão: indícios técnicos são o formato da mensagem, a automação já ignorada e o texto repetido', () => {
+  const { hints } = defaultCheck({ messages: [] });
+  const text = { repeated_messages: 0, current_messages_repeated: false, window_minutes: 30 };
+  for (const format of ['template', 'buttons', 'list', 'interactive']) {
+    assert.deepEqual(hints([{ event_id: 'm1', text: 'x', raw: { content_type: format } }], text, []), ['automated_format'], format);
+  }
+  for (const format of ['text', 'audio', 'image', 'sticker', 'document', '']) {
+    assert.deepEqual(hints([{ event_id: 'm1', text: 'x', raw: { content_type: format } }], text, []), [], format);
+  }
+  assert.deepEqual(hints([{ event_id: 'm1', text: 'x', raw: {} }], { ...text, current_messages_repeated: true }, []), ['repeated_text']);
+  assert.deepEqual(hints([{ event_id: 'm1', text: 'x', raw: {} }], text, ['Claro']), ['recently_ignored']);
+});
+
+test('caminho padrão: template de outra empresa vira veredito com o mesmo contrato dos pipelines, sem a persona do tenant', async () => {
+  const h = defaultCheck({ messages: TEMPLATE, value: automated(['m1']), settings: { semantic_model: 'gemini-interpretacao' } });
+  const out = await h.run();
+  assert.equal(out.verdict.contract, 'noria_semantic_contact_ignore_v1');
+  assert.equal(out.verdict.other_business, 'Claro');
+  assert.equal(out.model, 'gemini-interpretacao');
+  assert.equal(h.log.gemini.length, 1);
+  const call = h.log.gemini[0];
+  assert.equal(call.label, 'default_contact_context');
+  assert.equal(call.options.persona, false, 'só classifica: nada do prompt de atendimento');
+  assert.equal(call.options.model, 'gemini-interpretacao', 'modelo de interpretação do tenant, aceito pela RPC');
+  assert.deepEqual(call.schema.required, ['contact_context']);
+  assert.ok(call.rules.some(rule => /contact_context/.test(rule)));
+  assert.equal(call.input.own_business, 'NORIA');
+  assert.deepEqual(call.input.current_message_ids, ['m1']);
+  assert.deepEqual(call.input.customer_messages.filter(m => m.scope === 'current').map(m => m.content_type), ['template']);
+  assert.deepEqual(out.diagnostic.hints, ['automated_format']);
+});
+
+test('caminho padrão: continuação sem o nome da empresa é ignorada pela prova recente', async () => {
+  const messages = [{ event_id: 'm1', text: 'Desculpe, não entendi. Para responder, selecione uma das opções.', raw: { content_type: 'text' } }];
+  const h = defaultCheck({ messages, history: [claroProof(1)], value: automated(['m1']) });
+  const out = await h.run();
+  assert.equal(out.verdict.other_business, 'Claro');
+  assert.deepEqual(h.log.gemini[0].input.recently_ignored_businesses, ['Claro']);
+  assert.deepEqual(out.diagnostic.hints, ['recently_ignored']);
+});
+
+test('caminho padrão: cliente real, veredito sem prova, modelo recusado ou falha seguem para a resposta normal', async () => {
+  const customerOut = await defaultCheck({ messages: TEMPLATE, value: customer }).run();
+  assert.equal(customerOut.verdict, null);
+  assert.equal(customerOut.diagnostic.kind, 'customer');
+  const ungrounded = await defaultCheck({ messages: TEMPLATE, value: automated(['m1'], { other_business: 'Vivo' }) }).run();
+  assert.equal(ungrounded.verdict, null);
+  const refused = await defaultCheck({ messages: TEMPLATE, value: automated(['m1']), settings: { ai_model: '' } }).run();
+  assert.equal(refused.verdict, null);
+  const failed = await defaultCheck({ messages: TEMPLATE, value: automated(['m1']), geminiError: 'SERVICES_GEMINI_INCOMPLETE' }).run();
+  assert.equal(failed.verdict, null, 'falha aberta: o atendimento segue');
+  assert.equal(failed.diagnostic.failure, 'SERVICES_GEMINI_INCOMPLETE');
+});
+
+test('caminho padrão: a checagem roda depois do áudio e do sinal pago, só sem canonical_v2, e o veredito encerra pela RPC', () => {
+  const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const runTurn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name.text === 'runTurn').getText(ast);
+  const audio = runTurn.indexOf('await transcribeTurnAudio(context);');
+  const paid = runTurn.indexOf('if (isPaymentSignalPaidText(rawText, context))');
+  const check = runTurn.indexOf('const contactCheck = grounded ? null : await defaultPathAutomatedContact(context, history);');
+  const ignore = runTurn.indexOf('if (contactCheck?.verdict) return ignoreAutomatedContact(context, { model: contactCheck.model, ignored_contact: contactCheck.verdict });', check);
+  const gemini = runTurn.indexOf('await callGemini(');
+  assert.ok(audio > 0 && paid > audio && check > paid && ignore > check && gemini > ignore, 'ordem: áudio → sinal pago → checagem → Gemini');
+});

@@ -4708,6 +4708,56 @@ function pipelineSemanticMessage(item, extra = {}) {
   return { id: item.event_id, text: item.text, scope: 'current', content_type: contentType, ...extra };
 }
 
+// ---- Contato automático no caminho padrão em texto livre (runTurn sem canonical_v2) --------------------------------------
+// A resposta em texto livre não traz contact_context, então a checagem é uma interpretação curta à parte, sem a persona do
+// tenant. Para não custar em todo turno, só roda com indício técnico (parsing do canal, não semântica): mensagem atual num
+// formato que pessoas não enviam pelo aplicativo, automação já ignorada nesta conversa há poucos minutos, ou o contato
+// repetindo textos idênticos. Caso real (02/12, noria): a IA respondeu 9 vezes ao robô de uma operadora (template, botões
+// e menus) até ela mesma encaminhar para a equipe.
+function defaultPathAutomatedContactHints(messages = [], repetition = {}, recentlyIgnored = []) {
+  const automatedFormats = ['template', 'buttons', 'list', 'interactive'];
+  return [
+    ...(messages.some(item => automatedFormats.includes(String(item?.raw?.content_type || '').toLowerCase())) ? ['automated_format'] : []),
+    ...(repetition?.current_messages_repeated === true ? ['repeated_text'] : []),
+    ...(recentlyIgnored.length ? ['recently_ignored'] : []),
+  ];
+}
+
+// Devolve null sem indício; senão { verdict, model, diagnostic }. O veredito passa pelas mesmas salvaguardas dos pipelines
+// (pipelineAutomatedContact) e quem chama encerra o turno pela RPC. Falha da chamada é aberta: o atendimento segue.
+async function defaultPathAutomatedContact(context, history = []) {
+  const messages = turn?.messages || [];
+  const repetition = pipelineContactRepetition(history, messages, pipelineLoopGuardConfig(context).window_minutes);
+  const recentlyIgnored = pipelineRecentlyIgnoredBusinesses(history, repetition.window_minutes);
+  const hints = defaultPathAutomatedContactHints(messages, repetition, recentlyIgnored);
+  if (!hints.length) return null;
+  const settings = settingsFor(context);
+  const currentIds = new Set(messages.map(item => item.event_id));
+  const sessionMessages = history.filter(row => row?.direction === 'inbound' && row?.sender_type === 'contact' && row?.ai_provider !== 'buffer' && !currentIds.has(row.id))
+    .slice(-6).map(row => ({ id: row.id, text: audioHistoryText(row), scope: 'session' })).filter(row => row.text);
+  const contract = pipelineWithContactContext({ type: 'OBJECT', properties: {}, required: [] }, [
+    'Você não responde ao contato: só classifica quem escreveu as mensagens de scope current numa conversa de WhatsApp com a empresa own_business. Mensagens de scope session e assistant_context são apenas contexto.',
+  ]);
+  const diagnostic = { contract: 'noria_default_contact_check_v1', hints, kind: null, unconfirmed: null, failure: null };
+  try {
+    const generated = await servicesGeminiJson(context, 'default_contact_context', {
+      own_business: context?.tenant?.name || '', current_message_ids: [...currentIds],
+      customer_messages: [...sessionMessages, ...messages.map(item => pipelineSemanticMessage(item))],
+      assistant_context: history.filter(row => row?.direction === 'outbound' && row?.sender_type === 'assistant' && row?.message_text)
+        .slice(-3).map(row => audioHistoryText(row)),
+      contact_repetition: repetition, recently_ignored_businesses: recentlyIgnored,
+    }, contract.schema, contract.rules, { persona: false, thinkingBudget: 256, maxOutputTokens: 1024, model: settings.semantic_model || settings.ai_model || '' });
+    const contactContext = generated.value?.contact_context;
+    diagnostic.kind = ['customer', 'external_automated_contact', 'uncertain'].includes(contactContext?.kind) ? contactContext.kind : null;
+    const automated = pipelineAutomatedContact(contactContext, context, repetition, history, generated.model);
+    diagnostic.unconfirmed = automated.unconfirmed;
+    return { verdict: automated.verdict, model: generated.model, diagnostic };
+  } catch (error) {
+    diagnostic.failure = String(error?.message || error).slice(0, 120);
+    return { verdict: null, model: null, diagnostic };
+  }
+}
+
 // Trava de laço: se a IA já respondeu muitas vezes na mesma conversa dentro da janela, ela pausa sem gastar tokens e a
 // conversa fica com a equipe. É a última proteção (a interpretação pode errar); limites por tenant em
 // settings.conversation_loop_guard. Dois limites: com o contato repetindo textos idênticos (robô), 10 respostas bastam;
@@ -16974,6 +17024,10 @@ async function runTurn() {
     const sent = await sendChannelMessage(context, paymentSignalAckMessage(context), event);
     await complete('done'); return { ok: true, handoff: true, ...sent };
   }
+  // Contato automático de outra empresa no texto livre; o canonical_v2 classifica na própria resposta (callGroundedGemini).
+  const contactCheck = grounded ? null : await defaultPathAutomatedContact(context, history);
+  if (contactCheck?.verdict) return ignoreAutomatedContact(context, { model: contactCheck.model, ignored_contact: contactCheck.verdict });
+  if (contactCheck) event.raw_payload = { ...(event.raw_payload || {}), automated_contact_check: contactCheck.diagnostic };
 
   const requestConfig = appointmentRequestConfig(context);
   const contextualBooking = requestConfig?.valid && requestConfig.reply_mode === 'contextual';
