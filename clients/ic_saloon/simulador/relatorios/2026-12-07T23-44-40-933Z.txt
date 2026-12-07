@@ -1,0 +1,13 @@
+Simulação ic_salon | cópia de 2026-12-07T23:44:31.418Z (0 min) | PROMPT CANDIDATO: 29_proposta_prompt_v21_aviso_no_momento.sql
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: saudacao
+
+==================== saudacao ====================
+CLIENTE: Oi, tudo bem?
+IA: Boa noite! Tudo ótimo por aqui. Sou a integrante mais nova da equipe! Como posso te ajudar hoje? ✨
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=2 fila=done
+  [tempo] turno 9,2 s | maior chamada 5,1 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+
+==================== gasto ====================
+gemini-3.6-flash: 2 chamadas, entrada 14664, saída (inclui raciocínio) 1928
+Total: 2 chamadas, 16592 tokens, 1 turnos.

@@ -1,0 +1,14 @@
+Simulação rharo | cópia de 2026-12-07T23:46:30.186Z (0 min) | PROMPT CANDIDATO: 03_proposta_prompt_v21_aviso_no_momento.sql
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: saudacao
+
+==================== saudacao ====================
+CLIENTE: Oi, tudo bem?
+IA: Boa noite! Tudo ótimo por aqui. Sou a integrante mais nova da equipe e estou por aqui para ajudar. Como posso te auxiliar hoje?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=2 fila=done
+  [tempo] turno 10,9 s | maior chamada 9,8 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 1 chamadas, entrada 7388, saída (inclui raciocínio) 38
+gemini-3.6-flash: 1 chamadas, entrada 7472, saída (inclui raciocínio) 1818
+Total: 2 chamadas, 16716 tokens, 1 turnos.

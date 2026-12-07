@@ -1,0 +1,13 @@
+Simulação ic_salon | cópia de 2026-12-07T23:44:13.496Z (0 min) | PROMPT CANDIDATO: 29_proposta_prompt_v21_aviso_no_momento.sql
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: dia_e_hora_sem_nome
+
+==================== dia_e_hora_sem_nome ====================
+CLIENTE: Quero marcar pé e mão no sábado às 10h, já fui aí antes
+IA: Boa noite! Sou a integrante mais nova da equipe e estou muito feliz em te atender. Para o atendimento de pé e mão tradicional no sábado, às 10h, nossa equipe ainda vai confirmar a disponibilidade do horário. Pode me informar o seu nome completo com sobrenome?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 13,2 s | maior chamada 8,6 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+
+==================== gasto ====================
+gemini-3.6-flash: 3 chamadas, entrada 16281, saída (inclui raciocínio) 2602
+Total: 3 chamadas, 18883 tokens, 1 turnos.

@@ -27,11 +27,15 @@ const NAME_AFTER = 'No texto visível, não cite o nome do salão (só quando pe
 const STEP_BEFORE = '3. Nome completo com sobrenome de quem será atendido, conforme a regra prioritária.\n';
 const NOTICE = 'Aviso de confirmação: na resposta logo depois de a pessoa dar dia e hora, se ainda faltar dado, escreva duas partes, nesta ordem: que a equipe ainda vai confirmar o horário e a pergunta pelo dado que falta (se for o nome, o nome completo com sobrenome de quem será atendido). Use suas palavras. Pedir só o dado, sem o aviso, fica incompleto. Em qualquer outra resposta (saudação, dúvida, preço, serviço, pedido ainda sem dia e hora), não fale em confirmação de horário.';
 const STEP_AFTER = '3. Nome completo com sobrenome de quem será atendido.\n' + NOTICE + '\n';
+// Gemini real (07/12, Rharo): só a exceção dentro da proibição não bastou; a regra de apresentação ("sem nome próprio")
+// prevalecia e "Com quem eu falo?" recebia "equipe do salão". A regra positiva fica junto da apresentação.
+const PRESENT_BEFORE = 'apresente-se como integrante mais nova da equipe, sem nome próprio, mesmo quando a pessoa já trouxer um assunto;';
+const PRESENT_AFTER = PRESENT_BEFORE + ' se ela perguntar com quem está falando ou que lugar é, diga também o nome do salão;';
 const once = (text, needle) => assert.equal(text.split(needle).length, 2, 'exatamente uma ocorrência: ' + needle.slice(0, 60));
 const v21From = previous => {
-  for (const needle of [PRIORITY, NAME_BEFORE, STEP_BEFORE]) once(previous, needle);
+  for (const needle of [PRIORITY, NAME_BEFORE, STEP_BEFORE, PRESENT_BEFORE]) once(previous, needle);
   assert.ok(previous.startsWith(PRIORITY), 'a regra prioritária abre o prompt anterior');
-  return previous.slice(PRIORITY.length).replace(NAME_BEFORE, NAME_AFTER).replace(STEP_BEFORE, STEP_AFTER);
+  return previous.slice(PRIORITY.length).replace(NAME_BEFORE, NAME_AFTER).replace(STEP_BEFORE, STEP_AFTER).replace(PRESENT_BEFORE, PRESENT_AFTER);
 };
 
 const proposals = {

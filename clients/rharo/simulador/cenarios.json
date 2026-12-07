@@ -1,4 +1,5 @@
 {
   "saudacao": ["Oi, tudo bem?"],
-  "pedido_de_preco": ["Quanto custa um corte?"]
+  "pedido_de_preco": ["Quanto custa um corte?"],
+  "com_quem_falo": ["Oi, boa noite! Com quem eu falo?"]
 }
