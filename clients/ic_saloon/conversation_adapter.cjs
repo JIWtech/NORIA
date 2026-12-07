@@ -702,6 +702,12 @@ function createSalonHelpers(helpers, input, env, profile) {
       const old = normalize(before).split(' ').filter(Boolean), next = normalize(after).split(' ').filter(Boolean);
       return old.length > 0 && next.length > old.length && old.every((word, index) => next[index] === word);
     };
+    // Texto que é só o começo do nome completo (duas palavras ou mais, sem nenhuma outra palavra; pontuação ignorada).
+    const nameWords = value => normalize(String(value || '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const nameStartsWith = (fullName, text) => {
+      const full = nameWords(fullName), start = nameWords(text);
+      return start.length >= 2 && start.length < full.length && start.every((word, index) => full[index] === word);
+    };
     // Pedido pendente já gravado que a tag única do texto repete sem alteração (por exemplo, num agradecimento), ou null.
     // Nome completado (mesmo pedido, nome mais longo que começa pelo gravado) não é repetição: segue ao motor, que só completa o nome.
     const repeatedPendingOf = text => {
@@ -1181,7 +1187,12 @@ function createSalonHelpers(helpers, input, env, profile) {
       // Nome completo da pessoa atendida escrito na mensagem atual, junto com o pedido: prova literal suficiente; a aprovação
       // geral do revisor oscilava entre rodadas para a mesma mensagem. As checagens específicas acima continuam valendo.
       const nameInCurrent = matched.length > 0 && Boolean(name) && normalize(String(current || '')).includes(normalize(name));
-      if (!completingName && !nameInCurrent && (verdict.allowed !== true || !candidates.some(row => row.id === verdict.evidence_id))) {
+      // Pessoa escolhida pelo começo do nome completo que ela mesma escreveu antes (caso real de 07/12, mãe e filha: "Carla
+      // Adriana." depois de "Caroline Vasconcelos e minha mãe Carla Adriana Araújo"). O nome completo tem prova literal numa
+      // fala anterior (matched) e a mensagem atual é só o começo dele, com duas palavras ou mais; o revisor citava outra
+      // evidência e o registro caía na equipe por falta de prazo para a reescrita.
+      const chosenByNameStart = matched.length > 0 && Boolean(name) && nameStartsWith(name, current);
+      if (!completingName && !nameInCurrent && !chosenByNameStart && (verdict.allowed !== true || !candidates.some(row => row.id === verdict.evidence_id))) {
         if (!matched.length && slotReady) return askName('previous_name_unconfirmed');
         // Nome já dito pela pessoa nesta conversa: sem essa orientação, a reescrita pedia o nome completo de novo.
         const knownName = 'A pessoa já informou o nome ' + name + ' nesta conversa: não peça o nome de novo. Nada foi registrado ainda: não diga que está combinado, anotado nem que a equipe confirma. '

@@ -1851,6 +1851,27 @@ test('nome completo da pessoa atendida na mensagem atual: registro não depende 
   assert.notEqual(implausible.diagnostics.adapter_outcome, 'creation_allowed');
 });
 
+// Caso real (07/12, mãe e filha): "será para a Caroline Vasconcelos ou para a Carla Adriana Araújo?" e a resposta "Carla Adriana.".
+// O nome completo estava numa fala anterior da própria pessoa; o revisor citou outra evidência, a reescrita foi reprovada e o
+// prazo acabou (evidence_mismatch, repair_review_rejected, repair_no_time): a conversa foi para a equipe com texto genérico.
+test('pessoa escolhida pelo começo do nome completo que ela mesma escreveu antes: registro segue sem depender da evidência do revisor', async () => {
+  const mismatch = { ...withEvidence, evidence_id: '' };
+  const chosen = await run({ currentText: 'João Victor.', verdict: mismatch });
+  assert.equal(chosen.diagnostics.adapter_outcome, 'creation_allowed', JSON.stringify(chosen.diagnostics.adapter_trail));
+  // A mensagem atual precisa ser só o começo do nome (duas palavras ou mais): frase com outra informação, um nome só ou nome
+  // que não começa o completo continuam no caminho de antes.
+  for (const currentText of ['João Victor vai depois', 'João', 'Victor Santos', 'Maria Clara']) {
+    const other = await run({ currentText, verdict: mismatch, repairs: ['Qual das duas vai primeiro?'] });
+    assert.notEqual(other.diagnostics.adapter_outcome, 'creation_allowed', currentText);
+  }
+  // Sem o nome completo numa fala anterior da pessoa, não há prova literal.
+  const unproven = await run({ currentText: 'João Victor.', evidence: false, verdict: mismatch, repairs: ['Qual é o nome completo?'] });
+  assert.notEqual(unproven.diagnostics.adapter_outcome, 'creation_allowed');
+  // Checagens específicas continuam valendo.
+  const unstated = await run({ currentText: 'João Victor.', verdict: { ...mismatch, slot_stated: false }, repairs: ['Qual dia fica bom?'] });
+  assert.notEqual(unstated.diagnostics.adapter_outcome, 'creation_allowed');
+});
+
 test('marcação em dia fechado ou feriado: se a reescrita falhar, o último recurso é o texto de dia fechado do cadastro', async () => {
   const settings = { appointment_request: { closed_day_template: 'Nesse dia o salão não abre. Qual outro dia fica bom para você?',
     review_handoff_template: 'Vou chamar alguém da equipe para continuar com você por aqui, tá bem?' }, price_rejection_template: priceFallback,
