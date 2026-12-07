@@ -551,6 +551,9 @@ test('revisor do registro recebe a regra de unanswered_quotes para o que o regis
   const result = await run();
   const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
   assert.match(system, /Na conferência de um registro \(com booking\), liste em unanswered_quotes/);
+  // A conferência do registro não tem rascunho: a regra da lista vazia não pode valer para ela (Gemini real 07/12: lista vazia).
+  assert.doesNotMatch(system, /Sem rascunho ou sem nada assim, use lista vazia/);
+  assert.match(system, /Sem rascunho e sem booking, ou sem nada assim, use lista vazia/);
 });
 
 test('revisor recebe o campo unanswered_quotes no contrato', async () => {
