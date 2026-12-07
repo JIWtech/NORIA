@@ -224,3 +224,37 @@ Na sogra:
 - **Turno 2:** recibo da Jéssica e, em seguida, “O pedido dela é registrado separado, então me diga o nome completo com sobrenome da Dona Cida…”. Levou 14,6 s, em vez de 40 s com o seguimento descartado.
 - **Turno 3:** o redator repetiu a marcação da Jéssica (`repeated_pending`). As duas reescritas do modelo do revisor tentaram registrar a Aparecida, que era o certo, mas a reescrita não pode trazer marcação. A primeira trazia a marcação; a segunda provavelmente também (o simulador corta o texto). As duas foram descartadas, e saiu a transferência padrão em 4,9 s.
   - É um achado novo: falta um caminho para a marcação certa da reescrita voltar ao fluxo de criação. Fica para plano próprio.
+
+#### Revisor no médio, turno 3 e 04 (07/12, 15h26)
+
+O que mudou:
+- **Revisor:** passou a pensar no nível médio (`review_thinking_level = medium`), só no Arte Bronze. Foi aplicado em produção a pedido do João (`10_revisor_medio.sql`, commit `d67074c`).
+- **Turno 3 (`9b75cf4`):** quando o rascunho repete a marcação de um pedido pendente, o adaptador refaz o rascunho uma vez, com marcação permitida.
+  - O texto refeito que não repete o pendente segue o caminho normal: revisão, registro e seguimento.
+  - Se a geração falhar, repetir de novo ou faltarem 20 s de prazo, o turno segue o caminho de antes (`repeated_pending`).
+- **`04_fim_black.sql` (`8bc8c5a`):** aceita o v2.4, e o rollback volta à revisão anterior.
+
+Cópia nova do Supabase (15h26), já com o revisor no médio:
+
+| Cenário | Resultado | O que aconteceu |
+| --- | --- | --- |
+| `agendamento_dificil_sogra` (18/250k) | Ok nos 3 turnos | 15 chamadas, 87,3 mil tokens. Detalhes abaixo. |
+| `primeiro_contato_preco` (8), 1ª rodada | Falhou | O redator só cumprimentou. A correção do revisor passou o preço da 360 para a equipe (`[HUMANO_SOLICITADO]`) em vez de dar o valor cadastrado. Foram 3 chamadas. |
+| `primeiro_contato_preco` (8), 2ª rodada | Ok | Deu R$ 110,00 da Máquina 360 em 3 chamadas. A revisão levou 14,2 s. |
+| `agendamento_em_etapas` (8) | Ok | Pediu dia e horário. Depois registrou a Juliana e saiu só o recibo: 6 chamadas, 36,5 mil tokens. |
+
+Na sogra:
+- **Turno 1:** pediu o horário exato de quarta de manhã para as duas, em 13,8 s.
+- **Turno 2:** recibo da Jéssica e, em seguida, o pedido do sobrenome da Dona Cida, em 14,0 s.
+- **Turno 3:**
+  - Desta vez o redator já escreveu a marcação da Aparecida, então o caminho novo não foi exercitado no Gemini real; ele está coberto pelos testes do adaptador.
+  - O pedido da Aparecida foi registrado, em 22,6 s; a revisão levou 19,1 s.
+  - A pergunta do registro achou “se der errado na quarta pode ser sabado de tarde”, mas o seguimento saiu só “Entendi perfeitamente, minha linda!”, sem responder à alternativa.
+  - A checagem rápida aprovou o texto porque ele não afirma registro nem deixa nada para a equipe. É um achado novo: falta conferir se o seguimento responde ao trecho pendente.
+  - “mas ai sem promocao ne?” não entrou nos trechos pendentes.
+
+Revisor no médio: as revisões levaram de 6,4 a 19,1 s, perto das medições de antes (9 a 22 s).
+
+Achados novos, não corrigidos:
+- **Correção do revisor:** num pedido de preço, a correção pode passar o assunto para a equipe mesmo com o preço cadastrado. A reescrita do adaptador recebe os valores oficiais (`officialPricesFor`); a correção do revisor não recebe.
+- **Seguimento:** pode sair vazio de conteúdo diante de um trecho pendente.
