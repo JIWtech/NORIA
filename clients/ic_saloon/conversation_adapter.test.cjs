@@ -1292,6 +1292,38 @@ test('guarda de preço: nome do serviço em outro trecho da mesma frase autoriza
   assert.equal(result.diagnostics.adapter_outcome, 'passed');
 });
 
+// Gemini real (Arte Bronze, 06/12, cenários complexo_preco_picado_manutencao e complexo_amigas_quinta_sinal): "a manutenção
+// fica por R$ 90,00" depois de "A Máquina 360 custa R$ 110,00", na mesma frase, e "Promoção das amigas na Máquina Express"
+// eram reprovados porque o nome do catálogo não aparecia como sequência exata. Agora basta a frase trazer todas as palavras do
+// nome, sem outro serviço inteiro nela.
+test('guarda de preço: palavras do nome espalhadas na frase autorizam; outro serviço inteiro, cifra ou outra frase, não', () => {
+  const { authorizeText } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  const services = new Map([
+    ['maquina_360', 'Máquina 360', 11000], ['manutencao_maquina_360', 'Manutenção Máquina 360', 9000],
+    ['manutencao', 'Manutenção Máquina Express', 5000], ['maquina_express', 'Máquina Express', 6000],
+    ['promocao_amigas_maquina_express', 'Promoção das amigas: Máquina Express', 5000], ['combo_chora_boy_360', 'Combo Chora Boy 360', 15000],
+  ].map(([id, name, amount]) => [id, { id, name, amount_cents: amount, price_type: 'fixed' }]));
+  const price = (text, id, amount) => ({ kind: 'catalog_price', text, service_id: id, amount_cents: amount, price_type: 'fixed', contextual_match: false });
+  const plain = text => ({ kind: 'non_price', text });
+  const check = segments => authorizeText(segments.map(s => s.text).join(''), services, { complete: true, segments });
+
+  assert.equal(check([plain('Para as amigas que vêm juntas, '),
+    price('temos a Promoção das amigas na Máquina Express, que sai por R$ 50,00 por pessoa.', 'promocao_amigas_maquina_express', 5000)]), true);
+  assert.equal(check([price('A Máquina 360 custa R$ 110,00 ', 'maquina_360', 11000),
+    price('e a manutenção fica por R$ 90,00.', 'manutencao_maquina_360', 9000)]), true);
+  // Falta o "360": o valor da manutenção da 360 não pode ser atribuído pela Express.
+  assert.equal(check([price('A Máquina Express custa R$ 60,00 ', 'maquina_express', 6000),
+    price('e a manutenção fica por R$ 90,00.', 'manutencao_maquina_360', 9000)]), false);
+  // A Manutenção Máquina Express está inteira na frase: ambíguo.
+  assert.equal(check([plain('Na Máquina 360, '), price('a manutenção da Express sai por R$ 90,00.', 'manutencao_maquina_360', 9000)]), false);
+  // O 360 de uma cifra não completa o nome (com "Máquina" no catálogo, ela é parte de "Máquina 360" e não deixa ambíguo).
+  const withMachine = new Map([...services, ['maquina', { id: 'maquina', name: 'Máquina', amount_cents: 36000, price_type: 'fixed' }]]);
+  const figure = [price('A Máquina sai por R$ 360,00 ', 'maquina', 36000), price('e a outra por R$ 110,00.', 'maquina_360', 11000)];
+  assert.equal(authorizeText(figure.map(s => s.text).join(''), withMachine, { complete: true, segments: figure }), false);
+  // Nome em outra frase: depende do contexto marcado pelo auditor.
+  assert.equal(check([plain('A Máquina 360 é importada.\n\n'), price('A manutenção fica por R$ 90,00.', 'manutencao_maquina_360', 9000)]), false);
+});
+
 test('revisor confere data, dia da semana, horário de funcionamento e cumprimento com um calendário pronto (regressão: "sábado, 15/11")', async () => {
   const settings = { appointment_request: {}, price_rejection_template: priceFallback,
     business_hours: { schedule: { terca: { start: '09:00', end: '18:00' }, segunda: { closed: true } }, holidays: ['11-20'] } };

@@ -62,6 +62,39 @@ function createPriceGuard(tenantId) {
     }
     return before + segments[index].text + after;
   }
+  // Palavras do nome do catálogo na frase do preço, em qualquer ordem (Gemini real, Arte Bronze 06/12: "A Máquina 360 custa
+  // R$ 110,00 e a manutenção fica por R$ 90,00"; "Promoção das amigas na Máquina Express"). As cifras saem antes: o "360" de
+  // "R$ 360,00" não completa "Máquina 360". Outro serviço com todas as palavras na frase deixa o preço ambíguo, salvo quando
+  // as palavras dele são parte das deste ("Máquina 360" dentro de "Manutenção Máquina 360").
+  const wordsOf = text => new Set(nameTokens(String(text).replace(pricePattern, ' ')).split(' ').filter(Boolean));
+  const hasAll = (words, name) => {
+    const own = wordsOf(name);
+    return own.size > 0 && [...own].every(word => words.has(word));
+  };
+  function namesService(text, service, services) {
+    const words = wordsOf(text);
+    if (!hasAll(words, service.name)) return false;
+    const subject = wordsOf(service.name);
+    return [...services.values()].every(candidate => {
+      if (candidate.id === service.id) return true;
+      const own = wordsOf(candidate.name);
+      const partOfSubject = own.size < subject.size && [...own].every(word => subject.has(word));
+      return partOfSubject || !hasAll(words, candidate.name);
+    });
+  }
+  // Frase do texto inteiro em volta da cifra do trecho, mesmo quando o auditor partiu a frase em trechos de preço diferentes:
+  // vai do fim da frase anterior (., !, ? ou quebra de linha) ao fim desta. Pontos dentro de cifras ("R$ 1.200,00") não contam.
+  function fullSentenceOf(segments, index) {
+    const joined = segments.map(segment => segment.text).join('');
+    const masked = joined.replace(pricePattern, figure => '0'.repeat(figure.length));
+    const start = segments.slice(0, index).reduce((total, segment) => total + segment.text.length, 0);
+    const at = start + Math.max(0, segments[index].text.search(pricePattern));
+    let from = at;
+    while (from > 0 && !/[.!?\n]/u.test(masked[from - 1])) from--;
+    let to = at;
+    while (to < masked.length && !/[.!?\n]/u.test(masked[to])) to++;
+    return joined.slice(from, to);
+  }
   function authorizeText(text, services, report, conversationContext = []) {
     if (report?.complete !== true || !Array.isArray(report.segments) || !report.segments.length) return false;
     if (report.segments.some(segment => typeof segment?.text !== 'string' || !segment.text.length)) return false;
@@ -81,7 +114,8 @@ function createPriceGuard(tenantId) {
       const service = services.get(segment.service_id);
       return service?.amount_cents === segment.amount_cents && ['fixed', 'from'].includes(service.price_type)
         && segment.price_type === service.price_type && figures[0] === service.amount_cents
-        && hasCatalogSubject(sentenceOf(report.segments, index), service, services, segment.contextual_match === true, conversationContext.length > 0);
+        && (hasCatalogSubject(sentenceOf(report.segments, index), service, services, segment.contextual_match === true, conversationContext.length > 0)
+          || namesService(fullSentenceOf(report.segments, index), service, services));
     });
   }
   const auditPrompt = [
