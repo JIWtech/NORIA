@@ -4736,12 +4736,14 @@ async function defaultPathAutomatedContact(context, history = []) {
   const sessionMessages = history.filter(row => row?.direction === 'inbound' && row?.sender_type === 'contact' && row?.ai_provider !== 'buffer' && !currentIds.has(row.id))
     .slice(-6).map(row => ({ id: row.id, text: audioHistoryText(row), scope: 'session' })).filter(row => row.text);
   const contract = pipelineWithContactContext({ type: 'OBJECT', properties: {}, required: [] }, [
-    'Você não responde ao contato: só classifica quem escreveu as mensagens de scope current numa conversa de WhatsApp com a empresa own_business. Mensagens de scope session e assistant_context são apenas contexto.',
+    'Você não responde ao contato: só classifica quem escreveu as mensagens de scope current numa conversa de WhatsApp recebida por este negócio. Mensagens de scope session e assistant_context são apenas contexto.',
   ]);
   const diagnostic = { contract: 'noria_default_contact_check_v1', hints, kind: null, unconfirmed: null, failure: null };
   try {
+    // Sem o nome do próprio negócio: com ele na entrada, o Gemini real (07/12) o copiou como other_business. A salvaguarda
+    // (groundingAutomatedContactVerdict) já recusa o nome do tenant.
     const generated = await servicesGeminiJson(context, 'default_contact_context', {
-      own_business: context?.tenant?.name || '', current_message_ids: [...currentIds],
+      current_message_ids: [...currentIds],
       customer_messages: [...sessionMessages, ...messages.map(item => pipelineSemanticMessage(item))],
       assistant_context: history.filter(row => row?.direction === 'outbound' && row?.sender_type === 'assistant' && row?.message_text)
         .slice(-3).map(row => audioHistoryText(row)),
@@ -4751,6 +4753,13 @@ async function defaultPathAutomatedContact(context, history = []) {
     diagnostic.kind = ['customer', 'external_automated_contact', 'uncertain'].includes(contactContext?.kind) ? contactContext.kind : null;
     const automated = pipelineAutomatedContact(contactContext, context, repetition, history, generated.model);
     diagnostic.unconfirmed = automated.unconfirmed;
+    // Veredito de automação recusado pelas salvaguardas: guarda o que o modelo afirmou (empresa e marcações), sem texto do contato.
+    if (diagnostic.kind === 'external_automated_contact' && !automated.verdict) diagnostic.rejected = {
+      other_business: String(contactContext.other_business || '').slice(0, 80),
+      evidence_ids_match: Array.isArray(contactContext.evidence_ids) && contactContext.evidence_ids.length === currentIds.size
+        && [...currentIds].every(id => contactContext.evidence_ids.includes(id)),
+      quoted_or_forwarded: contactContext.quoted_or_forwarded, contains_customer_request: contactContext.contains_customer_request,
+    };
     return { verdict: automated.verdict, model: generated.model, diagnostic };
   } catch (error) {
     diagnostic.failure = String(error?.message || error).slice(0, 120);

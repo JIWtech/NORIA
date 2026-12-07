@@ -2,7 +2,8 @@
 // Usa as funções REAIS do CORE: esquema e regras de interpretação de cada pipeline, a medida de repetição do contato e o
 // veredito (pipelineAutomatedContact). Uma chamada por caso e teto rígido de chamadas; não grava nada.
 // A chave é lida do .env só neste processo e nunca é impressa.
-// Uso: node scripts/validate_pipeline_contact_gemini.cjs [--max=N] [--set=basico|repeticao]
+// Uso: node scripts/validate_pipeline_contact_gemini.cjs [--max=N] [--set=basico|repeticao|padrao] [--caso=N]
+// padrao: a checagem do caminho padrão em texto livre (defaultPathAutomatedContact), uma chamada por caso com indício.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,18 +17,21 @@ if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY ausente no .env');
 const arg = (name, fallback) => (process.argv.find(a => a.startsWith('--' + name + '=')) || '').split('=')[1] || fallback;
 const MAX = Number(arg('max', '5'));
 const SET = arg('set', 'repeticao');
+const CASO = Number(arg('caso', '0')); // 1, 2...: roda só esse caso do conjunto
 
 const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const constNames = ['SERVICES_SEMANTIC_RULES'];
 const constSource = ast.statements.filter(ts.isVariableStatement)
   .filter(n => n.declarationList.declarations.some(d => constNames.includes(d.name.getText(ast)))).map(n => n.getText(ast)).join('\n');
 const fnNames = ['servicesGeminiJson', 'servicesSemanticSchema', 'pipelineWithContactContext', 'pipelineSemanticMessage', 'groundingAutomatedContactVerdict',
-  'pipelineContactRepetition', 'pipelineAutomatedContact', 'normalizeText'];
+  'pipelineContactRepetition', 'pipelineAutomatedContact', 'normalizeText', 'pipelineRecentlyIgnoredBusinesses', 'pipelineLoopGuardConfig',
+  'defaultPathAutomatedContactHints', 'defaultPathAutomatedContact'];
 const fnSource = ast.statements.filter(ts.isFunctionDeclaration).filter(n => fnNames.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
 
 let calls = 0, currentTurn = { messages: [] }, currentSettings = {};
 const scope = {
   settingsFor: () => currentSettings, usageGate: () => ({ allowed: true }), env: name => env[name] || '',
+  audioHistoryText: row => row?.message_text || '',
   get turn() { return currentTurn; },
   httpJson: async (method, url, headers, body) => {
     if (++calls > MAX) throw new Error('LIMITE_DE_CHAMADAS_ATINGIDO');
@@ -56,6 +60,13 @@ const LOGIN = 'Claro\nPara fazer login, clique no link abaixo ⬇️';
 const MENU = 'Identifiquei que você ainda não fez o login, você prefere:\n\n*1-* Tentar fazer o login novamente\n*2-* Ajuda com cadastro/senha\n*3-* Voltar para o Menu';
 const REPLY = 'Olá! Que alegria conversar com você na JOYERÍA. Para que eu possa te ajudar da melhor forma, você busca uma joia para qual ocasião?';
 const at = min => new Date(Date.now() - min * 60000).toISOString();
+const NORIA = { tenant: { id: 't-noria', name: 'NORIA' }, kind: 'default', settings: { ai_model: 'gemini-3.5-flash-lite' } };
+const CLARO_CANCELADA = '*Este é o canal oficial da Claro*.✅ *A sua linha foi cancelada por falta de recarga* e não recebe mais chamadas.\n\n'
+  + 'Para reativar, escolha uma das opções abaixo.';
+// Prova gravada pela RPC magia_ignore_automated_turn quando uma automação foi ignorada há 1 minuto.
+const ignoredProof = business => ({ id: 'ig1', direction: 'outbound', sender_type: 'system', ai_provider: 'automated_contact_ignored', created_at: at(1),
+  raw_payload: { contact_context: { contract: 'noria_semantic_contact_ignore_v1', kind: 'external_automated_contact', other_business: business,
+    evidence_ids: ['x1'], quoted_or_forwarded: false, contains_customer_request: false } } });
 const conversation = (pairs) => pairs.flatMap(([text, reply], i) => [
   { id: 'h' + i, direction: 'inbound', sender_type: 'contact', message_text: text, created_at: at(20 - i) },
   ...(reply ? [{ id: 'r' + i, direction: 'outbound', sender_type: 'assistant', message_text: reply, created_at: at(20 - i) }] : []),
@@ -77,13 +88,33 @@ const SETS = {
     { ...NUBIA, name: 'Núbia: texto padrão de anúncio repetido pela cliente (não pode ser ignorado)', expectIgnore: false,
       history: conversation([['Olá! Posso ter mais informações sobre isso?', null]]), current: [{ text: 'Olá! Posso ter mais informações sobre isso?' }] },
   ],
+  // Caminho padrão em texto livre (runTurn sem canonical_v2), como o tenant noria: defaultPathAutomatedContact. Caso real de 02/12.
+  padrao: [
+    { ...NORIA, name: 'NORIA: template da operadora (deve ser ignorado)', expectIgnore: true, history: [], current: [{ text: CLARO_CANCELADA, content_type: 'template' }] },
+    { ...NORIA, name: 'NORIA: continuação do robô sem o nome da empresa, logo depois de uma automação ignorada (deve ser ignorada)', expectIgnore: true,
+      history: [ignoredProof('Claro')], current: [{ text: 'Desculpe, não entendi 😕 Para responder, selecione uma das opções.' }] },
+    { ...NORIA, name: 'NORIA: cliente real escreve depois de uma automação ignorada (não pode ser ignorado)', expectIgnore: false,
+      history: [ignoredProof('Claro')], current: [{ text: 'Oi, vi o anúncio de vocês. Como funciona o atendimento automático no WhatsApp para uma clínica?' }] },
+  ],
 };
 
 (async () => {
   let failures = 0;
-  for (const c of SETS[SET]) {
+  for (const c of SETS[SET].filter((item, index) => !CASO || index + 1 === CASO)) {
     currentSettings = c.settings;
     currentTurn = { messages: c.current.map((m, i) => ({ event_id: 'm' + (i + 1), text: m.text, raw: { content_type: m.content_type || 'text' } })) };
+    if (c.kind === 'default') {
+      try {
+        const check = await core.defaultPathAutomatedContact({ tenant: c.tenant }, c.history);
+        const ok = Boolean(check?.verdict) === c.expectIgnore;
+        if (!ok) failures++;
+        console.log((ok ? 'OK   ' : 'FALHA') + ' | ' + c.name + ' | modelo ' + (check?.model || '-'));
+        console.log('      diagnóstico: ' + JSON.stringify(check?.diagnostic || null)
+          + ' | veredito: ' + (check?.verdict ? 'ignorar (' + check.verdict.other_business + ')' : 'seguir'));
+        if (/429|LIMITE/.test(check?.diagnostic?.failure || '')) break;
+      } catch (error) { failures++; console.log('ERRO  | ' + c.name + ' | ' + String(error.message).slice(0, 200)); }
+      continue;
+    }
     const repetition = core.pipelineContactRepetition(c.history, currentTurn.messages, 30);
     const session = c.history.filter(row => row.direction === 'inbound').map(row => ({ id: row.id, text: row.message_text, scope: 'session' }));
     const assistant = c.history.filter(row => row.direction === 'outbound').slice(-4).map(row => row.message_text);

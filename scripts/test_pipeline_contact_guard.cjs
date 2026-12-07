@@ -408,7 +408,8 @@ test('caminho padrão: template de outra empresa vira veredito com o mesmo contr
   assert.equal(call.options.model, 'gemini-interpretacao', 'modelo de interpretação do tenant, aceito pela RPC');
   assert.deepEqual(call.schema.required, ['contact_context']);
   assert.ok(call.rules.some(rule => /contact_context/.test(rule)));
-  assert.equal(call.input.own_business, 'NORIA');
+  // Com o nome do próprio negócio na entrada, o Gemini real (07/12) o copiou como other_business; a salvaguarda já recusa o nome próprio.
+  assert.equal(JSON.stringify(call.input).includes('NORIA'), false, 'o nome do próprio negócio não vai na entrada');
   assert.deepEqual(call.input.current_message_ids, ['m1']);
   assert.deepEqual(call.input.customer_messages.filter(m => m.scope === 'current').map(m => m.content_type), ['template']);
   assert.deepEqual(out.diagnostic.hints, ['automated_format']);
