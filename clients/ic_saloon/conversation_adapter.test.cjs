@@ -86,12 +86,13 @@ const past = (id, status, startsAt, extra = {}) => ({ id, status, title: 'Corte 
   created_at: startsAt, metadata: { services: ['Corte'] }, ...extra });
 
 async function run({ draft = tag, evidence = true, verdict = withEvidence, priceReport, currentText, scope = input,
-  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false } = {}) {
+  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false, leftover = [] } = {}) {
   const rpcCalls = [];
   const requests = [];
   const reviews = [];
   const generations = [];
   const audits = [];
+  const leftoverChecks = [];
   let repairIndex = 0;
   if (currentText) {
     scope = structuredClone(scope);
@@ -156,6 +157,14 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
       if (verdict === null) return reply('isto não é JSON');
       return reply(JSON.stringify(typeof verdict === 'function' ? verdict(body) : verdict));
     }
+    // Pergunta do registro: o que a mensagem atual pede que o pedido registrado não cobre.
+    if (system.startsWith('Você confere o que um pedido de agendamento registrado deixou de fora')) {
+      const body = JSON.parse(options.body.contents[0].parts[0].text);
+      leftoverChecks.push(body);
+      if (leftover === 'fail') throw Error('The service timed out');
+      if (leftover === 'invalid') return reply('isto não é JSON');
+      return reply(JSON.stringify({ pending_quotes: typeof leftover === 'function' ? leftover(body) : leftover }));
+    }
     // Geração: 2 partes é o rascunho (instrução + nomes do atendimento); 3 ou mais é o reparo.
     generations.push(options.body.system_instruction.parts);
     if (!nameInContents) assert.equal(JSON.stringify(options.body.contents).includes(name), false);
@@ -168,7 +177,7 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
     return typeof next === 'string' ? reply(next) : reply(next.text, next.finishReason);
   } } }, scope, { SUPABASE_URL: base });
   return { text: output.response.candidates[0].content.parts[0].text, diagnostics: output.diagnostics, followUp: output.followUp,
-    requests, reviews, generations, audits, rpcCalls };
+    requests, reviews, generations, audits, rpcCalls, leftoverChecks };
 }
 
 test('ação de registro só é liberada com evidência do cliente e sem pendências; o texto final é só a tag', async () => {
@@ -556,6 +565,78 @@ test('revisor do registro recebe a regra de unanswered_quotes para o que o regis
   assert.match(system, /Sem rascunho e sem booking, ou sem nada assim, use lista vazia/);
 });
 
+// Pergunta própria do registro (Gemini real 07/12, 14h48: o revisor devolveu unanswered_quotes vazio e a sogra sumiu).
+test('revisor sem trecho pendente: a pergunta do registro acha a outra pessoa e o seguimento sai', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover: [companion], repairs: [followText] });
+  assert.equal(result.text, tag);
+  assert.equal(result.followUp, followText);
+  assert.equal(result.leftoverChecks.length, 1);
+  assert.equal(result.leftoverChecks[0].current_message, 'E ' + companion);
+  assert.ok(result.leftoverChecks[0].pedido_registrado);
+  assert.ok(result.diagnostics.adapter_trail.includes('creation_follow_up'));
+});
+
+test('revisor já listou o trecho: a pergunta do registro não é feita', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText] });
+  assert.equal(result.followUp, followText);
+  assert.equal(result.leftoverChecks.length, 0);
+});
+
+test('pergunta do registro sem nada de fora: só o recibo, sem geração a mais', async () => {
+  const result = await run();
+  assert.equal(result.leftoverChecks.length, 1);
+  assert.equal(result.generations.length, 1);
+  assert.equal(result.followUp, '');
+  assert.deepEqual(result.diagnostics.adapter_trail, []);
+});
+
+test('pergunta do registro com falha: o recibo sai sozinho e o código vai ao diagnóstico', async () => {
+  for (const leftover of ['fail', 'invalid']) {
+    const result = await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover, repairs: [followText] });
+    assert.equal(result.text, tag);
+    assert.equal(result.diagnostics.adapter_outcome, 'creation_allowed');
+    assert.equal(result.followUp, '');
+    assert.ok(result.diagnostics.adapter_trail.includes('creation_leftover_unavailable'), leftover);
+  }
+});
+
+test('trecho da pergunta do registro fora da mensagem atual é ignorado', async () => {
+  const result = await run({ leftover: ['quero cancelar'] });
+  assert.equal(result.followUp, '');
+  assert.equal(result.generations.length, 1);
+});
+
+test('sem 16 s antes do prazo, a pergunta do registro não é feita', async () => {
+  const realNow = Date.now;
+  let clock = realNow.call(Date);
+  Date.now = () => clock;
+  try {
+    // A revisão do registro "demora" 25 s: restam 15 s, menos que LEFTOVER_MIN_MS (16 s).
+    const result = await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover: [companion], repairs: [followText],
+      onRequest: options => { if (isReviewRequest(options)) clock += 25000; } });
+    assert.equal(result.text, tag);
+    assert.equal(result.leftoverChecks.length, 0);
+    assert.equal(result.followUp, '');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('pergunta do registro: modelo do atendimento, JSON, limite de saída e o texto do prompt', async () => {
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
+  const result = await run({ settings });
+  const check = result.requests.find(r => String(r.body?.system_instruction?.parts?.[0]?.text || '')
+    .startsWith('Você confere o que um pedido de agendamento registrado deixou de fora'));
+  assert.ok(check, 'pergunta do registro enviada');
+  assert.ok(check.url.includes('/models/gemini-test:'));
+  assert.equal(check.timeout, 5500);
+  assert.equal(check.body.generationConfig.responseMimeType, 'application/json');
+  assert.equal(check.body.generationConfig.temperature, 0);
+  assert.ok(check.body.generationConfig.maxOutputTokens >= 4000);
+  assert.match(check.body.system_instruction.parts[0].text, /Não entram: o próprio pedido/);
+  assert.match(check.body.system_instruction.parts[0].text, /nunca copie dele/);
+});
+
 test('revisor recebe o campo unanswered_quotes no contrato', async () => {
   const result = await run({ draft: 'Tudo bem? Como posso ajudar?', verdict: okVerdict });
   const review = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
@@ -842,7 +923,7 @@ test('o adaptador recusa escopo de outro tenant, instância ou fase', async () =
 // IA-22: as chamadas extras ao Gemini (revisão, auditoria de preço, reparo) contam no orçamento diário do tenant.
 test('cada chamada extra ao Gemini reserva o orçamento diário do tenant antes de sair', async () => {
   const result = await run({ withBudget: true });
-  const extraModelCalls = result.reviews.length + result.audits.length + Math.max(0, result.generations.length - 1);
+  const extraModelCalls = result.reviews.length + result.audits.length + result.leftoverChecks.length + Math.max(0, result.generations.length - 1);
   assert.ok(extraModelCalls > 0, 'o cenário deve gerar chamadas extras');
   const reserves = result.rpcCalls.filter(call => call.name === 'magia_gemini_reserve');
   assert.equal(reserves.length, extraModelCalls, JSON.stringify(result.rpcCalls.map(call => call.name)));
