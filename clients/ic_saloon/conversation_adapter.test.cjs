@@ -1009,6 +1009,40 @@ test('tag igual a um pedido pendente já gravado responde sem nova ação', asyn
   assert.deepEqual(result.diagnostics.adapter_trail, ['repeated_pending']);
   assert.equal(result.reviews.length, 1);
   assert.equal(result.reviews[0].booking, null);
+  // O rascunho refeito repetiu o mesmo pedido: segue o caminho de antes, com uma geração a mais do rascunho.
+  assert.equal(result.generations.filter(parts => parts.length === 2).length, 2);
+});
+
+// Gemini real 07/12, sogra turno 3: a mensagem trazia os dados da Aparecida, mas o rascunho repetiu a tag pendente da Jéssica.
+// As reescritas sem tag tentavam registrar a Aparecida e eram descartadas (repair_tag); o turno ia para a equipe.
+test('tag repetida de um pedido pendente: o rascunho é refeito uma vez e o pedido novo segue o registro normal', async () => {
+  const jessica = 'Jéssica Prado';
+  const pending = { ...otherSlot, id: 'apt-p', contact_name: jessica, status: 'pending_confirmation' };
+  const repeatedTag = '[ACAO: CRIAR_AGENDAMENTO|nome=' + jessica + '|servico=Corte|data=2099-09-30|hora=14:30|status=pending_confirmation]';
+  const retryMarker = /A tag do rascunho anterior repete o pedido pendente de Jéssica Prado/;
+  const result = await run({ appointments: [pending], draft: parts => (retryMarker.test(parts[0].text) ? tag : 'Perfeito! ' + repeatedTag) });
+  assert.equal(result.text, tag);
+  assert.equal(result.diagnostics.adapter_outcome, 'creation_allowed');
+  assert.deepEqual(result.diagnostics.adapter_trail, ['repeated_pending_regenerated']);
+  assert.equal(result.reviews[0].booking.name, name);
+
+  // O rascunho refeito responde sem tag: essa resposta segue a revisão normal, sem a reescrita do repeated_pending.
+  const plain = 'Combinado, a Jéssica segue no pedido de terça. Mais alguma coisa?';
+  const answered = await run({ appointments: [pending], verdict: okVerdict,
+    draft: parts => (retryMarker.test(parts[0].text) ? plain : repeatedTag) });
+  assert.equal(answered.text, plain);
+  assert.deepEqual(answered.diagnostics.adapter_trail, ['repeated_pending_regenerated']);
+  assert.equal(answered.generations.filter(parts => parts.length > 2).length, 0);
+
+  // Falha ao refazer o rascunho: o turno segue o caminho de antes (repeated_pending e reescrita sem tag).
+  let draftCalls = 0;
+  const failed = await run({ appointments: [pending], onRequest: options => {
+    const parts = options.body?.system_instruction?.parts;
+    if (parts?.length === 2 && retryMarker.test(parts[0].text) && ++draftCalls) throw Error('The service timed out');
+  }, draft: repeatedTag });
+  assert.equal(failed.text, repairText);
+  assert.deepEqual(failed.diagnostics.adapter_trail, ['repeated_pending']);
+  assert.equal(draftCalls, 1);
 });
 
 test('mesmo horário de uma reserva existente: o Gemini escreve o aviso com os dados do sistema e a equipe assume', async () => {

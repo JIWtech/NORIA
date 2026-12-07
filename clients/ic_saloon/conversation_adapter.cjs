@@ -40,6 +40,8 @@ function createSalonHelpers(helpers, input, env, profile) {
   const QUICK_MIN_MS = 7000;
   // Tempo mínimo para a pergunta do registro (o que a mensagem pede além do pedido registrado) e o seguimento depois dela.
   const LEFTOVER_MIN_MS = AUDIT_RETRY_MIN_MS + QUICK_MIN_MS;
+  // Tempo mínimo para refazer o rascunho que repetiu um pedido pendente: o rascunho novo (1 a 6 s) e a revisão completa dele.
+  const REGENERATE_MIN_MS = 2 * REPAIR_MIN_MS;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant
@@ -689,15 +691,59 @@ function createSalonHelpers(helpers, input, env, profile) {
         namesPart,
       ] } },
     };
-    const response = await request(augmented);
+    const tagPattern = /\[A[CÇ][AÃ]O:\s*(CRIAR_AGENDAMENTO|ATUALIZAR_PEDIDO|CANCELAR_PEDIDO|AGENDAMENTO_CONFIRMADO)\b([^\]\r\n]*)\]/giu;
+    const tagField = (tag, key) => tag?.[2].split('|').map(item => item.trim())
+      .find(item => item.toLowerCase().startsWith(key + '='))?.slice(key.length + 1).trim() || '';
+    const startOf = tag => (/^\d{4}-\d{2}-\d{2}$/.test(tagField(tag, 'data')) && /^\d{2}:\d{2}$/.test(tagField(tag, 'hora'))
+      ? Date.parse(tagField(tag, 'data') + 'T' + tagField(tag, 'hora') + ':00-03:00') : NaN);
+    const servicesOf = tag => (tagField(tag, 'servicos') || tagField(tag, 'servico')).split(';').map(item => item.trim()).filter(Boolean);
+    const sameServicesAs = (services, row) => !services.length || JSON.stringify(services.map(normalize).sort()) === row.servicesKey;
+    const nameCompletes = (before, after) => {
+      const old = normalize(before).split(' ').filter(Boolean), next = normalize(after).split(' ').filter(Boolean);
+      return old.length > 0 && next.length > old.length && old.every((word, index) => next[index] === word);
+    };
+    // Pedido pendente já gravado que a tag única do texto repete sem alteração (por exemplo, num agradecimento), ou null.
+    // Nome completado (mesmo pedido, nome mais longo que começa pelo gravado) não é repetição: segue ao motor, que só completa o nome.
+    const repeatedPendingOf = text => {
+      const found = [...text.matchAll(tagPattern)];
+      if (found.length !== 1 || !/^(CRIAR_AGENDAMENTO|ATUALIZAR_PEDIDO)$/i.test(found[0][1])) return null;
+      const tag = found[0];
+      const tagName = tag[1].toUpperCase() === 'CRIAR_AGENDAMENTO' ? tagField(tag, 'nome') : '';
+      const start = startOf(tag), services = servicesOf(tag);
+      return (existing || []).find(row => row.status === 'pending_confirmation' && row.startsAt === start
+        && sameServicesAs(services, row) && normalize(row.nome) === normalize(tagName) && !nameCompletes(row.nome, tagName)) || null;
+    };
+    let response = await request(augmented);
+    // Gemini real 07/12 (sogra, turno 3): a mensagem trazia os dados de outra pessoa e o rascunho repetiu a tag pendente de
+    // quem já estava gravado. A reescrita do repeated_pending é sem tag, então o pedido novo nunca era registrado. O rascunho
+    // é refeito uma vez, com tag permitida; um texto que não repete o pendente segue todo o caminho normal (revisão e registro).
+    const repeatedFirst = repeatedPendingOf(readText(response?.candidates?.[0]));
+    if (repeatedFirst && judgeDeadline - Date.now() >= REGENERATE_MIN_MS) {
+      const retryGuidance = 'A tag do rascunho anterior repete o pedido pendente de ' + repeatedFirst.nome + ' (' + repeatedFirst.servicos + ', '
+        + repeatedFirst.data + ', às ' + repeatedFirst.hora + '), que já está gravado sem alteração. Releia a mensagem atual: se ela traz'
+        + ' dados de outra pessoa ou de outro pedido, escreva a resposta com a tag só desse pedido novo; se não traz, responda ao que'
+        + ' ela diz, sem tag e sem repetir o recibo.';
+      const retryParts = augmented.body.system_instruction.parts;
+      try {
+        const retry = await geminiExtra({ ...augmented, body: { ...augmented.body, system_instruction: { parts: [
+          { ...retryParts[0], text: retryParts[0].text + '\n\n' + retryGuidance }, ...retryParts.slice(1),
+        ] } } });
+        const retryText = readText(retry?.candidates?.[0]);
+        if (retryText && !repeatedPendingOf(retryText)) {
+          response = retry;
+          note('repeated_pending_regenerated');
+        }
+      } catch (error) {
+        // Sem o rascunho refeito (falha, prazo ou orçamento), o turno segue o caminho de antes: repeated_pending.
+      }
+    }
     const candidate = response?.candidates?.[0];
     if (!readText(candidate)) return response;
     const draft = readText(candidate);
-    const tags = [...draft.matchAll(/\[A[CÇ][AÃ]O:\s*(CRIAR_AGENDAMENTO|ATUALIZAR_PEDIDO|CANCELAR_PEDIDO|AGENDAMENTO_CONFIRMADO)\b([^\]\r\n]*)\]/giu)];
+    const tags = [...draft.matchAll(tagPattern)];
     const creation = tags.length === 1 && tags[0][1].toUpperCase() === 'CRIAR_AGENDAMENTO' ? tags[0] : null;
     const single = tags.length === 1 ? tags[0] : null;
-    const field = key => single?.[2].split('|').map(item => item.trim())
-      .find(item => item.toLowerCase().startsWith(key + '='))?.slice(key.length + 1).trim() || '';
+    const field = key => tagField(single, key);
     const name = creation ? field('nome') : '';
     const depositRequired = Boolean(name && missedNames.some(person => normalize(person) === normalize(name)));
     const matched = name ? rows.filter(row => {
@@ -1051,20 +1097,10 @@ function createSalonHelpers(helpers, input, env, profile) {
     }
 
     // A tag repete um pedido pendente já gravado (por exemplo, num agradecimento): responde sem nova ação.
-    const proposedStart = /^\d{4}-\d{2}-\d{2}$/.test(field('data')) && /^\d{2}:\d{2}$/.test(field('hora'))
-      ? Date.parse(field('data') + 'T' + field('hora') + ':00-03:00') : NaN;
-    const nameCompletes = (before, after) => {
-      const old = normalize(before).split(' ').filter(Boolean), next = normalize(after).split(' ').filter(Boolean);
-      return old.length > 0 && next.length > old.length && old.every((word, index) => next[index] === word);
-    };
-    const proposedServices = (field('servicos') || field('servico')).split(';').map(item => item.trim()).filter(Boolean);
-    const sameServices = row => !proposedServices.length || JSON.stringify(proposedServices.map(normalize).sort()) === row.servicesKey;
-    const repeated = single && /^(CRIAR_AGENDAMENTO|ATUALIZAR_PEDIDO)$/i.test(single[1]) && (existing || [])
-      .some(row => row.status === 'pending_confirmation' && row.startsAt === proposedStart && sameServices(row)
-        && normalize(row.nome) === normalize(name)
-        // Nome completado (mesmo pedido, nome mais longo que começa pelo gravado) segue ao motor, que só completa o nome.
-        && !nameCompletes(row.nome, name));
-    if (repeated) {
+    const proposedStart = startOf(single);
+    const proposedServices = servicesOf(single);
+    const sameServices = row => sameServicesAs(proposedServices, row);
+    if (repeatedPendingOf(draft)) {
       return fallback('repeated_pending', 'Os dados propostos já estão no pedido pendente, sem alteração. Responda apenas ao sentido da mensagem atual, sem repetir o recibo.');
     }
 
