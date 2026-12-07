@@ -1,0 +1,64 @@
+# Correções da IA nos tenants ativos (07/12/2026)
+
+Origem: análise das conversas de 30/11 a 07/12 em `channel_events` (produção, só leitura) dos tenants com mensagens: NB Bronze (`clinica_nubia_oficial`), IC Salon, noria e rharo. A Arte Bronze segue em plano próprio.
+
+Regras para todas as frentes: reproduzir com teste que falha antes da correção, TDD incremental, regressão relacionada, uma mensagem real no simulador com o Gemini (teto padrão) e publicação ou mudança em produção só com autorização do João, a cada vez. Um commit por incremento no `dev`.
+
+## Frente 1 — NB Bronze manda o menu inteiro para pergunta simples de preço
+
+**Achado.** "Qual é o preço do bronzeamento?" recebe uma abertura escrita pelo Gemini e o bloco aprovado `catalogo` inteiro (17 itens, ~850 caracteres). Não é mock: é o texto do tenant em `tenant_settings.settings.approved_messages.blocks.catalogo`, colado literal. Foram 56 envios em 7 dias, cerca de 15% das respostas da IA.
+
+**Causa.** Em `n8n/sources/nubia_extension.js`, um pedido de `price` sem serviço citado entra como `genericCatalog` (correção `ebe236bb`, 26/11). Depois, `resolveBlocks('price', [])` procura o menor bloco que cobre todos os serviços com preço, e esse bloco é o `catalogo`. O mesmo caminho atende "qual valor?", "valores do bronze", "bronze na máquina deitada" (quando a interpretação não liga a serviços) e até "qual valor do morango".
+
+**Comportamento desejado (a confirmar com o João).** Pergunta de preço genérica recebe uma resposta curta: a faixa de valores da família perguntada (por exemplo, bronze a partir de R$ 99,99, na máquina, de sol ou a jato), mais a oferta do menu completo. O menu inteiro fica só para pedido explícito de menu, tabela, catálogo ou "quais serviços" (tópico `catalog`, decidido pela interpretação, nunca por palavra-chave). O caso de 26/11 não pode regredir: "Posso ter mais informações? | Qual valores" continua recebendo valores, e não só "qual serviço?".
+
+**Decisão pendente: de onde sai o texto curto.**
+- Opção A (recomendada): a EXT autoriza, como fatos, os preços mínimos por família, calculados do catálogo vivo (`tenant_service_catalog` mais os grupos de `business_facts.service_guidance`). O Gemini escreve a resposta curta e o auditor confere os valores (`AUDIT_AMOUNT_NOT_AUTHORIZED` já existe). Não depende de texto novo da cliente, e o comportamento é configurável por tenant (`settings`), mantendo o menu para quem preferir.
+- Opção B: um bloco aprovado novo, de resumo, escrito e aprovado pela equipe da NB Bronze, ligado ao tópico `price` por `blocks.<chave>.topics`. É determinístico, mas depende do texto da cliente e de a EXT deixar de somar o `catalogo` quando houver bloco de preço declarado.
+
+**Passos.**
+1. Reproduzir no simulador da Núbia, sem Gemini, com as mensagens reais acima e a interpretação gravada. Confirmar `genericCatalog` e o bloco `catalogo` escolhido.
+2. Testes em `scripts/test_nubia_extension_v2.cjs`:
+   - preço genérico passa a gerar resumo, sem o `catalogo`;
+   - `catalog` explícito continua gerando o menu;
+   - o caso de 26/11 continua com valores;
+   - preço de família ("bronze na máquina") devolve só os itens da família.
+3. Implementar na EXT a opção escolhida. Regenerar com `scripts/build_noria_workflows.cjs` e revisar o diff dos artefatos.
+4. Rodar `scripts/test_no_conversational_regex_nubia_salon.cjs`, `scripts/test_audit_anti_hardcode.cjs` e a suíte de release.
+5. Fazer uma mensagem real ("Qual é o preço do bronzeamento?") no simulador com o Gemini. Publicar só com autorização.
+
+Menor, no mesmo pacote: a abertura do Gemini saiu com "Prereparei" em 4 dos 56 envios. Verificar se o revisor ortográfico ou o prompt cobrem isso, sem mudar o modelo.
+
+## Frente 2 — NB Bronze: auditoria barra frase genérica e manda para a equipe
+
+**Achado.** 51 das 67 passagens para a equipe em 7 dias foram forçadas pela auditoria ou pela recusa da EXT. Em 33 das 48 reprovações, a frase barrada não tinha nenhuma fonte (`support: none`), e boa parte era frase decorativa ("Temos várias opções lindas de bronzeamento…"). Em 4 casos, a segunda tentativa repetiu o mesmo texto reprovado. 13 dessas conversas ficaram sem resposta da equipe por mais de 3 horas.
+
+**Passos.**
+1. Separar as 48 reprovações por tipo de frase barrada: decorativa, serviço inexistente, horário ou data e preço. Só as decorativas e as de orientação de menu entram nesta frente.
+2. Testes no auditor: frase genérica de venda sem afirmação verificável (sem nome de serviço, valor, data ou promessa) não reprova. Afirmação concreta sem fonte continua reprovando.
+3. A nova tentativa recebe a frase reprovada e o motivo. Se repetir o mesmo texto, vale a resposta segura sem a frase, e não a passagem para a equipe.
+4. A Frente 1 reduz parte disso. Medir de novo depois dela.
+
+## Frente 3 — IC Salon: aviso de horário fora de hora e reparo que desiste
+
+**Achado.** O prompt v19 ainda tem a regra antiga. "A equipe ainda vai confirmar o horário" abriu 7 das 32 respostas de 07/12, inclusive três seguidas sem horário definido. A Arte Bronze já corrigiu isso no prompt v2.4 (`clients/arte_bronze/07_prompt_revisado.sql`). Na mesma conversa, com duas pessoas, o reparo do registro desistiu (`repair_no_time`) e passou para a equipe com mensagem genérica.
+
+**Passos.**
+1. Proposta de prompt v21 do Salon com o aviso só na resposta logo depois de dia e hora, em SQL com rollback.
+2. Teste de prompt e do adaptador em `clients/ic_saloon/conversation_adapter.test.cjs`.
+3. Reproduzir o `repair_no_time` com a conversa de 07/12 (iluminado para mãe e filha) e corrigir para o registro seguir com a pessoa escolhida.
+4. Rodar o simulador com o Gemini real nos 2 cenários afetados. Publicar só com autorização.
+
+## Frente 4 — Operação (equipe, sem código)
+
+- Pedir à equipe da NB Bronze que responda as 13 conversas passadas para a equipe e sem resposta, e feche as 7 revisões presas desde outubro e novembro.
+- Pedir à equipe do IC Salon que feche as 2 revisões presas desde 03/12 (tempo esgotado do Gemini, antes da troca para o 3.6).
+
+## Frente 5 — Menores
+
+- noria: no caminho padrão, a IA respondeu 9 vezes ao robô da Claro antes de a trava de laço agir. A classificação de robô de outra empresa existe só nos pipelines `retail` e `services`; avaliar levá-la ao `runTurn`.
+- rharo: ao "Com quem eu falo?", a IA não diz o nome do salão. Revisar a apresentação no prompt.
+
+## Ordem
+
+Frente 1, depois 2 (mesma EXT e auditor da Núbia; medir entre elas), 3 em paralelo (arquivos do Salon), 4 já, 5 por último.
