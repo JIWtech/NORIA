@@ -86,7 +86,8 @@ const past = (id, status, startsAt, extra = {}) => ({ id, status, title: 'Corte 
   created_at: startsAt, metadata: { services: ['Corte'] }, ...extra });
 
 async function run({ draft = tag, evidence = true, verdict = withEvidence, priceReport, currentText, scope = input,
-  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false, leftover = [] } = {}) {
+  priceRequestQuote = '', finishReason = 'STOP', repairs = [repairText], appointments = [], appointmentsFail = false, settings, catalogPrice, auditFail, withBudget = false, budgetAllowed = true, nameInContents = false, onRequest, feminine = false, leftover = [], quick = { claims_registration: false, defers_to_team: false } } = {}) {
+  const quickChecks = [];
   const rpcCalls = [];
   const requests = [];
   const reviews = [];
@@ -163,7 +164,15 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
       leftoverChecks.push(body);
       if (leftover === 'fail') throw Error('The service timed out');
       if (leftover === 'invalid') return reply('isto não é JSON');
+      if (leftover === 'truncated') return reply('{"pending', 'MAX_TOKENS');
       return reply(JSON.stringify({ pending_quotes: typeof leftover === 'function' ? leftover(body) : leftover }));
+    }
+    // Checagem rápida de texto que sai sem o revisor (seguimento e correções): afirma registro? deixa algo para a equipe?
+    if (system.startsWith('Você confere uma mensagem que um salão vai enviar')) {
+      const body = JSON.parse(options.body.contents[0].parts[0].text);
+      quickChecks.push(body);
+      if (quick === 'fail') throw Error('The service timed out');
+      return reply(JSON.stringify(typeof quick === 'function' ? quick(body) : quick));
     }
     // Geração: 2 partes é o rascunho (instrução + nomes do atendimento); 3 ou mais é o reparo.
     generations.push(options.body.system_instruction.parts);
@@ -177,7 +186,7 @@ async function run({ draft = tag, evidence = true, verdict = withEvidence, price
     return typeof next === 'string' ? reply(next) : reply(next.text, next.finishReason);
   } } }, scope, { SUPABASE_URL: base });
   return { text: output.response.candidates[0].content.parts[0].text, diagnostics: output.diagnostics, followUp: output.followUp,
-    requests, reviews, generations, audits, rpcCalls, leftoverChecks };
+    requests, reviews, generations, audits, rpcCalls, leftoverChecks, quickChecks };
 }
 
 test('ação de registro só é liberada com evidência do cliente e sem pendências; o texto final é só a tag', async () => {
@@ -523,8 +532,9 @@ test('registro sem nada de fora: nenhum seguimento e nenhuma geração a mais', 
 });
 
 test('seguimento que afirma o registro da outra pessoa é descartado e o recibo sai sozinho', async () => {
+  // O seguimento passa pela checagem rápida (revisão do branch, 07/12: a revisão completa estourava o prazo).
   const result = await run({ currentText: 'E ' + companion, repairs: ['Já registrei a sua mãe também!'],
-    verdict: body => (body.booking ? companionVerdict(body) : { ...okVerdict, claims_registration: true }) });
+    verdict: companionVerdict, quick: { claims_registration: true, defers_to_team: false } });
   assert.equal(result.text, tag);
   assert.equal(result.followUp, '');
 });
@@ -545,9 +555,9 @@ test('sem tempo para o seguimento, o recibo sai sozinho', async () => {
   let clock = realNow.call(Date);
   Date.now = () => clock;
   try {
-    // A revisão do registro "demora" 31 s: restam 9 s, menos que REPAIR_MIN_MS (10 s).
+    // A revisão do registro "demora" 34 s: restam 6 s, menos que QUICK_MIN_MS (7 s).
     const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText],
-      onRequest: options => { if (isReviewRequest(options)) clock += 31000; } });
+      onRequest: options => { if (isReviewRequest(options)) clock += 34000; } });
     assert.equal(result.text, tag);
     assert.equal(result.followUp, '');
     assert.ok(result.diagnostics.adapter_trail.includes('repair_no_time'));
@@ -590,14 +600,22 @@ test('pergunta do registro sem nada de fora: só o recibo, sem geração a mais'
   assert.deepEqual(result.diagnostics.adapter_trail, []);
 });
 
-test('pergunta do registro com falha: o recibo sai sozinho e o código vai ao diagnóstico', async () => {
-  for (const leftover of ['fail', 'invalid']) {
+test('pergunta do registro com falha: o recibo sai sozinho e a causa vai ao diagnóstico', async () => {
+  const causes = { fail: 'creation_leftover_timeout', invalid: 'creation_leftover_invalid', truncated: 'creation_leftover_finish' };
+  for (const [leftover, cause] of Object.entries(causes)) {
     const result = await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover, repairs: [followText] });
     assert.equal(result.text, tag);
     assert.equal(result.diagnostics.adapter_outcome, 'creation_allowed');
     assert.equal(result.followUp, '');
     assert.ok(result.diagnostics.adapter_trail.includes('creation_leftover_unavailable'), leftover);
+    assert.ok(result.diagnostics.adapter_trail.includes(cause), leftover + ' ' + JSON.stringify(result.diagnostics.adapter_trail));
   }
+});
+
+test('mensagem atual só com o nome: a pergunta do registro não é feita', async () => {
+  const result = await run({ currentText: name, nameInContents: true });
+  assert.equal(result.text, tag);
+  assert.equal(result.leftoverChecks.length, 0);
 });
 
 test('trecho da pergunta do registro fora da mensagem atual é ignorado', async () => {
@@ -606,20 +624,63 @@ test('trecho da pergunta do registro fora da mensagem atual é ignorado', async 
   assert.equal(result.generations.length, 1);
 });
 
-test('sem 16 s antes do prazo, a pergunta do registro não é feita', async () => {
+// LEFTOVER_MIN_MS = 13 s (6 s da pergunta + 7 s do seguimento com a checagem rápida). O relógio fica parado fora da revisão.
+const leftoverAt = async elapsed => {
   const realNow = Date.now;
   let clock = realNow.call(Date);
   Date.now = () => clock;
   try {
-    // A revisão do registro "demora" 25 s: restam 15 s, menos que LEFTOVER_MIN_MS (16 s).
-    const result = await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover: [companion], repairs: [followText],
-      onRequest: options => { if (isReviewRequest(options)) clock += 25000; } });
-    assert.equal(result.text, tag);
-    assert.equal(result.leftoverChecks.length, 0);
-    assert.equal(result.followUp, '');
+    return await run({ currentText: 'E ' + companion, verdict: withEvidence, leftover: [companion], repairs: [followText],
+      onRequest: options => { if (isReviewRequest(options)) clock += elapsed; } });
   } finally {
     Date.now = realNow;
   }
+};
+
+test('sem 13 s antes do prazo, a pergunta do registro não é feita e deixa rastro', async () => {
+  const result = await leftoverAt(27001);
+  assert.equal(result.text, tag);
+  assert.equal(result.leftoverChecks.length, 0);
+  assert.equal(result.followUp, '');
+  assert.ok(result.diagnostics.adapter_trail.includes('creation_leftover_no_time'));
+});
+
+test('com 13 s exatos antes do prazo, a pergunta do registro é feita', async () => {
+  const result = await leftoverAt(27000);
+  assert.equal(result.leftoverChecks.length, 1);
+  assert.equal(result.followUp, followText);
+});
+
+test('seguimento usa a checagem rápida, sem segunda revisão completa', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText] });
+  assert.equal(result.followUp, followText);
+  assert.equal(result.reviews.length, 1);
+  assert.equal(result.quickChecks.length, 1);
+  assert.deepEqual(result.quickChecks[0].pedidos_registrados.at(-1), { nome: name, servicos: 'Corte', data: '2099-09-29', hora: '10:00' });
+  assert.equal(result.quickChecks[0].message, followText);
+});
+
+test('seguimento que deixa algo para a equipe vai ao motor com a marcação de transferência', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText],
+    quick: { claims_registration: false, defers_to_team: true } });
+  assert.equal(result.followUp, followText + ' [HUMANO_SOLICITADO]');
+});
+
+test('checagem rápida indisponível: o seguimento não sai', async () => {
+  const result = await run({ currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText], quick: 'fail' });
+  assert.equal(result.text, tag);
+  assert.equal(result.followUp, '');
+});
+
+test('checagem rápida: modelo do atendimento, JSON e prazo curto', async () => {
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback, review_model: 'gemini-3.6-flash' };
+  const result = await run({ settings, currentText: 'E ' + companion, verdict: companionVerdict, repairs: [followText] });
+  const check = result.requests.find(r => String(r.body?.system_instruction?.parts?.[0]?.text || '').startsWith('Você confere uma mensagem que um salão vai enviar'));
+  assert.ok(check, 'checagem rápida enviada');
+  assert.ok(check.url.includes('/models/gemini-test:'));
+  assert.equal(check.timeout, 5500);
+  assert.equal(check.body.generationConfig.responseMimeType, 'application/json');
+  assert.ok(check.body.generationConfig.maxOutputTokens >= 4000);
 });
 
 test('pergunta do registro: modelo do atendimento, JSON, limite de saída e o texto do prompt', async () => {
@@ -692,6 +753,56 @@ test('correção do revisor do registro não vale com destinatária ou nome em d
     assert.equal(result.text, repairText, JSON.stringify(extra));
     assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'), JSON.stringify(extra));
   }
+});
+
+// Revisão do branch (07/12, ponto 7 do plano): a correção do registro sai sem segunda revisão; a checagem rápida barra
+// a afirmação de registro que não houve.
+test('correção do revisor do registro que afirma registro é descartada pela checagem rápida', async () => {
+  const result = await run({ verdict: slotVerdict(), quick: { claims_registration: true, defers_to_team: false } });
+  assert.equal(result.text, repairText);
+  assert.ok(result.diagnostics.adapter_trail.includes('review_correction_claim'));
+  assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'));
+});
+
+test('correção do revisor do registro conferida pela checagem rápida com os pedidos já existentes', async () => {
+  const result = await run({ verdict: slotVerdict() });
+  assert.equal(result.text, slotCorrection);
+  assert.equal(result.quickChecks.length, 1);
+  assert.equal(result.quickChecks[0].message, slotCorrection);
+  assert.ok(Array.isArray(result.quickChecks[0].pedidos_registrados));
+});
+
+// Prazo (Gemini real 07/12, 15h03): a reescrita reprovada trazia uma correção boa do revisor, e o adaptador gerava outra
+// reescrita, cuja revisão estourava os 40 s. A correção passa a valer uma vez, com a checagem rápida e o auditor.
+const styleDraft = 'Seja bem-vinda! Qual horário você prefere?';
+const repairFix = 'Qual dia e horário ficam bons para o corte?';
+const repairVerdict = body => (body.draft === styleDraft ? { ...okVerdict, style_violation: true }
+  : body.draft === repairText ? { ...okVerdict, claims_registration: true, corrected_reply: repairFix } : okVerdict);
+
+test('reescrita reprovada com correção do revisor: a correção sai sem nova reescrita nem nova revisão', async () => {
+  const result = await run({ draft: styleDraft, verdict: repairVerdict });
+  assert.equal(result.text, repairFix);
+  assert.ok(result.diagnostics.adapter_trail.includes('repair_correction_sent'), JSON.stringify(result.diagnostics.adapter_trail));
+  assert.equal(result.reviews.length, 2);
+  assert.equal(result.generations.length, 2);
+});
+
+test('correção da reescrita que afirma registro na checagem rápida não sai', async () => {
+  const result = await run({ draft: styleDraft, verdict: repairVerdict, quick: { claims_registration: true, defers_to_team: false } });
+  assert.notEqual(result.text, repairFix);
+  assert.ok(result.diagnostics.adapter_trail.includes('repair_correction_claim'), JSON.stringify(result.diagnostics.adapter_trail));
+});
+
+test('correção da reescrita que deixa algo para a equipe sai com a passagem', async () => {
+  const result = await run({ draft: styleDraft, verdict: repairVerdict, quick: { claims_registration: false, defers_to_team: true } });
+  assert.equal(result.text, repairFix + ' [HUMANO_SOLICITADO]');
+});
+
+test('regra do corrected_reply não promete segunda revisão', async () => {
+  const result = await run();
+  const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
+  assert.doesNotMatch(system, /Essa resposta é revisada de novo antes de sair/);
+  assert.match(system, /Essa resposta passa por conferência antes de sair/);
 });
 
 test('revisor do registro recebe a regra de corrected_reply quando o registro não sai', async () => {
@@ -1002,7 +1113,7 @@ test('o adaptador recusa escopo de outro tenant, instância ou fase', async () =
 // IA-22: as chamadas extras ao Gemini (revisão, auditoria de preço, reparo) contam no orçamento diário do tenant.
 test('cada chamada extra ao Gemini reserva o orçamento diário do tenant antes de sair', async () => {
   const result = await run({ withBudget: true });
-  const extraModelCalls = result.reviews.length + result.audits.length + result.leftoverChecks.length + Math.max(0, result.generations.length - 1);
+  const extraModelCalls = result.reviews.length + result.audits.length + result.leftoverChecks.length + result.quickChecks.length + Math.max(0, result.generations.length - 1);
   assert.ok(extraModelCalls > 0, 'o cenário deve gerar chamadas extras');
   const reserves = result.rpcCalls.filter(call => call.name === 'magia_gemini_reserve');
   assert.equal(reserves.length, extraModelCalls, JSON.stringify(result.rpcCalls.map(call => call.name)));
