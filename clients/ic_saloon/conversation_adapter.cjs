@@ -32,6 +32,8 @@ function createSalonHelpers(helpers, input, env, profile) {
   const judgeDeadline = Date.now() + JUDGE_TIMEOUT_MS;
   // Tempo mínimo que precisa restar para uma reescrita e a revisão dela (reescrita 1,4 a 6 s, revisão 8 a 18 s no Gemini real).
   const REPAIR_MIN_MS = 10000;
+  // Tempo mínimo para repetir o auditor de preço: a chamada inteira (limite de 5,5 s) com folga.
+  const AUDIT_RETRY_MIN_MS = 6000;
   // Chamadas extras ao Gemini (revisão, auditoria de preço, reparo) acontecem dentro da reserva da chamada principal do
   // motor, que já controla a concorrência global. Cada uma conta no orçamento diário do tenant e é recusada, sem chamar o
   // Gemini, quando o orçamento acaba. O motor roda numa função interna e registra aqui a reserva do orçamento do tenant
@@ -401,9 +403,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     } catch (error) {
       return unavailable('catalog_' + failureCode(error));
     }
-    let response;
-    try {
-      response = await geminiExtra({
+    const auditRequest = {
         // O auditor fica no modelo do atendimento: no Flash ele juntava dois valores num trecho e reprovava preço oficial.
         ...options, timeout: 5500,
         body: {
@@ -432,20 +432,36 @@ function createSalonHelpers(helpers, input, env, profile) {
             },
           } },
         },
-      });
-    } catch (error) {
-      return unavailable(failureCode(error));
+    };
+    // Uma chamada ao auditor: devolve { report } ou a falha técnica.
+    const askAuditor = async () => {
+      let response;
+      try {
+        response = await geminiExtra({ ...auditRequest });
+      } catch (error) {
+        return unavailable(failureCode(error));
+      }
+      const candidate = response?.candidates?.[0];
+      if (candidate?.finishReason !== 'STOP') return unavailable('finish_' + String(candidate?.finishReason || 'none').replace(/[^\w]/g, '_').slice(0, 24));
+      let parsed;
+      try { parsed = JSON.parse(readText(candidate)); } catch { return unavailable('invalid_json'); }
+      // Relatório que não reconstrói a mensagem é defeito do auditor, não reprovação de preço.
+      if (parsed?.complete !== true || !Array.isArray(parsed.segments) || !parsed.segments.length
+          || parsed.segments.some(segment => typeof segment?.text !== 'string')
+          || sameLayoutFree(parsed.segments.map(segment => segment.text).join('')) !== sameLayoutFree(draft)) {
+        return unavailable('invalid_report');
+      }
+      return { report: parsed };
+    };
+    let asked = await askAuditor();
+    // Relatório que separou outro texto (Gemini real 07/12, Arte Bronze: a mensagem da pessoa atendida no lugar da resposta conferida)
+    // ganha uma nova tentativa, se o prazo das revisões ainda comporta a chamada inteira. Falhas do serviço não repetem.
+    if (asked.reason === 'invalid_report' && judgeDeadline - Date.now() >= AUDIT_RETRY_MIN_MS) {
+      note('price_audit_retry');
+      asked = await askAuditor();
     }
-    const candidate = response?.candidates?.[0];
-    if (candidate?.finishReason !== 'STOP') return unavailable('finish_' + String(candidate?.finishReason || 'none').replace(/[^\w]/g, '_').slice(0, 24));
-    let report;
-    try { report = JSON.parse(readText(candidate)); } catch { return unavailable('invalid_json'); }
-    // Relatório que não reconstrói a mensagem é defeito do auditor, não reprovação de preço.
-    if (report?.complete !== true || !Array.isArray(report.segments) || !report.segments.length
-        || report.segments.some(segment => typeof segment?.text !== 'string')
-        || sameLayoutFree(report.segments.map(segment => segment.text).join('')) !== sameLayoutFree(draft)) {
-      return unavailable('invalid_report');
-    }
+    if (!asked.report) return asked;
+    const { report } = asked;
     if (report.segments.some(segment => segment.kind !== 'non_price') || /\[CATALOGO_COMPLETO_COM_PRECOS\]/i.test(draft)) {
       const quote = typeof report.price_request_quote === 'string' ? report.price_request_quote.trim() : '';
       const literal = text => Boolean(text) && currentCustomerMessage(options).includes(text);

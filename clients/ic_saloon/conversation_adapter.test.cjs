@@ -544,7 +544,52 @@ test('preço reprovado: o reparo corrige só a afirmação de preço e preserva 
   // Relatório que não reconstrói a mensagem é defeito do auditor.
   const broken = await run({ draft: 'O corte custa R$ 140,00.', verdict: okVerdict, priceReport: [{ kind: 'non_price', text: 'outra coisa' }], repairs: noGeneration });
   assert.equal(broken.diagnostics.adapter_price_audit.reason, 'invalid_report');
-  assert.equal(broken.diagnostics.adapter_trail[0], 'price_audit_unavailable');
+  // O relatório errado ganha uma nova tentativa antes de virar indisponibilidade do auditor.
+  assert.deepEqual(broken.diagnostics.adapter_trail.slice(0, 2), ['price_audit_retry', 'price_audit_unavailable']);
+});
+
+// Pedido de revisão (revisor do salão), para os testes que mexem no relógio do turno.
+const isReviewRequest = options => String(options.body?.system_instruction?.parts?.[0]?.text || '').startsWith('Valide a resposta do salão');
+
+test('auditor que separa outro texto tenta de novo uma vez e o preço certo sai', async () => {
+  const priceText = 'O corte custa R$ 140,00.';
+  const priceSegment = { kind: 'catalog_price', text: priceText, service_id: 'corte', amount_cents: 14000, price_type: 'fixed' };
+  let calls = 0;
+  const result = await run({ ...priceQuestion, draft: priceText, verdict: okVerdict,
+    priceReport: () => (++calls === 1 ? [{ kind: 'non_price', text: 'Quanto custa o corte?' }] : [priceSegment]) });
+  assert.equal(result.text, priceText);
+  assert.deepEqual(result.audits, [priceText, priceText]);
+  assert.ok(result.diagnostics.adapter_trail.includes('price_audit_retry'));
+  assert.equal(result.diagnostics.adapter_price_audit, undefined);
+});
+
+test('auditor errado duas vezes: uma nova tentativa só, e o caminho de reserva de hoje', async () => {
+  const draft = 'O corte custa R$ 140,00.';
+  const result = await run({ draft, verdict: okVerdict, priceReport: [{ kind: 'non_price', text: 'outra coisa' }], repairs: noGeneration });
+  assert.equal(result.audits.filter(message => message === draft).length, 2);
+  assert.equal(result.diagnostics.adapter_price_audit.reason, 'invalid_report');
+});
+
+test('sem 6 s antes do prazo das revisões, o auditor não tenta de novo', async () => {
+  const draft = 'O corte custa R$ 140,00.';
+  const realNow = Date.now;
+  let clock = realNow.call(Date);
+  Date.now = () => clock;
+  try {
+    // A revisão "demora" 35 s no relógio do turno: restam 5 s para a auditoria.
+    const result = await run({ draft, verdict: okVerdict, priceReport: [{ kind: 'non_price', text: 'outra coisa' }], repairs: noGeneration,
+      onRequest: options => { if (isReviewRequest(options)) clock += 35000; } });
+    assert.equal(result.audits.filter(message => message === draft).length, 1);
+    assert.ok(!result.diagnostics.adapter_trail.includes('price_audit_retry'));
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('o auditor separa só o campo message; os outros campos são contexto', () => {
+  const { auditPrompt } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  assert.match(auditPrompt, /Particione o campo message inteiro/);
+  assert.match(auditPrompt, /current_customer_message e conversation_context são só contexto: nunca os copie nos trechos/);
 });
 
 test('remove_suffix só corta o convite indevido; o pedido explícito de agendamento é preservado; emoji não é cortado', async () => {
