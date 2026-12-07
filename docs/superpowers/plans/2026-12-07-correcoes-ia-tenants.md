@@ -62,3 +62,58 @@ Menor, no mesmo pacote: a abertura do Gemini saiu com "Prereparei" em 4 dos 56 e
 ## Ordem
 
 Frente 1, depois 2 (mesma EXT e auditor da Núbia; medir entre elas), 3 em paralelo (arquivos do Salon), 4 já, 5 por último.
+
+## Resultado (07/12/2026)
+
+Todo o trabalho está local, no `dev`. Não houve push, publicação de workflow, SQL aplicado em produção nem WhatsApp real. Do banco de produção, só houve leitura.
+
+| Frente | O que mudou | Commits |
+| --- | --- | --- |
+| 1 | Foi adotada a opção A. Com `business_facts.price_overview` configurado, a EXT autoriza nome e preço dos serviços escolhidos e a resposta oferece o menu. O menu inteiro fica para o tópico `catalog`, decidido pela interpretação. O simulador ganhou `--configuracao` para testar a configuração candidata em memória. | `566eb7b` |
+| 2 | Acolhimento e frase de venda sem afirmação verificável contam como conversa. Depois da segunda redação, a frase reprovada é removida e o restante passa de novo pelas duas auditorias. Só depois disso a conversa vai para a equipe. | `3ca96e1` |
+| 3 | Proposta de prompt v21 do IC Salon e da Rharo: o aviso de confirmação sai só na resposta logo depois de dia e hora. O adaptador agora segue com a pessoa escolhida pelo começo do nome completo, que era a causa do `repair_no_time`. | `9247507`, `054875a` |
+| 4 | Lista para as equipes em [pendencias_equipes_2026-12-07.md](../../operations/pendencias_equipes_2026-12-07.md): 13 conversas sem resposta e 7 revisões presas na NB Bronze, 2 revisões presas no IC Salon. | `5f4fa63` |
+| 5 | noria: o caminho padrão em texto livre passou a ignorar robô de outra empresa. A checagem é uma interpretação curta e só roda com indício técnico (template, botões, lista ou interativa, automação ignorada há pouco, ou texto repetido). Usa as salvaguardas e a RPC dos pipelines. Rharo: o nome do salão entra na v21 quando perguntam com quem falam. | `59d04b4`, `93203b6`, `054875a` |
+| Suíte | Seis testes de 04 a 07/12 entraram no runner. Um caso do envio de mensagens de agendamento falhava entre 20h e 20h59 e foi corrigido. Release: 1268 testes passam, 0 falham. | `a717415` |
+
+### Gemini real
+
+Foram 38 chamadas no total, em sequência, com teto por execução.
+
+- NB Bronze com a proposta 11:
+  - "Qual é o preço do bronzeamento?": 5 preços mais a oferta do menu, aprovado de primeira.
+  - "Sim, pode mandar o menu": o menu inteiro, sem passar para a equipe.
+  - `primeira_vez`: o acolhimento foi aprovado como conversa.
+  - Relatórios em `clients/clinica_nubia_oficial/simulador/relatorios/`.
+- IC Salon v21:
+  - Dia e hora sem nome: o aviso de confirmação e o pedido do nome completo saíram na mesma resposta.
+  - Saudação: sem aviso de confirmação.
+- Rharo v21:
+  - "Com quem eu falo?": a primeira versão respondeu "equipe do salão". A regra positiva foi corrigida, e a resposta passou a ser "equipe do salão Rharo".
+  - Saudação: sem o nome do salão.
+- noria, checagem de robô (`validate_pipeline_contact_gemini.cjs --set=padrao`):
+  - Na primeira rodada, 2 de 3 casos passaram. O modelo copiou o nome do próprio negócio, que ia na entrada, como `other_business`.
+  - Sem esse nome na entrada, os 3 casos passam: o template da Claro é ignorado, a continuação sem o nome é ignorada pela prova recente e o cliente real segue.
+
+### Limites
+
+- Frente 1:
+  - "Gostaria de saber valores de bronze | Como funciona | será primeira vez" ainda é lido como pedido de catálogo e recebe o menu inteiro. Era assim antes, então não é regressão.
+  - A grafia "Prereparei" não foi tratada.
+- Frente 2: no caminho de falha, há uma chamada a mais ao Gemini, para auditar o texto que sobra.
+- Frente 5:
+  - A chamada extra só acontece com indício técnico. Em 60 dias, cerca de 200 mensagens de todos os tenants vieram nesses formatos. Se a chamada falhar, o atendimento segue normalmente.
+  - O caminho `canonical_v2` (`callGroundedGemini`) ainda não recebe a repetição nem as empresas ignoradas. Hoje ele não tem tráfego.
+- Simulador: um turno de serviços pode gastar até 6 chamadas. Com o teto padrão de 5, use `SIM_MAX_CHAMADAS=6` por turno. Com teto 7, o par preço e menu terminou em `AUDIT_UNAVAILABLE` por falta de chamada.
+
+### Para ir à produção (cada passo com autorização do João)
+
+1. Publicar o motor gerado (`n8n/code/whatsapp_conversation_core.generated.js`), que leva as Frentes 1, 2 e 5. Publicar também os workflows do IC Salon, da Rharo e da Arte Bronze, que embutem o adaptador da Frente 3.
+2. Depois do motor, aplicar `clients/clinica_nubia_oficial/11_proposta_resumo_de_precos.sql`.
+3. Aplicar `clients/ic_saloon/29_proposta_prompt_v21_aviso_no_momento.sql` e `clients/rharo/03_proposta_prompt_v21_aviso_no_momento.sql`. As duas propostas conferem a revisão e o MD5 do prompt no ar antes de mudar.
+4. Encaminhar às equipes a lista da Frente 4.
+
+### Rollback
+
+- SQL: os arquivos `_rollback.sql` de cada proposta (11, 29 e 03) devolvem a configuração ou o prompt anterior, guardado na própria aplicação.
+- Código: reverter os commits da tabela e republicar os artefatos anteriores.
