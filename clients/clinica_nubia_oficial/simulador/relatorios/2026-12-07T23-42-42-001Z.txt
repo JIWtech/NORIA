@@ -1,0 +1,21 @@
+Simulação clinica_nubia_oficial | cópia de 2026-12-07T23:42:36.253Z (0 min) | CONFIGURAÇÃO CANDIDATA: proposta_11_resumo_de_precos.json
+Teto: 6 chamadas, 15 turnos, 80000 tokens. Cenários: preco_generico
+
+==================== preco_generico ====================
+CLIENTE: Qual é o preço do bronzeamento?
+  [interpretação] intenção=info_inquiry confiança=high esclarecer=false pedidos=price serviços=
+  [EXT] status=ok motivos=PRICE_OVERVIEW fatos=15 blocos= handoff=não
+IA: Oie, maravilhosa! ✨
+    
+    Bronze Clássico: R$ 99,99
+    Bronze de Sol: R$ 99,99
+    Bronze Premium: R$ 149,99
+    Bronze Comfort: R$ 179,99
+    Bronze a Jato: R$ 149,99
+    
+    Gostaria que eu te enviasse o menu completo com as demais opções, meu bem? 💖
+  [resultado] handoff=false provedor=services_pipeline
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 3 chamadas, entrada 10785, saída (inclui raciocínio) 1845
+Total: 3 chamadas, 12630 tokens, 1 turnos.

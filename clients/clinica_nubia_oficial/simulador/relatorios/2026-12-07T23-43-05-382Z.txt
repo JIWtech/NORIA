@@ -1,0 +1,28 @@
+Simulação clinica_nubia_oficial | cópia de 2026-12-07T23:42:53.460Z (0 min) | CONFIGURAÇÃO CANDIDATA: proposta_11_resumo_de_precos.json
+Teto: 7 chamadas, 15 turnos, 80000 tokens. Cenários: preco_generico_e_menu
+
+==================== preco_generico_e_menu ====================
+CLIENTE: Qual é o preço do bronzeamento?
+  [interpretação] intenção=info_inquiry confiança=high esclarecer=false pedidos=price serviços=
+  [EXT] status=ok motivos=PRICE_OVERVIEW fatos=15 blocos= handoff=não
+IA: Oie, maravilhosa! ✨
+    
+    Bronze Clássico: R$ 99,99
+    Bronze de Sol: R$ 99,99
+    Bronze Premium: R$ 149,99
+    Bronze Comfort: R$ 179,99
+    Bronze a Jato: R$ 149,99
+    
+    Gostaria que eu te enviasse o menu completo com as demais opções?
+  [resultado] handoff=false provedor=services_pipeline
+CLIENTE: Sim, pode mandar o menu
+  [interpretação] intenção=info_inquiry confiança=high esclarecer=false pedidos=catalog serviços=
+  [EXT] status=ok motivos= fatos=4 blocos=catalogo handoff=não
+IA: Recebi sua mensagem e deixei seu atendimento encaminhado para a equipe. Estamos fora do expediente agora; a equipe continuará por aqui amanhã às 08:00.
+  [resultado] handoff=true provedor=services_contingency erro=SERVICES_AUDIT_REJECTED:AUDIT_UNAVAILABLE
+  [candidata rejeitada] AUDIT_REPEATED_OPENING :: Com certeza, maravilhosa! ✨ Segue o nosso menu completo para você escolher o seu momento de cuidado 💖
+  [candidata rejeitada] AUDIT_UNAVAILABLE :: Com certeza, maravilhosa! ✨ Segue o nosso menu completo para você escolher o seu momento de cuidado 💖
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 7 chamadas, entrada 27314, saída (inclui raciocínio) 2901
+Total: 7 chamadas, 30215 tokens, 2 turnos.

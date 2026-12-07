@@ -1,0 +1,57 @@
+Simulação clinica_nubia_oficial | cópia de 2026-12-07T23:43:31.992Z (0 min) | CONFIGURAÇÃO CANDIDATA: proposta_11_resumo_de_precos.json
+Teto: 8 chamadas, 15 turnos, 80000 tokens. Cenários: preco_generico_e_menu
+
+==================== preco_generico_e_menu ====================
+CLIENTE: Qual é o preço do bronzeamento?
+  [interpretação] intenção=info_inquiry confiança=high esclarecer=false pedidos=price serviços=
+  [EXT] status=ok motivos=PRICE_OVERVIEW fatos=15 blocos= handoff=não
+IA: Oie, maravilhosa! ✨
+    
+    Bronze Clássico: R$ 99,99
+    Bronze de Sol: R$ 99,99
+    Bronze Premium: R$ 149,99
+    Bronze Comfort: R$ 179,99
+    Bronze a Jato: R$ 149,99
+    
+    Gostaria que eu te enviasse o menu completo com as demais opções? 💖
+  [resultado] handoff=false provedor=services_pipeline
+CLIENTE: Sim, pode mandar o menu
+  [interpretação] intenção=info_inquiry confiança=high esclarecer=false pedidos=catalog serviços=
+  [EXT] status=ok motivos= fatos=4 blocos=catalogo handoff=não
+IA: Com certeza, linda! 💖 Aqui está o nosso menu completo para você escolher o seu momento especial:
+    
+    ✨ NOSSO MENU DE BRONZE & CUIDADOS ✨
+    
+    Escolhi tudo com carinho para realçar o seu brilho do jeitinho que você merece 💖
+    
+    ☀️ BRONZE NA MÁQUINA
+    • Bronze Clássico — R$ 99,99
+    • Bronze Premium — R$ 149,99
+    • Bronze Comfort — R$ 179,99
+    
+    🌴 BRONZE NATURAL & JATO
+    • Bronze de Sol — R$ 99,99
+    • Bronze a Jato — R$ 149,99
+    • Jato no Bojo — R$ 49,99
+    
+    🌙 BANHOS DE LUA & CUIDADOS COM A PELE
+    • Banho de Lua Clássico — R$ 19,99
+    • Banho de Lua Premium — R$ 34,99
+    • Banho de Lua Comfort — R$ 69,99
+    • Detox Corporal / Mousse Clareador — R$ 49,99
+    
+    👑 POTÊNCIA BRONZE (2 EM 1)
+    • Potência Bronze: Clássico + Jato — R$ 179,99
+    • Potência Bronze: Sol + Jato — R$ 179,99
+    • Potência Bronze: Premium + Jato — R$ 229,99
+    • Potência Bronze: Comfort + Jato — R$ 259,99
+    
+    💫 EXTRAS
+    • Tatuagem Solar Temporária — R$ 5,00
+    
+    💖 Clareamento de áreas: consulte nossa equipe sobre as opções e valores!
+  [resultado] handoff=false provedor=services_pipeline
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 6 chamadas, entrada 22274, saída (inclui raciocínio) 2856
+Total: 6 chamadas, 25130 tokens, 2 turnos.
