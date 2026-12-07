@@ -1415,6 +1415,46 @@ test('runServicesTurnPrepare inclui orientação de booking_rules somente quando
 
   await core.runServicesTurnPrepare({ tenant: { id: TENANT } }, makePipe(['price', 'payment_terms', 'booking_rules']), [], { raw_payload: {} }, {});
   assert.equal(captured[1].some(line => /booking_rules/.test(line)), true);
+
+  // Produção (07/12): "Qual é o preço do bronzeamento?" e "me passa a tabela" precisam ser separados pela interpretação: o menu
+  // inteiro só para quem pede a lista ou aceita o menu oferecido. A regra só entra quando a EXT declara os dois tópicos.
+  await core.runServicesTurnPrepare({ tenant: { id: TENANT } }, makePipe(['price', 'catalog']), [], { raw_payload: {} }, {});
+  const catalogRule = captured[2].find(line => /topico catalog/.test(line));
+  assert.ok(catalogRule, 'há regra para o tópico catalog');
+  assert.match(catalogRule, /aceitar o envio do menu/);
+  assert.match(catalogRule, /topico price/);
+  assert.equal(captured[0].some(line => /topico catalog/.test(line)), false, 'sem catalog no vocabulário, sem a regra');
+});
+
+// Resumo de preço (EXT Núbia, reason PRICE_OVERVIEW): a redação responde curto, com nome e preço dos serviços autorizados, e oferece o
+// menu completo; o auditor aceita a oferta sustentada pelo fato price_overview.full_catalog_available e recusa a oferta sem esse fato.
+test('resumo de preço: redação curta com oferta do menu e auditoria da oferta pelo fato que declara o menu disponível', async () => {
+  let composeRules = [];
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'], {
+    ...COMPOSE_CONSTS, inputJson: { semantic_intent: {} }, turn: { messages: [] }, buildDateContext: () => ({}), audioHistoryText: row => row.message_text,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { composeRules = rules; return { value: { reply: 'ok', block_keys: [], claims: [] }, model: 'm' }; } });
+  await core.servicesComposeReply({}, { services: [], facts: [], actions: {}, approved_blocks: [], reason_codes: ['PRICE_OVERVIEW'] }, { reservation: {} }, [], null, []);
+  const overview = composeRules.find(line => line.includes('PRICE_OVERVIEW'));
+  assert.ok(overview, 'há instrução para o resumo de preço');
+  assert.match(overview, /price_overview\.full_catalog_available/);
+  assert.match(overview, /sem descrever/);
+
+  let auditRules = [];
+  const offer = { text: 'Quer que eu te mande o menu completo com as outras opções?', category: 'service', support: 'fact', reference: 'price_overview.full_catalog_available', quote: 'true', polarity: 'affirms' };
+  const price = { text: 'O Bronze Clássico sai por R$ 99,99', category: 'price', support: 'fact', reference: 'service.bronze_classico.price', quote: '99.99', polarity: 'affirms' };
+  let assertions = [price, offer];
+  const { servicesSemanticAudit } = loadCore(['servicesSemanticAudit', 'servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], { ...AUDIT_CONSTS,
+    tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }),
+    servicesGeminiJson: async (_c, _n, _p, _s, rules) => { auditRules = rules; return { value: { assertions, covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true }, model: 'm' }; } });
+  const facts = [{ fact_id: 'service.bronze_classico.price', value: '99.99' }, { fact_id: 'price_overview.full_catalog_available', value: 'true' }];
+  const audit = factList => servicesSemanticAudit({}, { reply: price.text + '. ' + offer.text, decision: { facts: factList, approved_blocks: [] },
+    execution: { handoff: { executed: false } }, proof: null, semantic: {}, blocks: [] });
+  assert.equal((await audit(facts)).status, 'approved');
+  assert.ok(auditRules.some(line => /attached_blocks vazio/.test(line) && /price_overview\.full_catalog_available/.test(line)), 'o auditor sabe qual fato sustenta a oferta');
+  assert.deepEqual((await audit(facts.slice(0, 1))).failures, ['AUDIT_SUPPORT_NOT_FOUND:service:fact'], 'sem o fato, a oferta não tem autoridade');
+  assertions = [price, { ...offer, support: 'none', reference: '', quote: '' }];
+  assert.deepEqual((await audit(facts)).failures, ['AUDIT_UNSUPPORTED_ASSERTION:service']);
 });
 
 test('servicesComposeReply instrui incluir blocos autorizados em block_keys e auditoria aprova fatos policy.* e guidance.*', async () => {

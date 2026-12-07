@@ -6,6 +6,7 @@
 // Uso:
 //   node scripts/simulador/simular_tenant.cjs --tenant <slug> [cenario ...] [--cenarios arquivo.json] [--sem-atualizar] [--salvar]
 //     [--prompt arquivo.txt|proposta.sql] [--review-model modelo] [--modelo modelo] [--raciocinio nivel] [--raciocinio-revisor nivel]
+//     [--configuracao proposta.json]
 //
 // Antes de simular, atualiza a cópia local do que está no ar (só GET, filtrado pelo tenant) em %USERPROFILE%\.noria-simulador.
 // Teto por execução: SIM_MAX_CHAMADAS (5), SIM_MAX_MENSAGENS (15), SIM_MAX_TOKENS (80000); para no primeiro 429.
@@ -78,6 +79,35 @@ function aplicarAjustes(copia, { reviewModel = null, modelo = null, raciocinio =
   return ajustes.map(([, valor, rotulo]) => ' | ' + rotulo + ': ' + valor).join('');
 }
 
+// JSON Merge Patch (RFC 7386): objetos mesclam por chave, null remove a chave e qualquer outro valor (listas inclusive) troca o anterior.
+function mesclarPatch(alvo, patch) {
+  const objeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!objeto(patch)) return patch;
+  const resultado = objeto(alvo) ? { ...alvo } : {};
+  for (const [chave, valor] of Object.entries(patch)) {
+    if (valor === null) delete resultado[chave];
+    else resultado[chave] = mesclarPatch(resultado[chave], valor);
+  }
+  return resultado;
+}
+
+// --configuracao: mescla em settings do tenant a configuração de uma proposta ainda não aplicada (arquivo JSON no formato
+// de JSON Merge Patch), só em memória, sem mudar a cópia em disco nem produção. Devolve o aviso do cabeçalho do relatório.
+function aplicarConfiguracao(copia, arquivo) {
+  if (!arquivo) return '';
+  let patch;
+  try { patch = JSON.parse(fs.readFileSync(path.resolve(arquivo), 'utf8')); } catch (erro) {
+    throw new Error('SIM_CONFIGURACAO_INVALIDA: ' + path.basename(arquivo) + ' não é JSON válido (' + erro.message + ')');
+  }
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('SIM_CONFIGURACAO_INVALIDA: ' + path.basename(arquivo) + ' precisa ser um objeto com as chaves de settings');
+  }
+  const linha = copia?.tabelas?.tenant_settings?.[0];
+  if (!linha?.settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
+  linha.settings = mesclarPatch(linha.settings, patch);
+  return ' | CONFIGURAÇÃO CANDIDATA: ' + path.basename(arquivo);
+}
+
 // --prompt: arquivo de texto com o prompt, ou a própria proposta SQL (o texto entre os marcadores $prompt$), para que o
 // prompt testado seja exatamente o da proposta, sem uma cópia à parte.
 function lerPromptCandidato(arquivo) {
@@ -117,7 +147,7 @@ async function principal() {
       settings.system_prompt = lerPromptCandidato(args.prompt);
       avisoPrompt = ' | PROMPT CANDIDATO: ' + path.basename(args.prompt);
     }
-    const avisoRevisor = aplicarAjustes(copia, args);
+    const avisoRevisor = aplicarAjustes(copia, args) + aplicarConfiguracao(copia, args.configuracao);
     const geminiHttp = criarClienteGemini({ chave: lerChaveGemini({ arquivoEnv }), orcamento });
     sessao = criarSessao({ raiz, copia, geminiHttp, gravaveis: ADAPTADORES.flatMap((a) => a.GRAVAVEIS || []) });
 
@@ -185,4 +215,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { lerCenarios, aplicarReviewModel, aplicarAjustes, lerPromptCandidato, principal };
+module.exports = { lerCenarios, aplicarReviewModel, aplicarAjustes, aplicarConfiguracao, lerPromptCandidato, principal };

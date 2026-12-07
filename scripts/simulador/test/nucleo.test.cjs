@@ -10,7 +10,7 @@ const {
   lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida,
 } = require('../lib/nucleo.cjs');
 const { carregarCopia } = require('../lib/fonte_dados.cjs');
-const { aplicarReviewModel, aplicarAjustes, lerPromptCandidato } = require('../simular_tenant.cjs');
+const { aplicarReviewModel, aplicarAjustes, aplicarConfiguracao, lerPromptCandidato } = require('../simular_tenant.cjs');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-test-'));
 const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
@@ -118,7 +118,7 @@ test('trava abandonada por processo que já terminou é descartada', () => {
 });
 
 test('lê os argumentos do comando', () => {
-  const semAjustes = { reviewModel: null, modelo: null, raciocinio: null, raciocinioRevisor: null };
+  const semAjustes = { reviewModel: null, modelo: null, raciocinio: null, raciocinioRevisor: null, configuracao: null };
   assert.deepEqual(lerArgumentos(['--tenant', 'noria', 'oi', 'preco']),
     { tenant: 'noria', cenariosArquivo: null, nomes: ['oi', 'preco'], semAtualizar: false, salvar: false, prompt: null, ...semAjustes });
   assert.deepEqual(lerArgumentos(['--tenant=ic_salon', '--cenarios', 'c.json', '--sem-atualizar', '--salvar', '--prompt', 'p.txt']),
@@ -157,6 +157,36 @@ test('aplicarAjustes troca modelo e raciocínio só em memória e avisa no cabe�
     ai_thinking_level: 'low', review_thinking_level: 'medium' });
   assert.equal(aviso, ' | REDATOR: gemini-3.6-flash | RACIOCÍNIO DO REDATOR: low | RACIOCÍNIO DO REVISOR: medium');
   assert.throws(() => aplicarAjustes({ tabelas: {} }, { modelo: 'gemini-3.6-flash' }), /SIM_COPIA_SEM_SETTINGS/);
+});
+
+test('lê --configuracao nas duas formas e recusa a opção sem arquivo', () => {
+  assert.equal(lerArgumentos(['--tenant', 'clinica_nubia_oficial', '--configuracao', 'p.json']).configuracao, 'p.json');
+  assert.equal(lerArgumentos(['--tenant', 'clinica_nubia_oficial', '--configuracao=p.json', 'preco']).configuracao, 'p.json');
+  assert.deepEqual(lerArgumentos(['--tenant', 'clinica_nubia_oficial', '--configuracao', 'p.json', 'preco']).nomes, ['preco']);
+  assert.throws(() => lerArgumentos(['--tenant', 'clinica_nubia_oficial', '--configuracao']), /SIM_CONFIGURACAO_SEM_ARQUIVO/);
+  assert.throws(() => lerArgumentos(['--tenant', 'clinica_nubia_oficial', '--configuracao', '--salvar']), /SIM_CONFIGURACAO_SEM_ARQUIVO/);
+});
+
+test('aplicarConfiguracao mescla a configuração candidata (JSON Merge Patch) só em memória e avisa no cabeçalho', () => {
+  const dir = tmp();
+  const arquivo = path.join(dir, 'proposta.json');
+  const copia = () => ({ tabelas: { tenant_settings: [{ settings: { ai_model: 'm', business_facts: { name: 'NB', fees: { a: 1 }, policies: ['x'] } } }] } });
+  fs.writeFileSync(arquivo, JSON.stringify({ business_facts: { price_overview: { service_ids: ['a', 'b'] }, fees: null, policies: ['y'] } }));
+
+  const alvo = copia();
+  assert.equal(aplicarConfiguracao(alvo, null), '');
+  assert.deepEqual(alvo, copia());
+  assert.equal(aplicarConfiguracao(alvo, arquivo), ' | CONFIGURAÇÃO CANDIDATA: proposta.json');
+  // Objetos mesclam por chave, null remove a chave e listas são trocadas inteiras (RFC 7386).
+  assert.deepEqual(alvo.tabelas.tenant_settings[0].settings,
+    { ai_model: 'm', business_facts: { name: 'NB', price_overview: { service_ids: ['a', 'b'] }, policies: ['y'] } });
+
+  for (const invalido of ['[1]', '"texto"', '{"business_facts": ']) {
+    fs.writeFileSync(arquivo, invalido);
+    assert.throws(() => aplicarConfiguracao(copia(), arquivo), /SIM_CONFIGURACAO_INVALIDA/);
+  }
+  fs.writeFileSync(arquivo, '{}');
+  assert.throws(() => aplicarConfiguracao({ tabelas: {} }, arquivo), /SIM_COPIA_SEM_SETTINGS/);
 });
 
 test('--prompt aceita a proposta SQL e usa só o texto entre os marcadores $prompt$', () => {

@@ -1,0 +1,7 @@
+{
+  "business_facts": {
+    "price_overview": {
+      "service_ids": ["bronze_classico", "bronze_no_sol", "bronze_premium", "bronze_comfort", "bronze_jato_corpo_todo"]
+    }
+  }
+}

@@ -459,6 +459,85 @@ test('pedido genérico de valores com esclarecimento libera o menu geral aprovad
   assert.deepEqual(d.actions.present_information.block_keys, ['menu'], 'dúvida que não é de serviço não impede o menu');
 });
 
+// Produção (02 a 07/12): "Qual é o preço do bronzeamento?" recebia o menu inteiro (bloco que cobre todo o catálogo), 56 vezes em
+// 7 dias. Com business_facts.price_overview configurado, pergunta de preço sem serviço citado recebe o resumo: nome e preço do
+// catálogo vivo para os serviços que o tenant escolheu, mais a oferta do menu completo. O menu continua para quem pede a lista.
+const overviewSettings = () => {
+  const settings = baseSettings();
+  settings.approved_messages.catalog_prices.svc_sun = 30;
+  settings.approved_messages.blocks.menu = { text: 'A R$ 10,00 B R$ 20,00 S R$ 30,00', service_ids: ['svc_a', 'svc_b', 'svc_sun'] };
+  settings.business_facts.price_overview = { service_ids: ['svc_a', 'svc_b'] };
+  return settings;
+};
+const generic = topic => ({ topic, service_ids: [], evidence_ids: ['m1'] });
+
+test('preço sem serviço citado com resumo configurado: nome e preço dos serviços do resumo, sem o menu inteiro', async () => {
+  const d = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', info_requests: [generic('price')] } })).commercial_decision;
+  assert.equal(d.status, 'ok');
+  assert.deepEqual(d.actions.present_information.block_keys, [], 'o menu inteiro não vai junto');
+  assert.ok(d.reason_codes.includes('PRICE_OVERVIEW'));
+  for (const [id, name, price] of [['svc_a', 'A', '10.00'], ['svc_b', 'B', '20.00']]) {
+    assert.ok(d.facts.some(f => f.fact_id === 'service.' + id + '.name' && f.value === name));
+    assert.ok(d.facts.some(f => f.fact_id === 'service.' + id + '.price' && f.value === price));
+  }
+  assert.ok(!d.facts.some(f => f.fact_id.startsWith('service.svc_sun.')), 'só os serviços escolhidos pelo tenant');
+  assert.ok(d.facts.some(f => f.fact_id === 'price_overview.full_catalog_available' && f.value === 'true'), 'o menu completo pode ser oferecido');
+  assert.equal(d.actions.present_information.allowed, true);
+  assert.ok(d.actions.present_information.topics.includes('price'));
+  assert.equal(d.actions.check_availability.allowed, false);
+});
+
+test('resumo de preço: pedido da lista (catalog) ou de informações gerais continua recebendo o menu completo', async () => {
+  let d = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', info_requests: [generic('catalog')] } })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, ['menu']);
+  assert.ok(!d.reason_codes.includes('PRICE_OVERVIEW'));
+  d = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', info_requests: [generic('general_info'), generic('price')] } })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, ['menu'], 'o menu já responde os valores');
+  assert.ok(!d.reason_codes.includes('PRICE_OVERVIEW'), 'sem resumo duplicado quando o menu vai');
+  d = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', info_requests: [generic('price'), generic('catalog')] } })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, ['menu'], 'a ordem dos pedidos não importa');
+  assert.ok(!d.reason_codes.includes('PRICE_OVERVIEW'));
+});
+
+test('resumo de preço: com esclarecimento pedido (caso de 26/11) a cliente recebe valores, não só "qual serviço?"', async () => {
+  const d = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', confidence: 'medium',
+    conversation: { topic_change: false, requires_clarification: true }, info_requests: [generic('price')] } })).commercial_decision;
+  assert.ok(d.reason_codes.includes('CLARIFICATION_REQUIRED'));
+  assert.ok(d.reason_codes.includes('PRICE_OVERVIEW'));
+  assert.ok(d.facts.some(f => f.fact_id === 'service.svc_a.price'));
+  const low = (await run({ settings: overviewSettings(), semantic: { primary_intent: 'info_inquiry', confidence: 'low',
+    conversation: { topic_change: false, requires_clarification: true }, info_requests: [generic('price')] } })).commercial_decision;
+  assert.ok(!low.reason_codes.includes('PRICE_OVERVIEW'), 'confiança baixa não libera nada');
+});
+
+test('resumo de preço: dúvida de preço entre serviços cujo único bloco é o menu inteiro recebe nome e preço dos candidatos', async () => {
+  const semantic = { primary_intent: 'ambiguous', ambiguities: [{ kind: 'service', candidate_service_ids: ['svc_a', 'svc_b'] }], info_requests: [generic('price')] };
+  let d = (await run({ settings: overviewSettings(), semantic })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, [], 'o menu cobre serviços que a cliente não citou');
+  assert.ok(d.reason_codes.includes('PRICE_OVERVIEW'));
+  assert.ok(d.facts.some(f => f.fact_id === 'service.svc_b.price' && f.value === '20.00'));
+  // Bloco que cobre exatamente os candidatos continua sendo usado.
+  const settings = overviewSettings();
+  settings.approved_messages.blocks.common = { text: 'A R$ 10,00 e B R$ 20,00', service_ids: ['svc_a', 'svc_b'] };
+  d = (await run({ settings, semantic })).commercial_decision;
+  assert.deepEqual(d.actions.present_information.block_keys, ['common']);
+  assert.ok(!d.reason_codes.includes('PRICE_OVERVIEW'));
+});
+
+test('resumo de preço inválido (serviço inativo ou sem preço) é apontado e mantém o comportamento anterior', async () => {
+  const settings = overviewSettings();
+  settings.business_facts.price_overview = { service_ids: ['svc_a', 'svc_off'] };
+  const d = (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [generic('price')] } })).commercial_decision;
+  assert.ok(d.config.issues.includes('PRICE_OVERVIEW_INVALID'));
+  assert.deepEqual(d.actions.present_information.block_keys, ['menu']);
+  assert.ok(!d.reason_codes.includes('PRICE_OVERVIEW'));
+  // Sem configuração: igual ao anterior (menu geral).
+  const plain = overviewSettings(); delete plain.business_facts.price_overview;
+  const p = (await run({ settings: plain, semantic: { primary_intent: 'info_inquiry', info_requests: [generic('price')] } })).commercial_decision;
+  assert.deepEqual(p.actions.present_information.block_keys, ['menu']);
+  assert.ok(!p.config.issues.includes('PRICE_OVERVIEW_INVALID'));
+});
+
 test('baixa confiança global não libera localização ou pagamento', async () => {
   const settings = baseSettings(); settings.business_facts.locations = [{ id: 'u1', verified: true, address: 'Rua 1' }];
   const d = (await run({ settings, semantic: { primary_intent: 'ambiguous', confidence: 'low', ambiguities: [{ kind: 'service', candidate_service_ids: ['svc_a', 'svc_b'] }], conversation: { topic_change: false, requires_clarification: true }, info_requests: ['location', 'payment_terms'].map(topic => ({ topic, service_ids: [], evidence_ids: ['m1'] })) } })).commercial_decision;

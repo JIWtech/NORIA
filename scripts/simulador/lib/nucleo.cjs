@@ -165,6 +165,7 @@ function lerArgumentos(argv = process.argv.slice(2)) {
   let salvar = false;
   let prompt = null;
   let reviewModel = null;
+  let configuracao = null;
   const ajustes = { modelo: null, raciocinio: null, raciocinioRevisor: null };
   const nomes = [];
   for (let i = 0; i < argv.length; i += 1) {
@@ -185,7 +186,12 @@ function lerArgumentos(argv = process.argv.slice(2)) {
     else if (arg.startsWith('--prompt=')) prompt = arg.slice('--prompt='.length);
     else if (arg === '--review-model') reviewModel = argv[++i] ?? '';
     else if (arg.startsWith('--review-model=')) reviewModel = arg.slice('--review-model='.length);
+    else if (arg === '--configuracao') configuracao = argv[++i] ?? '';
+    else if (arg.startsWith('--configuracao=')) configuracao = arg.slice('--configuracao='.length);
     else if (!arg.startsWith('--')) nomes.push(arg);
+  }
+  if (configuracao !== null && (!configuracao || configuracao.startsWith('--'))) {
+    throw new Error('SIM_CONFIGURACAO_SEM_ARQUIVO: use --configuracao <arquivo.json>');
   }
   if (!tenant) throw new Error('SIM_TENANT_OBRIGATORIO: use --tenant <slug>');
   if (!SLUG_VALIDO.test(tenant)) throw new Error('SIM_TENANT_INVALIDO');
@@ -196,7 +202,7 @@ function lerArgumentos(argv = process.argv.slice(2)) {
   for (const nivel of [ajustes.raciocinio, ajustes.raciocinioRevisor]) {
     if (nivel !== null && !NIVEL_RACIOCINIO.test(nivel)) throw new Error('SIM_RACIOCINIO_INVALIDO: use minimal, low, medium ou high');
   }
-  return { tenant, cenariosArquivo, nomes, semAtualizar, salvar, prompt, reviewModel, ...ajustes };
+  return { tenant, cenariosArquivo, nomes, semAtualizar, salvar, prompt, reviewModel, ...ajustes, configuracao };
 }
 
 module.exports = {

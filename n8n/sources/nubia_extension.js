@@ -215,6 +215,14 @@ if (approvedUsable) {
   }
 } else configIssues.push('APPROVED_MESSAGES_UNAVAILABLE');
 
+// Resumo de preço (business_facts.price_overview.service_ids): serviços que o tenant escolheu para responder a pergunta de preço sem
+// serviço citado, com nome e preço do catálogo vivo, em vez do menu inteiro. Configuração com serviço inativo ou sem preço é
+// apontada e não é usada (vale o comportamento anterior).
+const priceOverviewConfigured = isObj(facts.price_overview);
+const priceOverviewIds = priceOverviewConfigured ? uniq(asStrings(facts.price_overview.service_ids)) : [];
+const priceOverviewUsable = priceOverviewIds.length > 0 && priceOverviewIds.every(id => services.get(id)?.active === true && services.get(id).price !== null);
+if (priceOverviewConfigured && !priceOverviewUsable) configIssues.push('PRICE_OVERVIEW_INVALID');
+
 const followUpPolicy = Array.isArray(followUpRows) && followUpRows[0] ? followUpRows[0] : null;
 const followUpActions = isObj(settings.commercial_follow_up?.disposition_actions) ? settings.commercial_follow_up.disposition_actions : {};
 
@@ -363,6 +371,11 @@ function minimalBlocks(wanted) {
   const smallest = Math.min(...covering.map(b => b.service_ids.length));
   return covering.filter(b => b.service_ids.length === smallest);
 }
+// Menu completo: o único menor bloco que cobre todos os serviços ativos com preço (o mesmo que responde o tópico catalog).
+function fullCatalogBlocks() {
+  const offerable = [...services.values()].filter(s => s.active && s.price !== null).map(s => s.id);
+  return offerable.length ? minimalBlocks(offerable) : [];
+}
 function resolveBlocks(topic, serviceIds) {
   const picked = [], notes = [];
   // applies_to_service_ids: the services this block was authorised FOR in this decision (lets the auditor tie preparation to the procedure).
@@ -385,8 +398,7 @@ function resolveBlocks(topic, serviceIds) {
       else notes.push(individual.some(blocks => blocks.length > 1) ? 'AMBIGUOUS_APPROVED_BLOCK' : 'NO_APPROVED_BLOCK_FOR_SERVICES');
     } else notes.push(serviceIds.length ? 'NO_APPROVED_BLOCK_FOR_SERVICES' : 'SERVICE_REQUIRED');
   } else if (topic === 'catalog') {
-    const offerable = [...services.values()].filter(s => s.active && s.price !== null).map(s => s.id);
-    const candidates = minimalBlocks(offerable);
+    const candidates = fullCatalogBlocks();
     if (candidates.length === 1) add(candidates[0], 'catalog'); else notes.push(candidates.length ? 'AMBIGUOUS_APPROVED_BLOCK' : 'NO_CURRENT_CATALOG_BLOCK');
   } else if (topic === 'preparation' || topic === 'what_to_bring' || topic === 'general_info') {
     const fields = topic === 'what_to_bring' ? ['bring_message', 'before_message'] : ['before_message', 'bring_message'];
@@ -569,6 +581,26 @@ for (const item of v.ambiguities) {
 
 // Informação: autorizada por tópico + serviço + bloco aprovado associado; nunca por palavra-chave.
 const informational = v.intents.some(i => ['info_inquiry', 'comparison'].includes(i)) || v.info_requests.length > 0;
+// Resumo de preço: os serviços entram como fatos (nome e preço do catálogo vivo) e o menu completo fica como oferta. Só é aplicado
+// depois de todos os pedidos do turno: se o menu completo já vai na resposta (pedido da lista ou de informações), ele basta.
+const priceOverviewRequests = [];
+const fullCatalogKey = () => { const blocks = approvedUsable ? fullCatalogBlocks() : []; return blocks.length === 1 ? blocks[0].key : null; };
+function queuePriceOverview(request, serviceIds) {
+  priceOverviewRequests.push(...serviceIds);
+  A.present_information.topics.push(request.topic);
+  A.present_information.service_ids.push(...serviceIds);
+  decision.evidence_used.push(...request.evidence_ids);
+}
+function applyPriceOverview() {
+  const menuKey = fullCatalogKey();
+  if (!priceOverviewRequests.length || (menuKey && decision.approved_blocks.some(block => block.key === menuKey))) return;
+  for (const id of uniq(priceOverviewRequests)) {
+    addFact('service.' + id + '.name', services.get(id).name, 'tenant_service_catalog');
+    addFact('service.' + id + '.price', services.get(id).price.toFixed(2), 'tenant_service_catalog');
+  }
+  if (menuKey) addFact('price_overview.full_catalog_available', true, 'approved_messages.blocks');
+  decision.reason_codes.push('PRICE_OVERVIEW');
+}
 if (informational) {
   const serviceAmbiguityOnly = v.confidence !== 'low' && v.ambiguities.length > 0 && v.ambiguities.every(item => item.kind === 'service');
   for (const request of v.info_requests) {
@@ -593,12 +625,23 @@ if (informational) {
     if (ambiguousPrice) {
       const candidateIds = uniq(v.ambiguities.flatMap(item => item.candidate_service_ids)).filter(id => services.get(id)?.active);
       const candidates = candidateIds.length && approvedUsable ? minimalBlocks(candidateIds) : [];
+      // Dúvida de preço entre poucos serviços cujo único bloco é o menu inteiro: com resumo configurado, nome e preço dos candidatos.
+      const priced = candidateIds.filter(id => services.get(id).price !== null);
+      if (request.topic === 'price' && priceOverviewUsable && candidates.length === 1 && candidates[0].key === fullCatalogKey() && priced.length === candidateIds.length) {
+        queuePriceOverview(request, priced);
+        continue;
+      }
       if (candidates.length === 1) {
         const block = candidates[0];
         if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push({ key: block.key, purpose: request.topic, service_ids: block.service_ids, applies_to_service_ids: candidateIds, literal: true });
         A.present_information.topics.push(request.topic);
         decision.evidence_used.push(...request.evidence_ids);
       }
+      continue;
+    }
+    // Pergunta de preço sem serviço citado: com resumo configurado, ele responde no lugar do menu inteiro.
+    if (request.topic === 'price' && genericCatalog && priceOverviewUsable) {
+      queuePriceOverview(request, priceOverviewIds);
       continue;
     }
     const ids = request.service_ids.length ? request.service_ids : v.services.filter(r => ['asked_about', 'compared', 'mentioned', 'interested', 'selected'].includes(r.role)).map(r => r.service_id);
@@ -638,6 +681,7 @@ if (informational) {
       }
     }
   }
+  applyPriceOverview();
   A.present_information.service_ids = uniq(A.present_information.service_ids);
   A.present_information.topics = uniq(A.present_information.topics);
   A.present_information.block_keys = decision.approved_blocks.map(b => b.key);
