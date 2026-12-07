@@ -1,0 +1,28 @@
+Simulação arte_bronze | cópia de 2026-12-07T13:27:19.764Z (109 min)
+Teto: 8 chamadas, 15 turnos, 80000 tokens. Cenários: agendamento_em_etapas
+
+==================== agendamento_em_etapas ====================
+CLIENTE: Quero marcar a 360
+IA: Olá, minha maravilhosa! Para agendar a Máquina 360, qual seria o dia e o horário de sua preferência? ☀️
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 19,1 s | maior chamada 16,1 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 2,0 s (limite 12,0 s) | fim=STOP | Olá, minha maravilhosa! Eu sou a nova assistente do Arte Bronze. Como posso te ajudar hoje? ☀️ Para agendar a Máquina 360, qual seria o dia e o horário de sua preferência, linda? 🤎
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 16,1 s (limite 38,0 s) | fim=STOP | JSON {"existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"style_violation":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[],"corrected_reply":"Olá, minha maravilhosa! Para agendar a Máquina 360, qual seria o dia e o horário de sua preferência? ☀️"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,0 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Olá, minha maravilhosa! Para agendar a Máquina 360, qual seria o dia e o horário de sua preferência? ☀️","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+CLIENTE: Pode ser terça às 10h, Juliana Ferreira Santos
+IA: Só um momento, minha maravilhosa! Vou conferir se Máquina 360 tem vaga para terça-feira, 8 de dezembro, às 10:00 ☀️
+    Já te trago o retorno por aqui.
+  [resultado] ok=true | serviço=agendamento_pendente estágio=Aguardando confirmação handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 10,0 s | maior chamada 8,3 s (gemini-3.6-flash, revisor)
+  [diag] ações=appointment_tag:create
+  [diag] appointment_request={"kind":"create","appointment_id":"f66acf60-8ca8-4447-a701-37afb5ebf941","request_version":1}
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,1 s (limite 12 s) | fim=STOP | [ACAO: CRIAR_AGENDAMENTO|nome=Juliana Ferreira Santos|servicos=Máquina 360|data=2026-12-08|hora=10:00|status=pending_confirmation]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 8,3 s (limite 38,9 s) | fim=STOP | JSON {"allowed":true,"evidence_id":"a6de0c28-e5ff-4662-aa47-2b165348a672","existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"slot_stated":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[]}
+  [gemini 3] gemini-3.5-flash-lite | Você confere o que um pedido de agendamento registrado deixou de fora. | 0,7 s (limite 5,5 s) | fim=STOP | JSON {"pending_quotes":[]}
+  [pedido] pending_confirmation | Máquina 360 - Juliana Ferreira Santos | início 2026-12-08T13:00:00.000Z | versão 1
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 4 chamadas, entrada 16313, saída (inclui raciocínio) 244
+gemini-3.6-flash: 2 chamadas, entrada 16786, saída (inclui raciocínio) 4326
+Total: 6 chamadas, 37669 tokens, 2 turnos.

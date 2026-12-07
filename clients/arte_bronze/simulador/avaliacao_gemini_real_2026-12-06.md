@@ -203,3 +203,24 @@ Revisão do branch por revisor novo (07/12): nenhum crítico. Os achados 1 (corr
 - **3:** não publicar sem validar os pontos 1 e 7. O ponto 1 foi validado pelo `em_etapas` com teto 8; o ponto 7 não foi exercitado.
 - **4:** seguimento que deixa algo para a equipe sai sem transferência. É decisão do João.
 - os pontos menores.
+
+#### Depois das correções da revisão e do prazo (07/12, `fcdc27e` e `bc17c7b`)
+
+O que mudou:
+- **Seguimento:** passa por uma checagem rápida no `flash-lite` (afirma registro? deixa algo para a equipe?) e pelo auditor de preço, em vez da revisão completa.
+  - Se ele deixar algo para a equipe, o motor tira a marcação do texto e pede revisão da equipe (`team_review_requested`), sem tirar a conversa da IA.
+- **Correções do revisor:** a correção do registro (`slot_unstated`) e a correção de uma reescrita reprovada passam pela mesma checagem rápida. A correção da reescrita entra no lugar da segunda reescrita.
+- **Pergunta do registro:**
+  - o diagnóstico passa a registrar a causa da falha e a falta de tempo;
+  - a pergunta não é feita quando a mensagem é só o nome;
+  - o prazo mínimo caiu para 13 s.
+
+| Cenário | Resultado | O que aconteceu |
+| --- | --- | --- |
+| `agendamento_dificil_sogra` (18/250k) | Turno 2 ok; turno 3 falhou | 12 chamadas, 75,4 mil tokens. Detalhes abaixo. |
+| `agendamento_em_etapas` (8) | Ok | A pergunta do registro devolveu `[]` e saiu só o recibo: 6 chamadas, 37,7 mil tokens. |
+
+Na sogra:
+- **Turno 2:** recibo da Jéssica e, em seguida, “O pedido dela é registrado separado, então me diga o nome completo com sobrenome da Dona Cida…”. Levou 14,6 s, em vez de 40 s com o seguimento descartado.
+- **Turno 3:** o redator repetiu a marcação da Jéssica (`repeated_pending`). As duas reescritas do modelo do revisor tentaram registrar a Aparecida, que era o certo, mas a reescrita não pode trazer marcação. A primeira trazia a marcação; a segunda provavelmente também (o simulador corta o texto). As duas foram descartadas, e saiu a transferência padrão em 4,9 s.
+  - É um achado novo: falta um caminho para a marcação certa da reescrita voltar ao fluxo de criação. Fica para plano próprio.
