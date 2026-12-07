@@ -669,6 +669,21 @@ test('revisor do registro recebe a regra de corrected_reply quando o registro n�
   assert.doesNotMatch(system, /Sem problema ou sem rascunho, use texto vazio/);
 });
 
+test('revisor do registro: a alternativa não substitui o pedido', async () => {
+  const result = await run();
+  const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
+  assert.match(system, /um dia ou horário dito só como alternativa, para o caso de o primeiro não dar certo, não substitui o pedido/);
+});
+
+test('reescrita do registro sem dia ou horário: a alternativa não substitui o pedido', async () => {
+  const result = await run({ verdict: body => (body.booking ? { ...withEvidence, slot_stated: false } : okVerdict) });
+  const guidance = JSON.stringify(result.generations.at(-1));
+  assert.match(guidance, /não substitui o pedido/);
+  assert.match(guidance, /pergunte em uma frase curta se pode registrar nesse dia e horário/);
+  // A frase que o teste antigo de slot_unstated confere continua no caso em que a pessoa ainda não disse.
+  assert.match(guidance, /não disse nem aceitou o dia e o horário/);
+});
+
 test('revisor recebe o campo unanswered_quotes no contrato', async () => {
   const result = await run({ draft: 'Tudo bem? Como posso ajudar?', verdict: okVerdict });
   const review = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
