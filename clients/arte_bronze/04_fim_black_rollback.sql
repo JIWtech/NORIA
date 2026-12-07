@@ -1,4 +1,4 @@
--- ARTE BRONZE: desfaz 04_fim_black.sql (volta a Black: prompt v2.3, preços e notas da Black e manutenção da 360
+-- ARTE BRONZE: desfaz 04_fim_black.sql (volta a Black: prompt anterior, v2.3 ou v2.4, preços e notas da Black e manutenção da 360
 -- ativa com a nota do 09). Usar só para corrigir um erro do 04: a promoção acabou em 10/12.
 -- O prompt anterior vem de settings.arte_bronze_v3_rollback, gravado pelo 04. Preços e notas são os de 06/12/2026.
 
@@ -17,7 +17,8 @@ begin
   update public.tenant_settings
   set settings = (settings - 'arte_bronze_v3_rollback') || jsonb_build_object(
         'system_prompt', v_settings->'arte_bronze_v3_rollback'->'system_prompt',
-        'prompt_revision', 'arte_bronze_recepcao_v2_3_revisado')
+        -- Revisão gravada pelo 04 (v2.3 ou v2.4); 04 antigo, sem ela, era sempre o v2.3.
+        'prompt_revision', coalesce(v_settings->'arte_bronze_v3_rollback'->>'prompt_revision', 'arte_bronze_recepcao_v2_3_revisado'))
   where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
 end $$;
 

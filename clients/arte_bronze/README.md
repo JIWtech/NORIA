@@ -113,7 +113,14 @@ Em **11/12/2026**, depois do fim da promoção (confirmado pelo Ian em 05/12), r
 - tira do prompt os preços e os horários da Black;
 - desativa a manutenção da Máquina 360, que não tem valor fora da Black.
 
-**Atenção:** desde 06/12, às 17h34, o prompt no ar é a v2.4 (`arte_bronze_recepcao_v2_4_combo`), aplicada fora do repositório. O `04` exige a v2.3 e, assim, para na pré-condição sem alterar nada. Ele precisa ser refeito sobre a v2.4 antes de 11/12 ([avaliação de 07/12](simulador/avaliacao_gemini_real_2026-12-06.md#prompt-v24-aplicado-fora-do-repositório)).
+**Atualizado em 07/12:** desde 06/12, às 17h34, o prompt no ar é a v2.4 (`arte_bronze_recepcao_v2_4_combo`), aplicada fora do repositório.
+- O `04` passou a aceitar a v2.3 ou a v2.4. Ele guarda a revisão anterior em `arte_bronze_v3_rollback.prompt_revision`, e o rollback volta a ela.
+- Conferido em produção, só com leitura, em 07/12:
+  - as duas linhas da Black aparecem uma vez cada no prompt;
+  - sem elas, não sobra “Black” no prompt;
+  - ainda não existe `arte_bronze_v3_rollback`;
+  - as notas do catálogo com “Black” ou “10/12” são exatamente os sete itens que o `04` atualiza.
+- Continua para rodar em 11/12, entre 00h e 06h59, com autorização.
 
 ## Mensagens automáticas de agendamento (08, desligadas)
 
