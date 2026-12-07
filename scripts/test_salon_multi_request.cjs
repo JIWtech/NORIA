@@ -28,7 +28,7 @@ const open = {
 };
 
 async function run({ response = CREATE, request = mode, extra = {}, appointments = [], history = [], texts = ['Quero marcar'],
-  rpcError = null, suppression = {}, boundary = null, replaceBeforeWrite = null, oneOpenIndex = false } = {}) {
+  rpcError = null, suppression = {}, boundary = null, replaceBeforeWrite = null, oneOpenIndex = false, followUp } = {}) {
   const calls = [], events = [], rpc = [], posted = [], patched = [];
   let sent = 0, sentText = '', generations = 0;
   const input = {
@@ -121,7 +121,9 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
     throw Error('Unexpected ' + method + ' ' + u.pathname);
   };
   const usage = {};
-  const result = await execute.call({ helpers: { httpRequest } }, input, environment, {}, () => usage);
+  // followUp simula o seguimento que o adaptador do salão entrega ao motor depois de um registro.
+  const helpers = followUp === undefined ? { httpRequest } : { httpRequest, salonCreationFollowUp: () => followUp };
+  const result = await execute.call({ helpers }, input, environment, {}, () => usage);
   const prompt = JSON.stringify(calls.find(c => c.url.includes('generateContent'))?.body || {});
   return { result: result.json, calls, events, rpc, posted, patched, sent, sentText, prompt };
 }
@@ -186,6 +188,24 @@ test('segundo pedido para a mesma pessoa não vira novo registro', async () => {
   const r = await run({ request: contextual, appointments: [mother], response: [sameName, 'Vou pedir à equipe para ajustar esse pedido.'] });
   assert.deepEqual(r.posted, []);
   assert.deepEqual(r.patched, []);
+});
+
+test('pedido gravado: o seguimento do adaptador sai depois do recibo', async () => {
+  const followUp = 'E a sua mãe, qual é o nome completo dela?';
+  const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'], followUp });
+  assert.equal(r.sentText, 'Anotei, Ana Julia Souza: Escova, quarta-feira, 30 de setembro, às 15:00. A equipe vai confirmar.\n\n' + followUp);
+});
+
+test('gravação que falha: o seguimento do adaptador não sai', async () => {
+  const reply = 'Não consegui registrar agora; a equipe foi avisada para falar com você.';
+  const r = await run({ request: contextual, appointments: [mother], oneOpenIndex: true, response: [girlfriend, reply],
+    texts: ['Agora para minha namorada Ana Julia Souza'], followUp: 'E a sua mãe, qual é o nome completo dela?' });
+  assert.equal(r.sentText, reply);
+});
+
+test('seguimento vazio: só o recibo, como antes', async () => {
+  const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'], followUp: '' });
+  assert.equal(r.sentText, 'Anotei, Ana Julia Souza: Escova, quarta-feira, 30 de setembro, às 15:00. A equipe vai confirmar.');
 });
 
 test('gravação que falha nunca é anunciada: o modelo recebe ordem de não prometer confirmação e a equipe é avisada', async () => {

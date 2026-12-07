@@ -3599,7 +3599,11 @@ async function runTurn() {
           && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
           ? requestConfig.updated_template : requestConfig.received_template;
         const received = renderAppointmentRequest(template, request, context);
-        responseText = received; preserveLiteralReply = true;
+        // Seguimento escrito pelo Gemini e revisado no adaptador (ex.: o pedido também era para outra pessoa): vem depois do
+        // recibo, só com o pedido gravado. O texto que o modelo pôs ao lado da tag continua fora.
+        const followUp = requestAction.kind === 'create' && typeof helpers.salonCreationFollowUp === 'function'
+          ? String(helpers.salonCreationFollowUp() || '').trim() : '';
+        responseText = followUp ? received + '\n\n' + followUp : received; preserveLiteralReply = true;
         event.service = 'agendamento_pendente'; event.stage = 'Aguardando confirmação';
         event.raw_payload.appointment_request = { kind: requestAction.kind, appointment_id: request.id, request_version: request.metadata?.request_version || null };
         appointments.openRequests = [...(appointments.openRequests || []).filter(item => item.id !== request.id), request];
