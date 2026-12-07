@@ -93,5 +93,13 @@
       ["empresa", "Anotei seu pedido, Patrícia: Máquina 360 na terça, às 9h. A equipe ainda vai confirmar o horário por aqui, e para reservar há um sinal, que a equipe envia junto com os dados do Pix 🤎", 29.9]
     ],
     "turnos": [["Oi Thaís, não vou conseguir na terça 😩", "dá pra passar pra quarta à tarde? umas 15h", "perco o sinal?"]]
+  },
+  "agendamento_dificil_sogra": {
+    "disponibilidade": ["09:00", "10:30", "11:30"],
+    "turnos": [
+      ["oiee td bem? queria ver um horario pra mim e pra minha sogra", "eu faço a 360 e ela a express q ela tem medo de maquina fechada kkk", "pode ser depois de amanha cedinho?"],
+      ["nao pera, quarta eu tenho dentista as 8", "entao faz 10 e meia pra mim e ela pode ir junto no mesmo horario?", "sou a Jéssica Ribeiro, ela é Dona Cida"],
+      ["Aparecida Souza Lima o nome dela", "ah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?"]
+    ]
   }
 }
