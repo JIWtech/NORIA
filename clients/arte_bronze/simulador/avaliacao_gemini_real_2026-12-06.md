@@ -180,3 +180,26 @@ O [plano](../../../docs/operations/plano_pergunta_do_registro_2026-12-07.md) ent
 | `agendamento_em_etapas` (teto padrão) | Parcial | O turno 2 registrou a Juliana (Máquina 360, 08/12, 10:00). A pergunta do registro seria a 6ª chamada, e o teto de 5 do simulador a recusou. O adaptador registrou `creation_leftover_unavailable` e saiu só o recibo. Isso confirma no Gemini real o caminho da falha, mas não o comportamento da pergunta num registro simples. Relatório: `relatorios/2026-12-07T14-58-58-130Z.txt`. |
 
 Falta rodar com teto maior: `agendamento_em_etapas` com 8 chamadas e `agendamento_dificil_sogra` com 18 chamadas e 250 mil tokens. As duas rodadas dependem de autorização explícita do João.
+
+Rodadas autorizadas pelo João (teto maior):
+
+| Cenário | Resultado | O que aconteceu |
+| --- | --- | --- |
+| `agendamento_em_etapas` (8, 1ª rodada) | Falha do serviço | A pergunta do registro recebeu 503 do Gemini. Saiu só o recibo (`15-01-21`). |
+| `agendamento_em_etapas` (8, 2ª rodada) | Ok | A pergunta respondeu `pending_quotes: []` em 0,7 s. Saiu só o recibo, sem seguimento: 6 chamadas, 36,6 mil tokens (`15-03-40`). |
+| `agendamento_dificil_sogra` (18/250k) | Falhou por prazo | 10 chamadas, 86,8 mil tokens (`15-03-01`). Detalhes abaixo. |
+
+Na sogra:
+- **Turno 2:** desta vez o revisor do registro listou “ela pode ir junto no mesmo horario?”, então a pergunta do registro não foi necessária. O seguimento ficou bom: “Pode sim, Jéssica! O pedido dela é registrado separado, então me confirma o nome completo com sobrenome da Dona Cida…”. Mas a revisão do registro levou 22,3 s, e a do seguimento estourou o prazo restante (15,7 s). O seguimento foi descartado, e a cliente recebeu só o recibo, aos 40 s.
+- **Turno 3:** o redator repetiu a marcação da Jéssica (`repeated_pending`) em vez de registrar a Aparecida. Nada a ver com `slot_unstated`, então a correção nova não entrou.
+  - A reescrita afirmou registro e passou para a equipe.
+  - O revisor reprovou (`claims_registration`) e escreveu uma correção boa, que esse caminho não usa.
+  - A segunda reescrita afirmou “já anotei… o da Dona Cida”, e a revisão dela estourou o prazo.
+  - Saiu a transferência padrão.
+
+Conclusão: o gargalo agora é o prazo. Cada revisão no `3.6-flash` leva de 9 a 22 s, e o turno tem 40 s, o que dá duas revisões. O seguimento (`LEFTOVER_MIN_MS`/`REPAIR_MIN_MS`) e as reescritas de `repeated_pending` não cabem. A correção do revisor (`corrected_reply`) evitaria uma revisão em `repeated_pending` também, mas isso pede plano próprio, com decisão do João sobre usar a correção fora do registro. Nada foi publicado.
+
+Revisão do branch por revisor novo (07/12): nenhum crítico. Os achados 1 (correção com `[HUMANO_SOLICITADO]`), 2 (prova de preço do revisor) e 5 (correção com outro desvio no mesmo veredito) foram corrigidos em `96005fe`. Ficaram em aberto:
+- **3:** não publicar sem validar os pontos 1 e 7. O ponto 1 foi validado pelo `em_etapas` com teto 8; o ponto 7 não foi exercitado.
+- **4:** seguimento que deixa algo para a equipe sai sem transferência. É decisão do João.
+- os pontos menores.
