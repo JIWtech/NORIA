@@ -662,6 +662,38 @@ test('correção do revisor do registro só vale para dia ou horário não dito'
   assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'));
 });
 
+// Revisão do branch (07/12): sem segunda revisão, nada confere o aviso de passagem da correção do registro.
+test('correção do revisor do registro com passagem para a equipe é descartada e segue a reescrita', async () => {
+  const result = await run({ verdict: slotVerdict({ corrected_reply: slotCorrection + ' [HUMANO_SOLICITADO]' }) });
+  assert.equal(result.text, repairText);
+  assert.ok(result.diagnostics.adapter_trail.includes('review_correction_invalid'));
+  assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'));
+});
+
+// Revisão do branch (07/12): a prova do pedido de preço do revisor do registro chega ao auditor da correção.
+test('correção do revisor do registro com preço pedido usa a prova do revisor no auditor', async () => {
+  const priced = 'O Corte custa R$ 140,00. Posso registrar na quarta, às 10:30?';
+  const lead = 'O Corte custa R$ 140,00.';
+  const currentText = 'Quanto custa o corte? Pode ser quarta?';
+  const result = await run({ currentText,
+    verdict: slotVerdict({ corrected_reply: priced, price_request_quote: 'Quanto custa o corte?' }),
+    priceReport: message => (message.startsWith(lead)
+      ? [{ kind: 'catalog_price', text: lead, service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false },
+        { kind: 'non_price', text: message.slice(lead.length) }]
+      : [{ kind: 'non_price', text: message }]) });
+  assert.equal(result.text, priced);
+  assert.ok(result.diagnostics.adapter_trail.includes('review_correction_sent'), JSON.stringify(result.diagnostics));
+});
+
+// Revisão do branch (07/12): outro desvio no mesmo veredito tem orientação própria; a correção não vale.
+test('correção do revisor do registro não vale com destinatária ou nome em dúvida no mesmo veredito', async () => {
+  for (const extra of [{ recipient_assumed: true }, { wrong_contact_name: true }, { name_implausible: true }]) {
+    const result = await run({ verdict: slotVerdict(extra) });
+    assert.equal(result.text, repairText, JSON.stringify(extra));
+    assert.ok(!result.diagnostics.adapter_trail.includes('review_correction_sent'), JSON.stringify(extra));
+  }
+});
+
 test('revisor do registro recebe a regra de corrected_reply quando o registro não sai', async () => {
   const result = await run();
   const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
