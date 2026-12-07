@@ -203,6 +203,18 @@ test('gravação que falha: o seguimento do adaptador não sai', async () => {
   assert.equal(r.sentText, reply);
 });
 
+// Revisão do branch (07/12): seguimento que deixa algo para a equipe não pode sair sem a equipe ser avisada.
+test('seguimento com marcação de transferência: recibo e texto sem a marcação, e a equipe é avisada sem tirar a conversa da IA', async () => {
+  const followUp = 'Sobre o desconto da sua mãe, a equipe responde por aqui.';
+  const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'],
+    followUp: followUp + ' [HUMANO_SOLICITADO]' });
+  assert.equal(r.sentText, 'Anotei, Ana Julia Souza: Escova, quarta-feira, 30 de setembro, às 15:00. A equipe vai confirmar.\n\n' + followUp);
+  const saved = r.events.find(e => e.service === 'agendamento_pendente' && e.raw_payload?.appointment_request);
+  assert.ok(saved, 'evento do pedido');
+  assert.equal(saved.raw_payload.team_review_requested, true);
+  assert.notEqual(saved.handoff, true);
+});
+
 test('seguimento vazio: só o recibo, como antes', async () => {
   const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'], followUp: '' });
   assert.equal(r.sentText, 'Anotei, Ana Julia Souza: Escova, quarta-feira, 30 de setembro, às 15:00. A equipe vai confirmar.');

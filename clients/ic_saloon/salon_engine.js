@@ -3601,10 +3601,14 @@ async function runTurn() {
         const received = renderAppointmentRequest(template, request, context);
         // Seguimento escrito pelo Gemini e revisado no adaptador (ex.: o pedido também era para outra pessoa): vem depois do
         // recibo, só com o pedido gravado. O texto que o modelo pôs ao lado da tag continua fora.
-        const followUp = requestAction.kind === 'create' && typeof helpers.salonCreationFollowUp === 'function'
-          ? String(helpers.salonCreationFollowUp() || '').trim() : '';
+        const rawFollowUp = requestAction.kind === 'create' && typeof helpers.salonCreationFollowUp === 'function'
+          ? String(helpers.salonCreationFollowUp() || '') : '';
+        // Seguimento que deixa algo para a equipe vem com [HUMANO_SOLICITADO]: a marcação sai do texto e a equipe é avisada
+        // (revisão pedida), sem tirar a conversa da IA nem da coluna do pedido pendente.
+        const followUp = cleanReplyText(rawFollowUp).trim();
         responseText = followUp ? received + '\n\n' + followUp : received; preserveLiteralReply = true;
         event.service = 'agendamento_pendente'; event.stage = 'Aguardando confirmação';
+        if (followUp && detectActions(rawFollowUp).humanRequested) event.raw_payload.team_review_requested = true;
         event.raw_payload.appointment_request = { kind: requestAction.kind, appointment_id: request.id, request_version: request.metadata?.request_version || null };
         appointments.openRequests = [...(appointments.openRequests || []).filter(item => item.id !== request.id), request];
         appointments.openRequest = request;
