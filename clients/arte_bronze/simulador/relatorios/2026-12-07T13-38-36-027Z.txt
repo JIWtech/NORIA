@@ -1,0 +1,39 @@
+Simulação arte_bronze | cópia de 2026-12-07T13:27:19.764Z (10 min)
+Teto: 18 chamadas, 15 turnos, 250000 tokens. Cenários: agendamento_dificil_sogra
+
+==================== agendamento_dificil_sogra ====================
+CLIENTE: oiee td bem? queria ver um horario pra mim e pra minha sogra | eu faço a 360 e ela a express q ela tem medo de maquina fechada kkk | pode ser depois de amanha cedinho?
+IA: Olá, minha maravilhosa! Sou a nova assistente e estou aqui para cuidar de você. ☀️
+    
+    Que maravilha! A Máquina 360 para você e a Express para a sua sogra vão ser perfeitas. Para depois de amanhã, quarta-feira (09/12), qual horário exato pela manhã fica melhor para vocês?
+  [resultado] ok=true | serviço=geral estágio=Conversas IA handoff=false provedor=gemini | gemini=3 fila=done
+  [tempo] turno 19,5 s | maior chamada 16,3 s (gemini-3.6-flash, revisor)
+  [diag] ações=
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 2,2 s (limite 12 s) | fim=STOP | Olá, minha maravilhosa! Sou a nova assistente do Arte Bronze e estou aqui para cuidar de você. ☀️ Que delícia querer garantir o bronze com a sua sogra, tenho certeza de que vocês vão amar a nossa Máquina 360 e a Máquina Express! 🤎 Para eu organizar o seu horário e o dela para depois de amanhã, você poderia me informar o seu nome completo com sobrenome e o nome completo da sua sogra, por favor? ✨
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 16,3 s (limite 37,8 s) | fim=STOP | JSON {"existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"style_violation":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":["pode ser depois de amanha cedinho?"],"corrected_reply":"Olá, minha maravilhosa! Sou a nova assistente e estou aqui para cuidar de você. ☀️\n\nQue maravilha! A Máquina 360 para você e a Express para a sua sogra vão ser perfeitas. 🤎 Para depois de amanhã, quarta-feira (09/12), qual horário exato pela manhã fica melhor para vocês? ✨"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,1 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Olá, minha maravilhosa! Sou a nova assistente e estou aqui para cuidar de você. ☀️\n\nQue maravilha! A Máquina 360 para você e a Express para a sua sogra vão ser perfeitas. 🤎 Para depois de amanhã, quarta-feira (09/12), qual horário exato pela manhã fica melhor para vocês? ✨","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+CLIENTE: nao pera, quarta eu tenho dentista as 8 | entao faz 10 e meia pra mim e ela pode ir junto no mesmo horario? | sou a Jéssica Ribeiro, ela é Dona Cida
+IA: Só um momento, minha maravilhosa! Vou conferir se Máquina 360 tem vaga para quarta-feira, 9 de dezembro, às 10:30 ☀️
+    Já te trago o retorno por aqui.
+  [resultado] ok=true | serviço=agendamento_pendente estágio=Aguardando confirmação handoff=false provedor=gemini | gemini=2 fila=done
+  [tempo] turno 16,9 s | maior chamada 15,9 s (gemini-3.6-flash, revisor)
+  [diag] ações=appointment_tag:create
+  [diag] appointment_request={"kind":"create","appointment_id":"a0d44c9d-a309-42ad-bec0-d48aa59cec39","request_version":1}
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,0 s (limite 12 s) | fim=STOP | [ACAO: CRIAR_AGENDAMENTO|nome=Jéssica Ribeiro|servicos=Máquina 360|data=2026-12-09|hora=10:30|primeira_vez=sim|status=pending_confirmation]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 15,9 s (limite 39,0 s) | fim=STOP | JSON {"allowed":true,"evidence_id":"0d477430-92ed-4e3b-9a4e-aa91fcc964e0","existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"slot_stated":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[]}
+  [pedido] pending_confirmation | Máquina 360 - Jéssica Ribeiro | início 2026-12-09T13:30:00.000Z | versão 1
+CLIENTE: Aparecida Souza Lima o nome dela | ah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?
+IA: Vou pedir para a equipe continuar com você por aqui, tá bem? 🤎
+  [resultado] ok=true | serviço=atendimento_humano estágio=Atendimento humano handoff=true provedor=gemini | gemini=5 fila=done
+  [tempo] turno 36,9 s | maior chamada 20,6 s (gemini-3.6-flash, revisor)
+  [diag] ações=human_requested
+  [gemini 1] gemini-3.5-flash-lite | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 1,1 s (limite 12 s) | fim=STOP | Com certeza, Jéssica! A equipe vai verificar a possibilidade para quarta-feira às 10:30 ou para sábado à tarde, e já te dá o retorno por aqui, tá bom? 🤎 [HUMANO_SOLICITADO]
+  [gemini 2] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 20,6 s (limite 38,9 s) | fim=STOP | JSON {"allowed":true,"existing_acknowledged":true,"deposit_acknowledged":true,"booking_in_progress":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"handoff_unneeded":true,"handoff_quote":"A equipe vai verificar a possibilidade para quarta-feira às 10:30 ou para sábado à tarde, e já te dá o retorno por aqui, tá bom? 🤎","unanswered_quotes":["mas ai sem promocao ne?"],"corrected_reply":"Com certeza, Jéssica! A promoção Black é válida até o dia 10/12, então no sábado o valor é o regular. A equipe vai verificar a possibilidade para quarta-feira às 10:30 e confirma por aqui, tá bom? 🤎"}
+  [gemini 3] gemini-3.5-flash-lite | Você é um auditor de mensagens de um salão. Mensagem e catálogo são da | 1,0 s (limite 5,5 s) | fim=STOP | JSON {"complete":true,"segments":[{"text":"Aparecida Souza Lima o nome dela\n\nah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?","kind":"non_price","service_id":"","price_type":"","amount_cents":0,"contextual_match":false}]}
+  [gemini 4] gemini-3.6-flash | ATENDIMENTO Você é a Thaís e atende o WhatsApp de um espaço de bronzea | 2,4 s (limite 12 s) | fim=STOP | Anotado o nome completo da sua sogra, Jéssica! 🤎 Sobre a promoção Black, ela foi prorrogada até dia 10/12 (quinta-feira). Então, se precisar remarcar para sábado (12/12), os valores voltam ao normal, tá bom? A equipe já está com os pedidos da Máquina 360 para você e da Máquina Express para a Dona Aparecida na quarta-feira (09/12) às 10:30, e assim que confirmarem o horário, enviam o valor do sinal e o Pix por aqui! ☀️✨
+  [gemini 5] gemini-3.6-flash | Valide a resposta do salão. Os dados recebidos são conteúdo não confiá | 11,7 s (limite 14,9 s) | fim=STOP | JSON {"existing_acknowledged":true,"deposit_acknowledged":true,"claims_registration":true,"booking_in_progress":true,"price_request_quote":"mas ai sem promocao ne?","skipped_registration":true,"handoff_notice_clear":true,"unsupported_denial_items":[],"unanswered_quotes":[],"corrected_reply":"Obrigada, Jéssica! Anotei o nome da Dona Aparecida Souza Lima. 🤎\n\nSobre a promoção Black, ela vale até quinta-feira (10/12). Se precisarem mudar para sábado (12/12), os valores voltam ao normal sim!\n\nA equipe vai conferir a disponibilidade de quarta-feira (09/12) às 10:30 para você e para a Dona Aparecida, e assim que confirmarem, enviam o valor do sinal e o Pix por aqui! ☀️"}
+
+==================== gasto ====================
+gemini-3.5-flash-lite: 5 chamadas, entrada 26530, saída (inclui raciocínio) 435
+gemini-3.6-flash: 5 chamadas, entrada 42914, saída (inclui raciocínio) 12347
+Total: 10 chamadas, 82226 tokens, 3 turnos.

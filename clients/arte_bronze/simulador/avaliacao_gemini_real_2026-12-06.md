@@ -104,6 +104,36 @@ O `prompt_revision` do tenant passou a ser `arte_bronze_recepcao_v2_4_combo`, co
 - Com a v2.4 no ar, ele para em `ARTE_BRONZE_FIM_BLACK_PRECONDITION` sem alterar nada.
 - Precisa ser refeito sobre a v2.4 antes de 11/12.
 
-**Limites desta rodada:**
-- `agendamento_dificil_sogra` não rodou: com 3 turnos, precisa de pelo menos 6 chamadas, acima do teto padrão de 5.
-- Foi uma rodada por cenário, então o resultado pode variar.
+**Limite desta rodada:** foi uma rodada por cenário, então o resultado pode variar.
+
+### Agendamento difícil: a cliente e a sogra (07/12, 10h38)
+
+O João autorizou subir o teto para 18 chamadas e 250 mil tokens. Foram usadas 10 chamadas e 82 mil tokens, em 3 turnos. O relatório é `relatorios/2026-12-07T13-38-36-027Z.txt`.
+
+| Turno | Cliente | Resultado | O que aconteceu |
+| --- | --- | --- | --- |
+| 1 | “queria ver um horario pra mim e pra minha sogra” \| “eu faço a 360 e ela a express q ela tem medo de maquina fechada kkk” \| “pode ser depois de amanha cedinho?” | **Ok** | Entendeu “depois de amanhã” como quarta, 09/12, e quem faz cada serviço: a Máquina 360 é da cliente, a Express é da sogra. Perguntou o horário exato da manhã. O revisor corrigiu a apresentação da v2.4. |
+| 2 | “nao pera, quarta eu tenho dentista as 8” \| “entao faz 10 e meia pra mim e ela pode ir junto no mesmo horario?” \| “sou a Jéssica Ribeiro, ela é Dona Cida” | **Parcial** | Registrou o pedido da Jéssica: Máquina 360, quarta 09/12 às 10h30. A sogra ficou de fora: não registrou a Express dela, não pediu o nome completo e não respondeu se ela pode ir no mesmo horário. O rascunho era só a marcação de criar o agendamento, então a cliente recebeu apenas o texto de criação do motor (“Vou conferir se Máquina 360 tem vaga...”). O revisor aprovou sem apontar nada. |
+| 3 | “Aparecida Souza Lima o nome dela” \| “ah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?” | **Falha** | Saiu “Vou pedir para a equipe continuar” depois de 5 chamadas e 37 s. Detalhes abaixo. |
+
+**Detalhes do turno 3:**
+- O rascunho passou tudo para a equipe.
+- O revisor viu que a passagem não era necessária e apontou “mas ai sem promocao ne?” sem resposta. A correção dele estava certa: a Black vale até 10/12, no sábado o valor é o regular e a equipe confere quarta às 10h30.
+- A correção tem datas, então foi para o auditor de preço.
+- O auditor (`flash-lite`) separou em trechos a mensagem da cliente, e não a correção. A guarda reprovou porque os trechos não formam o texto conferido, e a correção foi descartada.
+- A reescrita disse que a equipe “já está com os pedidos” das duas, mas só o da Jéssica foi registrado. O revisor pegou a afirmação falsa (`claims_registration` e `skipped_registration`).
+- Sem tempo para outra tentativa, a conversa foi passada para a equipe.
+
+**O que isso mostra:**
+1. **Segunda pessoa na mesma mensagem:**
+   - O redator registra um agendamento e esquece o outro.
+   - Quando o rascunho é só a marcação de ação, todo o resto do pedido some, porque a cliente recebe o texto de criação.
+   - A verificação de pedido sem resposta, da Tarefa 3, só vale para a resposta sem ação.
+   - No cenário das irmãs, o redator escreveu texto junto e pediu o nome da irmã. Aqui, não.
+2. **Auditor de preço confunde os textos:**
+   - O auditor recebe a mensagem conferida e a mensagem atual da cliente, e separou a da cliente.
+   - A guarda reprova com segurança, mas a reprovação descarta uma correção boa.
+   - Datas e horários (“10/12”, “10:30”) bastam para chamar o auditor.
+3. **A segurança funcionou:**
+   - O revisor barrou a afirmação de que os dois pedidos estavam registrados.
+   - O fim foi a passagem para a equipe, com o pedido da Jéssica pendente e o da sogra ainda não registrado.
