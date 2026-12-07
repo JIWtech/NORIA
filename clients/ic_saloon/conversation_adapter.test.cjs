@@ -441,6 +441,63 @@ test('reescrita depois de preço reprovado recebe o nome e o valor oficiais', as
   assert.match(second, /na mesma frase do valor, o nome do serviço exatamente como em valores_oficiais\.servico/);
 });
 
+// Gemini real (Arte Bronze, 06/12, cenários complexo_*): em mensagens com vários pedidos, o redator respondia só uma parte
+// (ignorava o pedido de marcar, o preço do combo, a pergunta do sinal) e o revisor aprovava. O revisor agora lista, com
+// citação literal, o que ficou sem resposta.
+const batchText = 'Quero marcar a express pra mim e minha irmã na quinta às 9h. Sai mais barato?';
+const batchQuote = 'Quero marcar a express pra mim e minha irmã na quinta às 9h';
+const batchDraft = 'Para amigas que vêm juntas, a Express sai mais em conta.';
+
+test('pedido sem resposta na mensagem atual: a correção do revisor sai sem nova geração', async () => {
+  const corrected = 'Para quinta às 9h a equipe ainda vai confirmar o horário. Qual é o nome completo da sua irmã? Para amigas que vêm juntas, a Express sai mais em conta.';
+  const result = await run({ currentText: batchText, draft: batchDraft,
+    verdict: body => (body.draft === batchDraft ? { ...okVerdict, unanswered_quotes: [batchQuote], corrected_reply: corrected } : okVerdict) });
+  assert.equal(result.text, corrected);
+  assert.deepEqual(result.diagnostics.adapter_trail, ['unanswered_request', 'review_correction_sent']);
+  assert.equal(result.generations.length, 1);
+});
+
+test('sem correção do revisor, a reescrita recebe os trechos sem resposta', async () => {
+  const fixed = 'Na quinta às 9h a equipe confirma o horário. Qual é o nome completo da sua irmã?';
+  const result = await run({ currentText: batchText, draft: batchDraft, repairs: [fixed],
+    verdict: body => (body.draft === batchDraft ? { ...okVerdict, unanswered_quotes: [batchQuote] } : okVerdict) });
+  assert.equal(result.text, fixed);
+  const guidance = result.generations.at(-1).map(part => part.text).join(' ');
+  assert.ok(guidance.includes(batchQuote));
+  assert.match(guidance, /não é respondido: diga que a equipe responde isso por aqui/);
+});
+
+test('trecho sem resposta que não está na mensagem atual é ignorado', async () => {
+  const result = await run({ currentText: 'Qual o endereço?', draft: 'Fica na Rua Rubis.',
+    verdict: { ...okVerdict, unanswered_quotes: ['quero cancelar', '', 7] } });
+  assert.equal(result.text, 'Fica na Rua Rubis.');
+  assert.equal(result.diagnostics.adapter_outcome, 'passed');
+});
+
+test('pedido sem resposta com passagem necessária: a correção mantém a passagem', async () => {
+  const currentText = 'Estou grávida, posso fazer? E quanto custa o corte?';
+  const draft = 'A equipe vai falar com você por aqui sobre isso.' + handoff;
+  const corrected = 'O Corte custa R$ 140,00. Sobre a gestação, a equipe responde você por aqui.' + handoff;
+  const result = await run({ currentText, draft, priceRequestQuote: 'quanto custa o corte?',
+    priceReport: message => (message.startsWith('O Corte')
+      ? [{ kind: 'catalog_price', text: 'O Corte custa R$ 140,00.', service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false },
+        { kind: 'non_price', text: message.slice('O Corte custa R$ 140,00.'.length) }]
+      : [{ kind: 'non_price', text: message }]),
+    verdict: body => (body.draft === draft ? { ...okVerdict, unanswered_quotes: ['quanto custa o corte?'], corrected_reply: corrected } : okVerdict) });
+  assert.ok(result.text.startsWith('O Corte custa R$ 140,00.'), result.text);
+  assert.ok(result.text.endsWith(handoff));
+  assert.equal(result.text.split('[HUMANO_SOLICITADO]').length, 2);
+});
+
+test('revisor recebe o campo unanswered_quotes no contrato', async () => {
+  const result = await run({ draft: 'Tudo bem? Como posso ajudar?', verdict: okVerdict });
+  const review = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
+  assert.match(review.system_instruction.parts[0].text, /Em unanswered_quotes liste/);
+  const schema = review.generationConfig.responseSchema;
+  assert.ok(schema.required.includes('unanswered_quotes'));
+  assert.deepEqual(schema.properties.unanswered_quotes, { type: 'ARRAY', items: { type: 'STRING' } });
+});
+
 test('preço reprovado: o reparo corrige só a afirmação de preço e preserva o resto; o auditor indisponível é diagnosticado à parte', async () => {
   const draft = 'O corte custa R$ 50,00. Amanhã atendemos até as 18h.';
   const fixed = 'O Corte custa R$ 140,00. Amanhã atendemos até as 18h.';
