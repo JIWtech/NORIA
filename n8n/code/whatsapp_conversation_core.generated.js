@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:23:36.889Z',
-  core_sha256: '9eb821a6164fc73bd488f031f7fab1e346d3e2f8cb62f971981f15119fdd8788',
+  built_at: '2026-12-08T12:24:58.038Z',
+  core_sha256: '0a5e475649c4815060d76789784b036c4cd9b83f38fb2345c1d205706366c701',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -301,6 +301,9 @@ function isLikelyFragmentForDebounce(value = rawText) {
   return danglingStarts.some((item) => compact === normalizeText(item) || compact.startsWith(normalizeText(item) + ' '));
 }
 
+// >>> shared_tenant_settings
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Funções puras sobre o contexto do tenant.
 function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -318,6 +321,12 @@ function tenantTimeZone(context = {}) {
     || 'America/Sao_Paulo'
   ).trim() || 'America/Sao_Paulo';
 }
+
+function activePromptFor(context = {}) {
+  const settings = settingsFor(context);
+  return settings.system_prompt || context.promptVersion?.prompt || settings.prompt || settings.ai_prompt || '';
+}
+// <<< shared_tenant_settings
 
 function buildDateContext(context = {}) {
   const timeZone = tenantTimeZone(context);
@@ -572,11 +581,6 @@ function appointmentOutsideBusinessHours(context, startsAt) {
   const day = status?.configured ? status.day_hours : null;
   if (!day || day.is_24h) return false;
   return day.closed === true || status.is_open === false;
-}
-
-function activePromptFor(context = {}) {
-  const settings = settingsFor(context);
-  return settings.system_prompt || context.promptVersion?.prompt || settings.prompt || settings.ai_prompt || '';
 }
 
 function removeMidConversationGreeting(text, hasHistory) {
