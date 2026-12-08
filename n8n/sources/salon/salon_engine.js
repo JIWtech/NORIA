@@ -2271,6 +2271,10 @@ async function loadCatalogContext(context) {
 }
 // <<< shared_catalog
 
+// >>> shared_gemini_usage
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Cota diária do Gemini por tenant: limite configurado, portão de uso
+// do turno e os marcadores legados (inertes). Usa settingsFor, env e geminiTenantUsageSnapshot.
 function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
   const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
@@ -2338,6 +2342,7 @@ function markGeminiPhysicalUsage() {
   // Physical attempts are counted durably by magia_gemini_reserve during
   // acquisition; workflow static data is no longer a budget source.
 }
+// <<< shared_gemini_usage
 
 // O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
 function bookingServiceNamesRule(catalog) {

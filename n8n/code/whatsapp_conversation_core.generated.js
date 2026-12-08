@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:51:08.102Z',
-  core_sha256: '0142289d64338828e2b73f8ff51a4324121b6a533680e05b67a77958a0a18572',
+  built_at: '2026-12-08T12:54:01.105Z',
+  core_sha256: '102d498b3b1fcbcf628dfd54a8cba2676711b3f8d4de2166ead650d6f4aabd80',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -3094,6 +3094,10 @@ function buildAppointmentMessage(settings) {
   return `Para seguir com o agendamento, me envie:\n${fields.map((field, index) => `${index + 1}. ${field}`).join('\n')}`;
 }
 
+// >>> shared_gemini_usage
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Cota diária do Gemini por tenant: limite configurado, portão de uso
+// do turno e os marcadores legados (inertes). Usa settingsFor, env e geminiTenantUsageSnapshot.
 function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
   const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
@@ -3161,6 +3165,7 @@ function markGeminiPhysicalUsage() {
   // Physical attempts are counted durably by magia_gemini_reserve during
   // acquisition; workflow static data is no longer a budget source.
 }
+// <<< shared_gemini_usage
 
 // O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
 function bookingServiceNamesRule(catalog) {
