@@ -35,6 +35,9 @@ let deliveryAttemptId = '';
 let providerMessageId = '';
 // Trusted policy from a side-effect-free, tenant-scoped subworkflow.
 const tenantBusinessRules = inputJson.noria_client_policy || {};
+// >>> shared_tenant_contract
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: tenantBusinessRules.
 // O protocolo identifica capacidades e contratos da extensão, nunca nomes de clientes.
 function salesUsesStructuredDialogue() {
   return tenantBusinessRules.modules?.dialogue?.contract === 'noria_sales_dialogue_v1';
@@ -60,14 +63,15 @@ function salesDialogueCopy(key, fallback) {
   const value = tenantBusinessRules.modules?.dialogue?.copy?.[key];
   return typeof value === 'string' && value.trim() ? value : fallback;
 }
-// No tenant slug is hardcoded in the shared engine. Client ownership is checked
-// against the Supabase tenant and channel by each extension and loadTenantContext.
-const allowedBusinessProfiles = { vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard', retail_consultative_v1: 'standard' };
 function hasRevisionedServiceTextsContract() {
   const modules = tenantBusinessRules.modules;
   return typeof modules?.approved_service_texts === 'boolean'
     && modules.messages !== null && typeof modules.messages === 'object' && !Array.isArray(modules.messages);
 }
+// <<< shared_tenant_contract
+// No tenant slug is hardcoded in the shared engine. Client ownership is checked
+// against the Supabase tenant and channel by each extension and loadTenantContext.
+const allowedBusinessProfiles = { vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard', retail_consultative_v1: 'standard' };
 function validateTenantPolicyContract() {
   if (salesUsesStructuredDialogue() && (!salesSupportedContractVersion()
     || typeof salesCommercialContract().provenance !== 'string' || !salesCommercialContract().provenance
@@ -94,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:15:52.941Z',
-  core_sha256: 'e18d5077505877d13bd01bd0eca2df8a2f4d0a6951326fe3deddd516aff728d7',
+  built_at: '2026-12-08T12:18:39.788Z',
+  core_sha256: '78e37a5f4362afce333fb5e16964b83e83ee1b02c41bd339a1749423c9e39cba',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;

@@ -38,6 +38,9 @@ let deliveryAttemptId = '';
 let providerMessageId = '';
 // Trusted policy from a side-effect-free, tenant-scoped subworkflow.
 const tenantBusinessRules = inputJson.noria_client_policy || {};
+// >>> shared_tenant_contract
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: tenantBusinessRules.
 // O protocolo identifica capacidades e contratos da extensão, nunca nomes de clientes.
 function salesUsesStructuredDialogue() {
   return tenantBusinessRules.modules?.dialogue?.contract === 'noria_sales_dialogue_v1';
@@ -63,14 +66,15 @@ function salesDialogueCopy(key, fallback) {
   const value = tenantBusinessRules.modules?.dialogue?.copy?.[key];
   return typeof value === 'string' && value.trim() ? value : fallback;
 }
-// No tenant slug is hardcoded in the shared engine. Client ownership is checked
-// against the Supabase tenant and channel by each extension and loadTenantContext.
-const allowedBusinessProfiles = { vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard' };
 function hasRevisionedServiceTextsContract() {
   const modules = tenantBusinessRules.modules;
   return typeof modules?.approved_service_texts === 'boolean'
     && modules.messages !== null && typeof modules.messages === 'object' && !Array.isArray(modules.messages);
 }
+// <<< shared_tenant_contract
+// No tenant slug is hardcoded in the shared engine. Client ownership is checked
+// against the Supabase tenant and channel by each extension and loadTenantContext.
+const allowedBusinessProfiles = { vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard' };
 function validateTenantPolicyContract() {
   if (salesUsesStructuredDialogue() && (!salesSupportedContractVersion()
     || typeof salesCommercialContract().provenance !== 'string' || !salesCommercialContract().provenance
