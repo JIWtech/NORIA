@@ -805,6 +805,11 @@ function httpSafeDiagnostic(error, metadata = {}) {
 }
 // <<< shared_http_diagnostics
 
+// >>> shared_gemini_rate_limit
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Reserva e liberação de chamadas ao Gemini (orçamento diário do tenant,
+// controlador distribuído e circuito local). Lê do motor: helpers, turn, chatId e geminiTenantBudget; escreve
+// geminiTenantUsageSnapshot; usa env.
 function getSharedRuntimeState() {
   try {
     if (typeof $getWorkflowStaticData === 'function') {
@@ -1016,6 +1021,33 @@ async function acquireGeminiConcurrencySlot(options = {}) {
   };
 }
 
+async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnostic = null) {
+  if (lease?.mode === 'supabase_atomic') {
+    const mapped = outcome === 'success' ? 'success'
+      : diagnostic?.category === 'rate_limit' ? 'rate_limit'
+        : diagnostic?.category === 'upstream_server' ? 'upstream_server'
+          : diagnostic?.category === 'network_or_timeout' ? 'network_or_timeout' : 'released';
+    try {
+      await geminiRateRpc('magia_gemini_release', {
+        p_scope: lease.scope, p_model: lease.model,
+        p_lease_id: lease.lease_id, p_outcome: mapped,
+        p_cooldown_ms: Math.max(1000, Math.min(Number(diagnostic?.retry_after_ms) || Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000))
+      });
+    } catch (_) { }
+    return;
+  }
+  const shared = getSharedRuntimeState();
+  shared.gemini_active_calls = Math.max(0, (shared.gemini_active_calls || 1) - 1);
+  if (lease?.is_probe && outcome !== 'success' && shared.gemini_probe_id === lease.lease_id) {
+    const cooldownMs = Math.max(1000, Math.min(Number(diagnostic?.retry_after_ms)
+      || Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
+    shared.gemini_circuit_open_until = Date.now() + cooldownMs;
+    shared.gemini_probe_id = '';
+    shared.gemini_probe_until = 0;
+  }
+}
+// <<< shared_gemini_rate_limit
+
 // Chamada extra feita pelo adaptador dentro de uma reserva já aberta: conta só no orçamento diário do tenant
 // (sem escopo global, portanto sem lease de concorrência aninhada) e falha fechada quando o orçamento acaba.
 let geminiExtraReservations = 0;
@@ -1040,32 +1072,6 @@ async function reserveGeminiExtraCall(model, estimatedTokens) {
   }
   if (!result || result.allowed !== true) {
     throw geminiControlError(String(result?.reason || 'tenant_budget_unavailable'), result?.retry_after_ms, modelName, 'tenant_budget');
-  }
-}
-
-async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnostic = null) {
-  if (lease?.mode === 'supabase_atomic') {
-    const mapped = outcome === 'success' ? 'success'
-      : diagnostic?.category === 'rate_limit' ? 'rate_limit'
-        : diagnostic?.category === 'upstream_server' ? 'upstream_server'
-          : diagnostic?.category === 'network_or_timeout' ? 'network_or_timeout' : 'released';
-    try {
-      await geminiRateRpc('magia_gemini_release', {
-        p_scope: lease.scope, p_model: lease.model,
-        p_lease_id: lease.lease_id, p_outcome: mapped,
-        p_cooldown_ms: Math.max(1000, Math.min(Number(diagnostic?.retry_after_ms) || Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000))
-      });
-    } catch (_) { }
-    return;
-  }
-  const shared = getSharedRuntimeState();
-  shared.gemini_active_calls = Math.max(0, (shared.gemini_active_calls || 1) - 1);
-  if (lease?.is_probe && outcome !== 'success' && shared.gemini_probe_id === lease.lease_id) {
-    const cooldownMs = Math.max(1000, Math.min(Number(diagnostic?.retry_after_ms)
-      || Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
-    shared.gemini_circuit_open_until = Date.now() + cooldownMs;
-    shared.gemini_probe_id = '';
-    shared.gemini_probe_until = 0;
   }
 }
 

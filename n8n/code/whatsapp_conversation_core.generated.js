@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:33:50.896Z',
-  core_sha256: '613ebd21ba7f1b8cd411f50009a242b849e8a1276d073e6bf204e81d736d54fb',
+  built_at: '2026-12-08T12:36:26.868Z',
+  core_sha256: '48eeee77c8558e8ca70ddd90d5d45eb9dcc08964b794e4fd84b8cc890e0c9787',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1008,6 +1008,11 @@ function httpSafeDiagnostic(error, metadata = {}) {
 }
 // <<< shared_http_diagnostics
 
+// >>> shared_gemini_rate_limit
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Reserva e liberação de chamadas ao Gemini (orçamento diário do tenant,
+// controlador distribuído e circuito local). Lê do motor: helpers, turn, chatId e geminiTenantBudget; escreve
+// geminiTenantUsageSnapshot; usa env.
 function getSharedRuntimeState() {
   try {
     if (typeof $getWorkflowStaticData === 'function') {
@@ -1244,6 +1249,7 @@ async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnos
     shared.gemini_probe_until = 0;
   }
 }
+// <<< shared_gemini_rate_limit
 
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
