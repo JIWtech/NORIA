@@ -579,6 +579,9 @@ function cleanReplyText(text) {
     .trim();
 }
 
+// >>> shared_emoji_policy
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Funções puras de emoji na resposta; usa normalizeText.
 function containsEmoji(value) {
   return /[\p{Extended_Pictographic}\u2600-\u27BF]/u.test(
     String(value || '')
@@ -631,6 +634,7 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+// <<< shared_emoji_policy
 
 function todayKey() {
   return new Date().toISOString().slice(0, 10);

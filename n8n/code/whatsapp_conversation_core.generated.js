@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:28:25.726Z',
-  core_sha256: '0597ece3ee64e9f760c7acd5d499593ec14e83814b32394d6f97cc93c7d7ba92',
+  built_at: '2026-12-08T12:30:13.106Z',
+  core_sha256: 'b47b69af20ca76725c5fb026eb71cf3825b52611797ae25bc78adcdebadd4427',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -641,6 +641,9 @@ function cleanReplyText(text) {
     .trim();
 }
 
+// >>> shared_emoji_policy
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Funções puras de emoji na resposta; usa normalizeText.
 function containsEmoji(value) {
   return /[\p{Extended_Pictographic}\u2600-\u27BF]/u.test(
     String(value || '')
@@ -693,6 +696,7 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+// <<< shared_emoji_policy
 
 function isBotFrustrationText() {
   const value = normalizeText(rawText);

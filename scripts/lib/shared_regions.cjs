@@ -8,7 +8,7 @@
 // Módulos projetados nos dois motores conversacionais: n8n/sources/noria_core.js e n8n/sources/salon/salon_engine.js.
 // Nenhum nome pode ser prefixo de outro, porque o marcador é localizado por texto.
 const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 'turn_failure', 'payment_signal', 'tenant_settings',
-  'business_hours'];
+  'business_hours', 'emoji_policy'];
 
 function projectSharedRegion(code, name, source) {
   const start = '// >>> shared_' + name, end = '// <<< shared_' + name;
