@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:41:30.627Z',
-  core_sha256: '7af25419d373e8f478e022e7e552b60296d66405a3cdf8802c6b68ba0b99000f',
+  built_at: '2026-12-08T12:42:50.907Z',
+  core_sha256: 'c7edb4406067b754f99ed79f10c3c984562f9449af9e9eb1faba7428dd7d5717',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -2083,6 +2083,11 @@ async function loadRecentHistory(context = {}) {
   return rows.reverse();
 }
 
+// >>> shared_conversation_history
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: deduplicação da mensagem, fronteira
+// de encerramento ou reinício e controle humano. Lê do motor: tenantSlug e chatId; usa normalizeText, encodeFilter e
+// supabaseGet.
 async function alreadyProcessedExternalMessage(externalMessageId) {
   if (!externalMessageId) return false;
 
@@ -2151,6 +2156,7 @@ function conversationControl(history = []) {
   const event = [...afterResume].reverse().find(item => item.handoff === true || isHumanOutbound(item));
   return { activeHistory, lockedByHuman: !!event, lockEvent: event || null, lockSource: event ? 'human_control' : null };
 }
+// <<< shared_conversation_history
 
 async function loadAppointments(tenantId, includePrevious = false, includeFutureAcrossSessions = false) {
   const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(tenantId)

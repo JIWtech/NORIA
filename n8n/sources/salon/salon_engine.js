@@ -1392,6 +1392,11 @@ async function loadRecentHistory(context = {}) {
   return rows.reverse();
 }
 
+// >>> shared_conversation_history
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: deduplicação da mensagem, fronteira
+// de encerramento ou reinício e controle humano. Lê do motor: tenantSlug e chatId; usa normalizeText, encodeFilter e
+// supabaseGet.
 async function alreadyProcessedExternalMessage(externalMessageId) {
   if (!externalMessageId) return false;
 
@@ -1453,18 +1458,19 @@ function historyAfterControlBoundary(history = []) {
   return boundaryIndex >= 0 ? history.slice(boundaryIndex + 1) : history;
 }
 
-// Conversa em andamento: já houve resposta (da IA ou da equipe) nesta sessão. A mensagem atual já está gravada no
-// histórico quando o motor roda e, sozinha, não conta; sem isso a primeira resposta era tratada como continuação.
-function conversationHasReply(history = []) {
-  return history.some(item => Boolean(item?.response_text) || (item?.direction === 'outbound' && Boolean(item?.message_text)));
-}
-
 function conversationControl(history = []) {
   const activeHistory = historyAfterControlBoundary(history);
   const lastResume = activeHistory.findLastIndex(event => event.service === 'resume_ai' || event.ai_provider === 'resume_ai');
   const afterResume = activeHistory.slice(lastResume + 1);
   const event = [...afterResume].reverse().find(item => item.handoff === true || isHumanOutbound(item));
   return { activeHistory, lockedByHuman: !!event, lockEvent: event || null, lockSource: event ? 'human_control' : null };
+}
+// <<< shared_conversation_history
+
+// Conversa em andamento: já houve resposta (da IA ou da equipe) nesta sessão. A mensagem atual já está gravada no
+// histórico quando o motor roda e, sozinha, não conta; sem isso a primeira resposta era tratada como continuação.
+function conversationHasReply(history = []) {
+  return history.some(item => Boolean(item?.response_text) || (item?.direction === 'outbound' && Boolean(item?.message_text)));
 }
 
 async function loadAppointments(tenantId, includePrevious = false, includeFutureAcrossSessions = false) {
