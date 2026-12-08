@@ -228,6 +228,9 @@ function supabaseRaisedToken(error) {
 }
 // <<< shared_turn_failure
 
+// >>> shared_payment_signal
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: rawText; usa normalizeText e settingsFor.
 function compactCommandText(value) {
   return normalizeText(value)
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -280,6 +283,7 @@ function paymentSignalStageFor(context = {}) {
   const configured = String(settings.payment_signal_stage || payment.kanban_stage || '').trim();
   return configured || 'Verificar Sinal';
 }
+// <<< shared_payment_signal
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];

@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:22:32.139Z',
-  core_sha256: '5b6e01157880b9169282ddb50adfce9cb9dfe63c1574189f102076bbf27171dc',
+  built_at: '2026-12-08T12:23:36.889Z',
+  core_sha256: '9eb821a6164fc73bd488f031f7fab1e346d3e2f8cb62f971981f15119fdd8788',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -232,6 +232,9 @@ function supabaseRaisedToken(error) {
 }
 // <<< shared_turn_failure
 
+// >>> shared_payment_signal
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: rawText; usa normalizeText e settingsFor.
 function compactCommandText(value) {
   return normalizeText(value)
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -284,6 +287,7 @@ function paymentSignalStageFor(context = {}) {
   const configured = String(settings.payment_signal_stage || payment.kanban_stage || '').trim();
   return configured || 'Verificar Sinal';
 }
+// <<< shared_payment_signal
 
 function isLikelyFragmentForDebounce(value = rawText) {
   const text = normalizeText(value);
