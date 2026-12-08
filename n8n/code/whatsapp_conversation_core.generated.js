@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:46:45.634Z',
-  core_sha256: '69425a7d9b17164120a166b7a14d61b1c3b4b1950ffe766fb86fc8e6ad9c5801',
+  built_at: '2026-12-08T12:48:31.362Z',
+  core_sha256: 'ffa51b860e3f011006cbaeacee87e18baa267f1a169420488c462445436fc2b7',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -2375,6 +2375,12 @@ async function saveAppointmentRequest(context, action, open) {
   return result.appointment;
 }
 
+// >>> shared_appointment_booking
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Agendamento direto pela tag da resposta: leitura da tag, data e hora no
+// fuso do tenant, criação, sinal informado e rótulo da data. Lê do motor: chatId, tenantSlug, message e
+// activeTenantTimeZone; usa normalizeText, tenantTimeZone, settingsFor, paymentSignalSettingsFor, loadAppointments,
+// appointmentTagDetails, env e os auxiliares REST do Supabase.
 function parseAppointmentCreationTag(text) {
   const source = String(text || '').replace(/\[A[C\u00c7][A\u00c3]O\s*:/gi, '[ACAO:');
   const match = source.match(new RegExp(String.raw`\[(?:A??O|ACAO)\s*:\s*(?:CRIAR_AGENDAMENTO|AGENDAMENTO_CONFIRMADO)([^\]]*)\]`, 'i'));
@@ -2511,6 +2517,7 @@ function appointmentDateLabel(appointment) {
     timeZone: activeTenantTimeZone || env('APP_TIMEZONE', 'America/Sao_Paulo'),
   }).format(new Date(appointment.starts_at));
 }
+// <<< shared_appointment_booking
 
 function asksAppointmentStatus() {
   return hasAny([
