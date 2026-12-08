@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:31:36.568Z',
-  core_sha256: 'b5cf77fe9d163edecf70a013a3a9eb3c70a90fb98541cd33fba34c643d34e8c9',
+  built_at: '2026-12-08T12:33:50.896Z',
+  core_sha256: '613ebd21ba7f1b8cd411f50009a242b849e8a1276d073e6bf204e81d736d54fb',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -839,6 +839,10 @@ function isPureGreeting() {
   return compact === '/start';
 }
 
+// >>> shared_http_diagnostics
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Diagnóstico de falhas HTTP a partir do erro: status, categoria,
+// retry-after e métricas de cota. Sem estado.
 function httpHeaderValue(headers, name) {
   if (!headers) return '';
   if (typeof headers.get === 'function') return String(headers.get(name) || headers.get(name.toLowerCase()) || '');
@@ -1002,6 +1006,7 @@ function httpSafeDiagnostic(error, metadata = {}) {
     ...(metadata.rate_control_mode ? { rate_control_mode: metadata.rate_control_mode } : {}),
   };
 }
+// <<< shared_http_diagnostics
 
 function getSharedRuntimeState() {
   try {

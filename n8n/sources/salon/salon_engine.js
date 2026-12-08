@@ -636,6 +636,10 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
 }
 // <<< shared_emoji_policy
 
+// >>> shared_http_diagnostics
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Diagnóstico de falhas HTTP a partir do erro: status, categoria,
+// retry-after e métricas de cota. Sem estado.
 function httpHeaderValue(headers, name) {
   if (!headers) return '';
   if (typeof headers.get === 'function') return String(headers.get(name) || headers.get(name.toLowerCase()) || '');
@@ -799,6 +803,7 @@ function httpSafeDiagnostic(error, metadata = {}) {
     ...(metadata.rate_control_mode ? { rate_control_mode: metadata.rate_control_mode } : {}),
   };
 }
+// <<< shared_http_diagnostics
 
 function getSharedRuntimeState() {
   try {

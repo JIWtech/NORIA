@@ -39,7 +39,7 @@ try {
     'n8n/sources/shared/tenant_identity.js', 'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
     'n8n/sources/shared/tenant_contract.js', 'n8n/sources/shared/turn_runtime.js', 'n8n/sources/shared/turn_failure.js',
     'n8n/sources/shared/payment_signal.js', 'n8n/sources/shared/tenant_settings.js', 'n8n/sources/shared/business_hours.js',
-    'n8n/sources/shared/emoji_policy.js',
+    'n8n/sources/shared/emoji_policy.js', 'n8n/sources/shared/http_diagnostics.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
     'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
