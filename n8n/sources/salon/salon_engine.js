@@ -636,10 +636,6 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
 }
 // <<< shared_emoji_policy
 
-function todayKey() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function httpHeaderValue(headers, name) {
   if (!headers) return '';
   if (typeof headers.get === 'function') return String(headers.get(name) || headers.get(name.toLowerCase()) || '');

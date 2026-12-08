@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:30:13.106Z',
-  core_sha256: 'b47b69af20ca76725c5fb026eb71cf3825b52611797ae25bc78adcdebadd4427',
+  built_at: '2026-12-08T12:31:36.568Z',
+  core_sha256: 'b5cf77fe9d163edecf70a013a3a9eb3c70a90fb98541cd33fba34c643d34e8c9',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -837,10 +837,6 @@ function isPureGreeting() {
     .trim();
 
   return compact === '/start';
-}
-
-function todayKey() {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function httpHeaderValue(headers, name) {
