@@ -53,13 +53,11 @@ const extSourcePath = path.join(root, 'n8n/sources/genesis_extension.js');
 const genesisIdentitySourcePath = path.join(root, 'n8n/sources/genesis_tenant_identity.js');
 // Fontes lidas sempre em LF: no Windows o checkout com core.autocrlf=true traz CRLF, que iria literal para o jsCode do n8n.
 const readSource = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-function projectSharedRegion(code, name, source) {
-  const start = '// >>> shared_' + name, end = '// <<< shared_' + name;
-  if (code.split(start).length !== 2 || code.split(end).length !== 2) throw new Error('SHARED_REGION_MARKERS_INVALID: ' + name);
-  const from = code.indexOf(start), to = code.indexOf(end, from);
-  if (to < from) throw new Error('SHARED_REGION_MARKERS_INVALID: ' + name);
-  return code.slice(0, from) + start + '\n' + source.trimEnd() + '\n' + end + code.slice(to + end.length);
-}
+const { ENGINE_SHARED_MODULES, projectSharedRegion } = require('./lib/shared_regions.cjs');
+// Código idêntico nos dois motores (noria_core.js e salon/salon_engine.js): cada módulo de n8n/sources/shared/ listado em
+// ENGINE_SHARED_MODULES é projetado na região `// >>> shared_<nome>` dos dois.
+const engineSharedSources = ENGINE_SHARED_MODULES.map(name => [name, readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))]);
+const projectEngineShared = code => engineSharedSources.reduce((projected, [name, source]) => projectSharedRegion(projected, name, source), code);
 const textUtilsSource = readSource(path.join(root, 'n8n/sources/shared/text_utils.js'));
 const textVariantsStart = '// >>> text_variants', textVariantsEnd = '// <<< text_variants';
 const textVariantsFrom = textUtilsSource.indexOf(textVariantsStart), textVariantsTo = textUtilsSource.indexOf(textVariantsEnd);
@@ -77,7 +75,7 @@ function projectTenantIdentity(code) {
 }
 let coreCode = readSource(coreSourcePath);
 coreCode = projectTenantIdentity(coreCode);
-coreCode = projectSharedRegion(coreCode, 'text_utils', textUtilsSource);
+coreCode = projectEngineShared(coreCode);
 // Capability retail_v1: as funções puras vivem em n8n/sources/noria_retail.js (fonte canônica, testada isoladamente) e são
 // projetadas numa região marcada do motor, para que noria_core.js continue autocontido. Ver docs/operations/retail_pipeline_v1.md.
 const { syncRetailRegion } = require('./lib/retail_region.cjs');
@@ -85,7 +83,7 @@ coreCode = syncRetailRegion(coreCode, projectSharedRegion(projectSharedRegion(re
 // Motor de salão (decisão de 2026-11-12, nascido no I&C Salon): evolui separado do compartilhado e atende todos os tenants
 // de TENANT_PROFILES (I&C Salon, Rharo, Arte Bronze), cada um no próprio workflow.
 const salonEngineSourcePath = path.join(root, 'n8n/sources/salon/salon_engine.js');
-const salonEngineSource = projectSharedRegion(readSource(salonEngineSourcePath), 'text_utils', textUtilsSource);
+const salonEngineSource = projectEngineShared(readSource(salonEngineSourcePath));
 const extCode = projectSharedRegion(readSource(extSourcePath), 'text_variants', textVariantsSource);
 const genesisIdentityCode = projectTenantIdentity(readSource(genesisIdentitySourcePath));
 const intakeNormalizerCode = readSource(path.join(root, 'n8n/sources/whatsapp_normalize_entry.js')).trimEnd();
@@ -907,10 +905,10 @@ const rawDiskSha256 = crypto.createHash('sha256').update(coreCode).digest('hex')
 const sourceFiles = [
   'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
   'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js', 'n8n/sources/shared/tenant_identity.js',
-  'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
+  ...ENGINE_SHARED_MODULES.map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
   'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
   'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
-  'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
+  'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/lib/shared_regions.cjs', 'scripts/turn_queue_operational_bridge.cjs',
   'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
   'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
   'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',

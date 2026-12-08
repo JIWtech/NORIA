@@ -93,9 +93,9 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_07',
-  built_at: '2026-12-07T23:42:02.591Z',
-  core_sha256: 'a318ac7444995beb21815cedc2fe5f2394056de91fbdd3f465cb026b5be69da9',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
+  built_at: '2026-12-08T12:15:52.941Z',
+  core_sha256: 'e18d5077505877d13bd01bd0eca2df8a2f4d0a6951326fe3deddd516aff728d7',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1959,6 +1959,8 @@ function supabaseErrorText(error) {
     }).join(' ');
 }
 
+// Mesma regra do normalizador de entrada: o canal é identificado por external_id ou por qualquer
+// alias de instância em config, sem diferenciar caixa nem símbolos.
 // >>> shared_tenant_identity
 // Funções puras projetadas nos nós n8n; manter autocontidas.
 function normalizeInstanceKey(value) {

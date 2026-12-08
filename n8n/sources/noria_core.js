@@ -152,6 +152,19 @@ function normalizeText(value) {
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 }
+
+// >>> text_variants
+function sharedGenesisText(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+function sharedCompactText(value) {
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+function sharedRetailText(value) {
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-z0-9.]+/g, ' ').trim();
+}
+// <<< text_variants
 // <<< shared_text_utils
 
 // Diagnostic metadata only. Never persist upstream error bodies, exception messages,
@@ -1945,9 +1958,10 @@ function supabaseErrorText(error) {
     }).join(' ');
 }
 
-// >>> shared_tenant_identity
 // Mesma regra do normalizador de entrada: o canal é identificado por external_id ou por qualquer
 // alias de instância em config, sem diferenciar caixa nem símbolos.
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
 function normalizeInstanceKey(value) {
   return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
 }
