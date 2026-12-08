@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readSource, declarations } = require('./lib/core_test_harness.cjs');
-const source = readSource('clients/ic_saloon/salon_engine.js');
+const source = readSource('n8n/sources/salon/salon_engine.js');
 function fn(name) {
   return declarations(source, [name]);
 }

@@ -10,7 +10,7 @@ test('baseline vazia rejeita as ocorrências legadas e novas', () => {
   assert.equal(auditLegacyTenantHardcodes(content, file).length, 0);
   for (const line of ["profile === 'nb_bronze_v1'", "reason === 'PREVIOUS_SERVICE_CUSTOMER'", '/wesley/']) {
     assert.equal(auditLegacyTenantHardcodes(line, file).length, 1);
-    assert.equal(auditLegacyTenantHardcodes(line, 'clients/ic_saloon/salon_engine.js').length, 1);
+    assert.equal(auditLegacyTenantHardcodes(line, 'n8n/sources/salon/salon_engine.js').length, 1);
   }
   assert.equal(auditLegacyTenantHardcodes("if (tenantSlug !== 'ic_salon') {}", 'n8n/code/command_router.js').length, 1);
   assert.equal(auditLegacyTenantHardcodes("if (tenant === 'wesley') {}", 'n8n/sources/noria_retail.js').length, 1);

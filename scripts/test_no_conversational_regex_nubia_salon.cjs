@@ -1,7 +1,7 @@
 'use strict';
 // A interpretação da fala do cliente e da resposta da IA é do Gemini, num campo estruturado (Núbia e I&C Salon).
 // Cada teste abaixo falhava enquanto a decisão vinha de regex ou lista de palavras e passa quando vem do campo/tag do Gemini.
-// Roda sobre as FONTES: n8n/sources/noria_core.js (Núbia, caminho comum) e clients/ic_saloon/salon_engine.js (Salon).
+// Roda sobre as FONTES: n8n/sources/noria_core.js (Núbia, caminho comum) e n8n/sources/salon/salon_engine.js (Salon).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const SOURCES = {
   core: path.join(ROOT, 'n8n/sources/noria_core.js'),
-  salon: path.join(ROOT, 'clients/ic_saloon/salon_engine.js'),
+  salon: path.join(ROOT, 'n8n/sources/salon/salon_engine.js'),
 };
 const read = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
@@ -141,7 +141,7 @@ test('[nubia] composição de desfecho: validade vem de outcome_check do Gemini,
 });
 
 test('[nubia] composeSchedulingOutcomeReply entrega outcome_check ao validador e cai no texto fixo se o Gemini negar', async () => {
-  // Poda Fase 4.1 (ic_salon): composeSchedulingOutcomeReply foi removido de clients/ic_saloon/salon_engine.js por pertencer a canonical_v2.
+  // Poda Fase 4.1 (ic_salon): composeSchedulingOutcomeReply foi removido de n8n/sources/salon/salon_engine.js por pertencer a canonical_v2.
   for (const file of [SOURCES.core]) {
     const code = read(file);
     const hook = /try \{\n\s*const turnResult = await runTurn\(\);/.exec(code);

@@ -1,6 +1,6 @@
 # Rharo
 
-O tenant **Rharo** (`tenant_slug`: `rharo`, `tenant_id`: `b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3`, instância `testes`, workflow n8n `dH6kDxJtiAIKjK0r`) reutiliza o mesmo motor e o mesmo adaptador do I&C Salon ([`clients/ic_saloon/salon_engine.js`](../ic_saloon/salon_engine.js) e [`clients/ic_saloon/conversation_adapter.cjs`](../ic_saloon/conversation_adapter.cjs)), parametrizados pelo perfil `rharo` em [`clients/ic_saloon/tenant_profiles.cjs`](../ic_saloon/tenant_profiles.cjs).
+O tenant **Rharo** (`tenant_slug`: `rharo`, `tenant_id`: `b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3`, instância `testes`, workflow n8n `dH6kDxJtiAIKjK0r`) roda no motor de salão, o mesmo do I&C Salon e da Arte Bronze ([`n8n/sources/salon/salon_engine.js`](../../n8n/sources/salon/salon_engine.js) e [`n8n/sources/salon/conversation_adapter.cjs`](../../n8n/sources/salon/conversation_adapter.cjs)), parametrizado pelo perfil `rharo` em [`n8n/sources/salon/tenant_profiles.cjs`](../../n8n/sources/salon/tenant_profiles.cjs). Veja o [README do motor](../../n8n/sources/salon/README.md).
 
 ## Onboarding e operação
 

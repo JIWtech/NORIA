@@ -17,7 +17,7 @@ Retrato montado pelo Gemini e conferido pelo orquestrador. Origem de cada dado: 
 | `services_v1` | `services_booking_v2` / `noria_turn_pipeline_v1` | EXT bootstrap → dispatch → prepare → EXT decide → availability → EXT decide → finalize | `clinica_nubia_oficial` |
 | `retail_v1` | `retail_consultative_v1` / `noria_turn_pipeline_v1` | dispatch → prepare (recorte do catálogo) → EXT decide → finalize (texto, fotos, aviso à especialista) | `joyeria` (rollout `all`, número de teste) |
 | `sales_v1` | `vehicle_sales_v1` / `noria_commercial_decision_v1` | dispatch Gênesis → gate → EXT turno → prepare → gate → EXT comercial → finalize | `wesley_automoveis` |
-| Motor próprio do Salon | adaptador `clients/ic_saloon/salon_engine.js` | rota direta no motor, validando tenant, slug e instância | `ic_salon` |
+| Motor de salão | `n8n/sources/salon/salon_engine.js` + adaptador, um workflow por perfil | rota direta no motor, validando tenant, slug e instância | `ic_salon`, `rharo`, `arte_bronze` |
 | Legado (`single`) | `conversation_core_v1` | EXT (quando houver) → motor `single` | `noria`, reversão da Núbia v1 |
 | `royal_stock_v1` | desligado por padrão no roteador | responde ACK sem EXT | `royal_4x4` |
 
@@ -47,7 +47,9 @@ Seleção: `settings.noria_turn_pipeline` com `contract: noria_turn_pipeline_v1`
 | NORIA CORE Motor Conversacional Compartilhado | `mlKNPv862H2g3Gap` | `noria_core.js` + `noria_retail.js` |
 | NORIA CORE Roteador WhatsApp, Comandos e Follow-ups | `3N5oN6sxtir9lFrA` | `noria_router.js`, `noria_turn_dispatch.js`, `n8n/code/*.js` |
 | NORIA EXT Gênesis Automóveis Política Comercial | `fXGorIlPbyf9Qtsp` | `genesis_extension.js` + `genesis_tenant_identity.js` |
-| NORIA EXT IC Salon Atendimento e Agendamentos | `yxdKP0PeskDMUFSo` | `clients/ic_saloon/salon_engine.js` |
+| NORIA EXT IC Salon Atendimento e Agendamentos | `yxdKP0PeskDMUFSo` | `n8n/sources/salon/` (perfil `ic_salon`) |
+| NORIA EXT Rharo Atendimento e Agendamentos | `dH6kDxJtiAIKjK0r` | `n8n/sources/salon/` (perfil `rharo`) |
+| NORIA EXT Arte Bronze Atendimento e Agendamentos | `s8PSiFqzw3mMfrjG` | `n8n/sources/salon/` (perfil `arte_bronze`) |
 | NORIA EXT JOYERÍA Decisão Comercial | `vE8rPAAdzkkVzPBG` | `joyeria_extension.js` |
 | NORIA EXT NORIA Política | `sLxNG9o2falquchd` | `noria_extension.js` |
 | NORIA EXT Núbia NB Bronze Catálogo de Serviços (v2) | `6jSiEH2ugboYSack` | `nubia_extension.js` |
@@ -108,9 +110,9 @@ Todas as tabelas têm RLS ativo. O número entre parênteses é a quantidade de 
 | Área | Caminhos |
 |---|---|
 | Fontes n8n | `n8n/sources/` (core, retail, router, dispatch, EXTs) |
-| Salon | `clients/ic_saloon/` |
+| Motor de salão (I&C Salon, Rharo, Arte Bronze) | `n8n/sources/salon/`; dados e propostas de cada tenant em `clients/<tenant>/` |
 | Build e publicação | `scripts/build_noria_workflows.cjs`, `n8n/build_manifest.json`, `scripts/publish_exports_by_id.cjs`, `scripts/publish_retail_chain.cjs`, `docs/operations/production_deploy_checklist.md` |
 | Especificações | `docs/architecture/nubia_ext_v2_contract.md`, `docs/operations/retail_pipeline_v1.md`, `docs/operations/whatsapp_conversation_core.md` |
 | Schema | `supabase/migrations/`, `supabase/migrations_pending_review/`, `supabase/README.md` |
 | Painel | `app/` (`npm --prefix app test`) |
-| Testes | `scripts/audit_anti_hardcode.cjs`, `scripts/validate_noria_release.cjs`, `scripts/test_noria_services_pipeline.cjs`, `scripts/test_nubia_extension_v2.cjs`, `scripts/test_noria_retail.cjs`, `scripts/test_retail_pipeline_core.cjs`, `clients/ic_saloon/*.test.cjs` |
+| Testes | `scripts/audit_anti_hardcode.cjs`, `scripts/validate_noria_release.cjs`, `scripts/test_noria_services_pipeline.cjs`, `scripts/test_nubia_extension_v2.cjs`, `scripts/test_noria_retail.cjs`, `scripts/test_retail_pipeline_core.cjs`, `n8n/sources/salon/*.test.cjs`, `clients/ic_saloon/*.test.cjs` |

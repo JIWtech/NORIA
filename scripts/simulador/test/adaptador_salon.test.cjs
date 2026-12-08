@@ -10,7 +10,7 @@ const TENANTS = require('../tenants.cjs');
 const adaptadorSalon = require('../adaptadores/salon.cjs');
 const { criarOrcamento, criarClienteGemini } = require('../lib/nucleo.cjs');
 const { lerCenarios } = require('../simular_tenant.cjs');
-const { TENANT_PROFILES } = require('../../../clients/ic_saloon/tenant_profiles.cjs');
+const { TENANT_PROFILES } = require('../../../n8n/sources/salon/tenant_profiles.cjs');
 
 const raiz = path.join(__dirname, '../../..');
 

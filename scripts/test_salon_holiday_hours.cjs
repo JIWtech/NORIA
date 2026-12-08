@@ -1,4 +1,4 @@
-// Motor do I&C Salon (clients/ic_saloon/salon_engine.js): feriados com horário próprio, iguais ao CORE compartilhado.
+// Motor do I&C Salon (n8n/sources/salon/salon_engine.js): feriados com horário próprio, iguais ao CORE compartilhado.
 // Em data de business_hours.holiday_dates vale business_hours.holiday no lugar do horário do dia da semana.
 // Rodar: node --test scripts/test_salon_holiday_hours.cjs
 const test = require('node:test');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const ts = require('../app/node_modules/typescript');
 
 const root = path.join(__dirname, '..');
-const salonCode = fs.readFileSync(path.join(root, 'clients/ic_saloon/salon_engine.js'), 'utf8');
+const salonCode = fs.readFileSync(path.join(root, 'n8n/sources/salon/salon_engine.js'), 'utf8');
 
 // Carrega funções reais do motor do Salon (por nome, via AST) em um escopo controlado.
 function loadSalon(names, globals) {
@@ -38,7 +38,7 @@ test('Salon: feriado marcado como fechado fecha o dia inteiro', () => {
 // Revisor semântico do adaptador: o calendário que ele recebe precisa trazer o horário e as datas de feriado,
 // senão compara a resposta com o horário normal (reprova resposta certa ou não barra pedido em feriado fechado).
 async function reviewerCalendar(businessHours) {
-  const { createSalonHelpers } = require('../clients/ic_saloon/conversation_adapter.cjs');
+  const { createSalonHelpers } = require('../n8n/sources/salon/conversation_adapter.cjs');
   const db = 'https://db.test';
   const tenant = '76aff8a0-0466-42b9-a80d-db186ff3d8bd';
   const jid = '5511999999999@s.whatsapp.net';
@@ -60,7 +60,7 @@ async function reviewerCalendar(businessHours) {
       return [];
     },
   };
-  const { TENANT_PROFILES } = require('../clients/ic_saloon/tenant_profiles.cjs');
+  const { TENANT_PROFILES } = require('../n8n/sources/salon/tenant_profiles.cjs');
   const salon = createSalonHelpers(helpers, { tenant_id: tenant, tenant_slug: 'ic_salon', instance: 'ic_saloon', noria_engine_phase: 'single', remoteJid: jid },
     { SUPABASE_URL: db }, TENANT_PROFILES.ic_salon);
   await salon.httpRequest({ method: 'GET', url: db + '/rest/v1/tenant_settings?select=settings&tenant_id=eq.' + tenant, headers: {} });

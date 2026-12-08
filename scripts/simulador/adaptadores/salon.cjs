@@ -2,7 +2,7 @@
 // Adaptador do I&C Salon (etapa 4 do plano docs/operations/plano_simulador_por_tenant.md).
 // O Salon tem motor próprio: em produção, o roteador manda o turno do Salon (fase "single") para o workflow
 // yxdKP0PeskDMUFSo, cujo nó "CORE | Motor conversacional" é gerado por scripts/build_noria_workflows.cjs a partir de
-// clients/ic_saloon/salon_engine.js + clients/ic_saloon/conversation_adapter.cjs. O simulador roda esse código gerado,
+// n8n/sources/salon/salon_engine.js + n8n/sources/salon/conversation_adapter.cjs. O simulador roda esse código gerado,
 // inteiro e sem cópia, como o n8n roda ($json, $env, this.helpers.httpRequest). Toda a rede do nó passa por aqui:
 // Supabase vai para o banco em memória (com as RPCs da fila e do pedido de agendamento simuladas), Evolution é simulada
 // e só o generateContent do Gemini sai, pelo cliente do núcleo (teto, modo seco, parada no 429).
@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { ORIGEM_SUPABASE, ORIGEM_EVOLUTION } = require('../lib/sessao.cjs');
-const { TENANT_PROFILES, validateTenantProfile } = require('../../../clients/ic_saloon/tenant_profiles.cjs');
+const { TENANT_PROFILES, validateTenantProfile } = require('../../../n8n/sources/salon/tenant_profiles.cjs');
 
 const NO_DO_MOTOR = 'CORE | Motor conversacional';
 const CONTRATO_FILA = 'noria_turn_lifecycle_v1';

@@ -12,7 +12,7 @@ const EXPORTS = {
   salon: 'n8n/workflows/NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json',
 };
 // As fontes precisam carregar as mesmas correções, ou uma regeneração a partir delas as desfaria.
-const ENGINES = { ...EXPORTS, fonte: 'n8n/sources/noria_core.js', 'fonte salon': 'clients/ic_saloon/salon_engine.js' };
+const ENGINES = { ...EXPORTS, fonte: 'n8n/sources/noria_core.js', 'fonte salon': 'n8n/sources/salon/salon_engine.js' };
 
 function engineCode(file) {
   if (file.endsWith('.js')) return fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
@@ -29,7 +29,7 @@ function salonRewritten(label, code) {
   return ['salon', 'fonte salon'].includes(label) && !code.includes('\nfunction removeMidConversationGreeting(');
 }
 
-// Na poda Fase 4.1, clients/ic_saloon/salon_engine.js removeu blocos mortos de services_v1 (fase 'single' apenas no Salon).
+// Na poda Fase 4.1, n8n/sources/salon/salon_engine.js removeu blocos mortos de services_v1 (fase 'single' apenas no Salon).
 function salonPruned(label, code, symbol) {
   return ['salon', 'fonte salon'].includes(label) && !code.includes(symbol);
 }

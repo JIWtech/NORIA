@@ -1,11 +1,11 @@
-// Motor do I&C Salon (clients/ic_saloon/salon_engine.js): vários pedidos pendentes na mesma conversa, um por pessoa atendida,
+// Motor do I&C Salon (n8n/sources/salon/salon_engine.js): vários pedidos pendentes na mesma conversa, um por pessoa atendida,
 // e a IA nunca promete confirmação de um pedido que não foi gravado. Regressão João/Louzania/Ana Julia (2026-11-12).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const code = fs.readFileSync(path.join(__dirname, '../clients/ic_saloon/salon_engine.js'), 'utf8');
+const code = fs.readFileSync(path.join(__dirname, '../n8n/sources/salon/salon_engine.js'), 'utf8');
 const execute = new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', code);
 
 const CHAT = '5511111111111@s.whatsapp.net';

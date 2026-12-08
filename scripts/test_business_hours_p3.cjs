@@ -12,7 +12,7 @@ const core = functions('n8n/sources/noria_core.js', ['resolveTenantDayHours', 't
   normalizeText: s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   tenantTimeZone: c => c.settings.timezone, settingsFor: c => c.settings.settings || {},
 });
-const salon = functions('clients/ic_saloon/salon_engine.js', ['resolveTenantDayHours', 'tenantBusinessHoursStatus'], {
+const salon = functions('n8n/sources/salon/salon_engine.js', ['resolveTenantDayHours', 'tenantBusinessHoursStatus'], {
   normalizeText: s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   tenantTimeZone: c => c.settings.timezone, settingsFor: c => c.settings.settings || {},
 });
@@ -62,7 +62,7 @@ async function load(settings) {
   const globals = { tenantSlug: 'ic_salon', inputJson: { tenant_id: 't', instance: 'i' }, encodeFilter: encodeURIComponent,
     supabaseGet: async url => url.includes('/tenants?') ? [{ id: 't', status: 'active' }] : url.includes('/tenant_settings?') ? [{ settings }] : url.includes('/channels?') ? [{}] : [],
     helpers: {}, tenantGeminiDailyLimit: () => 0, tenantBusinessRules: {}, activeTenantTimeZone: '', geminiTenantBudget: null };
-  return functions('clients/ic_saloon/salon_engine.js', ['loadTenantContext'], globals).loadTenantContext();
+  return functions('n8n/sources/salon/salon_engine.js', ['loadTenantContext'], globals).loadTenantContext();
 }
 const base = { whatsapp_processing_mode: 'conversation_core_v1' };
 test('Salon aceita configuração compatível atual', async () => assert.ok(await load(base)));

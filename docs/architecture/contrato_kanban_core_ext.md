@@ -212,7 +212,7 @@ O painel já respeita `kanban_transition.to_column` nos tenants que não são Ge
 | Genesis | `genesis_extension.js` | Só repetir `stage_key` no bloco `kanban`; já está correto |
 | Joyeria | `joyeria_extension.js` (`noria_retail_decision_v1`) | Devolver `kanban.column_key` a partir das ações (produtos apresentados, especialista, handoff) |
 | Núbia | `nubia_extension.js` (v2 inativa) | Incluir o bloco no `noria_services_decision_v2` ou usar só o mapa de papéis até a v2 entrar |
-| I&C Salon | Motor próprio (`clients/ic_saloon/salon_engine.js` + adaptador) | O adaptador emite o mesmo contrato; os papéis de agendamento já cobrem quase tudo |
+| I&C Salon (e Rharo, Arte Bronze) | Motor de salão (`n8n/sources/salon/salon_engine.js` + adaptador) | O adaptador emite o mesmo contrato; os papéis de agendamento já cobrem quase tudo |
 | NORIA | `noria_extension.js` (só entrega a política) | Usar só o mapa de papéis; fase de decisão apenas se surgir coluna comercial |
 
 ## Implantação por tenant

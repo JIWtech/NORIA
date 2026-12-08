@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('../app/node_modules/typescript');
 
-for (const file of ['n8n/sources/noria_core.js', 'clients/ic_saloon/salon_engine.js']) {
+for (const file of ['n8n/sources/noria_core.js', 'n8n/sources/salon/salon_engine.js']) {
   test(`${file}: encaminhamento às 3h respeita o expediente configurado`, () => {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);

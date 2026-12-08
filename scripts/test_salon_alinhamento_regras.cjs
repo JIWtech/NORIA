@@ -2,8 +2,8 @@
 // Alinhamento das regras do redator do perfil salão (I&C Salon e Rharo), 04/12/2026: cada regra tem um dono e não se
 // repete nas outras camadas (docs/operations/salon_alinhamento_regras_2026-12-04.md).
 // - prompt do tenant (propostas 27 do I&C Salon e 01 do Rharo): persona, política comercial e casos de passagem;
-// - motor (clients/ic_saloon/salon_engine.js): protocolo de tags, datas, agenda, destinatário e preço só a pedido;
-// - adaptador (buildContext em clients/ic_saloon/conversation_adapter.cjs): dados do contato e guardas do código.
+// - motor (n8n/sources/salon/salon_engine.js): protocolo de tags, datas, agenda, destinatário e preço só a pedido;
+// - adaptador (buildContext em n8n/sources/salon/conversation_adapter.cjs): dados do contato e guardas do código.
 // Também aplica e reverte as duas propostas no PGlite.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,8 +23,8 @@ const between = (text, start, end) => {
   return text.slice(from, to);
 };
 
-const engineSource = read('clients/ic_saloon/salon_engine.js');
-const adapterSource = read('clients/ic_saloon/conversation_adapter.cjs');
+const engineSource = read('n8n/sources/salon/salon_engine.js');
+const adapterSource = read('n8n/sources/salon/conversation_adapter.cjs');
 // Instrução do redator no motor: das regras do pedido até o fim do texto de sistema.
 const engine = between(engineSource, 'const bookingRules =', '- Não interrompa a resposta no meio.');
 // Contexto que o adaptador acrescenta em todo turno.

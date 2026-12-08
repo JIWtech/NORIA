@@ -7,7 +7,7 @@ function load(file) {
   return loadFunctions(readSource(file), ['detectActions']).detectActions;
 }
 
-for (const file of ['n8n/sources/noria_core.js', 'clients/ic_saloon/salon_engine.js']) {
+for (const file of ['n8n/sources/noria_core.js', 'n8n/sources/salon/salon_engine.js']) {
   test(`detectActions reconhece tags acentuadas em ${file}`, () => {
     const detect = load(file);
     assert.equal(detect('Certo! [AÇÃO: RECLAMACAO]').complaint, true);

@@ -7,7 +7,7 @@ const instance = 'ic_saloon';
 const sendText = '/message/sendText/' + instance;
 const routes = new Set([sendText, '/chat/getBase64FromMediaMessage/' + instance, '/chat/fetchProfilePictureUrl/' + instance]);
 const bodyLimit = 128 * 1024;
-const { createPriceGuard } = require('./price_guard.cjs');
+const { createPriceGuard } = require('../../n8n/sources/salon/price_guard.cjs');
 const { officialServices, authorizeText, auditPrompt } = createPriceGuard(tenantId);
 
 async function checkedJson(fetchFn, url, options, errorCode) {

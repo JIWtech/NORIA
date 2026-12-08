@@ -33,9 +33,9 @@ try {
     'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
     'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js',
     'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
-    'n8n/sources/joyeria_extension.js', 'clients/ic_saloon/salon_engine.js', 'clients/ic_saloon/tenant_profiles.cjs',
-    'clients/ic_saloon/conversation_adapter.cjs',
-    'clients/ic_saloon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
+    'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs',
+    'n8n/sources/salon/conversation_adapter.cjs',
+    'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
     'n8n/sources/shared/tenant_identity.js', 'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
@@ -74,7 +74,7 @@ try {
   fs.rmSync(out, { recursive: true, force: true });
 }
 
-const profilesModule = require('../clients/ic_saloon/tenant_profiles.cjs');
+const profilesModule = require('../n8n/sources/salon/tenant_profiles.cjs');
 
 // Roda o gerador em memória (vm), sem gravar no repositório. extraProfiles entra em TENANT_PROFILES; hidden lista exports
 // (caminhos relativos) tratados como ausentes, como num checkout sem a pasta n8n/workflows, que fica fora do git.
@@ -102,7 +102,7 @@ function buildInMemory({ extraProfiles = {}, hidden = [] } = {}) {
     __dirname: path.join(root, 'scripts'), __filename: builderPath, Date, process: { env: { NORIA_RETAIL_EXT_WORKFLOW_ID: 'vE8rPAAdzkkVzPBG' } },
     console: { log() {}, warn() {} },
     require: name => name === 'node:fs' ? virtualFs
-      : name === '../clients/ic_saloon/tenant_profiles.cjs'
+      : name === '../n8n/sources/salon/tenant_profiles.cjs'
         ? { ...profilesModule, TENANT_PROFILES: Object.freeze({ ...profilesModule.TENANT_PROFILES, ...extraProfiles }) }
         : builderRequire(name),
   }, { filename: builderPath, timeout: 15000 });

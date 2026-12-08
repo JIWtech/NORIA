@@ -7,7 +7,7 @@ O tenant **Arte Bronze** (Thaís Arte Bronze, clínica de bronzeamento em São G
 - instância Evolution: `testes_arte_bronze`, número 5521994037748
 - workflow n8n: `s8PSiFqzw3mMfrjG`
 
-O tenant roda no mesmo motor e adaptador do I&C Salon e do Rharo, pelo perfil `arte_bronze` em [`clients/ic_saloon/tenant_profiles.cjs`](../ic_saloon/tenant_profiles.cjs). Esse perfil tem `addressing: 'feminine'`: o público é feminino, e o revisor aceita “minha maravilhosa” e outros tratamentos no feminino.
+O tenant roda no motor de salão, o mesmo do I&C Salon e do Rharo, pelo perfil `arte_bronze` em [`n8n/sources/salon/tenant_profiles.cjs`](../../n8n/sources/salon/tenant_profiles.cjs). Veja o [README do motor](../../n8n/sources/salon/README.md). Esse perfil tem `addressing: 'feminine'`: o público é feminino, e o revisor aceita “minha maravilhosa” e outros tratamentos no feminino.
 
 Com esse motor, a IA não confirma horário sozinha. Ela registra o pedido e a Thaís aprova pelo painel, como pede o item 36 do questionário.
 
@@ -70,10 +70,10 @@ Já feito em 04/12/2026:
 
 [`06_sinal_sem_reais.sql`](06_sinal_sem_reais.sql) leva o prompt para a v2.2 (`arte_bronze_recepcao_v2_2_sinal`). O rollback está em [`06_sinal_sem_reais_rollback.sql`](06_sinal_sem_reais_rollback.sql).
 
-- **Problema (teste de 05/12):** a cliente perguntou o preço da 360. O rascunho deu os R$ 110,00 e também “o valor regular é R$ 130,00”, que estava nas notas do catálogo. O auditor de preço (`clients/ic_saloon/price_guard.cjs`) só aceita o preço cadastrado do serviço e reprova sinal em reais. A reescrita não coube no prazo, saiu o texto padrão “A Thaís confirma o valor certinho” e a conversa seguiu para o agendamento sem o preço.
+- **Problema (teste de 05/12):** a cliente perguntou o preço da 360. O rascunho deu os R$ 110,00 e também “o valor regular é R$ 130,00”, que estava nas notas do catálogo. O auditor de preço (`n8n/sources/salon/price_guard.cjs`) só aceita o preço cadastrado do serviço e reprova sinal em reais. A reescrita não coube no prazo, saiu o texto padrão “A Thaís confirma o valor certinho” e a conversa seguiu para o agendamento sem o preço.
 - **Correção:** nada que a IA lê traz valor regular nem sinal em reais (prompt, `payment.deposit_rule` e notas do catálogo). Nos combos, o sinal é dito como 30%. Nas máquinas, a IA diz que há sinal e que a Thaís envia o valor junto com o Pix.
 - **Regra para o futuro:** nas notas do catálogo, não escreva nenhum valor em reais além do preço do próprio serviço.
-- **Segundo problema (mesmo dia, já com a v2.2):** o rascunho “Nossa Máquina 360 é ..., tudo isso por R$ 110,00” também foi recusado. O auditor isolou a cifra num trecho próprio, longe do nome do serviço, e a guarda não achava “Máquina 360” nesse trecho. A guarda (`clients/ic_saloon/price_guard.cjs`, commit `7b7465e`) agora procura o nome na frase inteira do trecho de preço. Outro serviço na mesma frase ainda torna o preço ambíguo.
+- **Segundo problema (mesmo dia, já com a v2.2):** o rascunho “Nossa Máquina 360 é ..., tudo isso por R$ 110,00” também foi recusado. O auditor isolou a cifra num trecho próprio, longe do nome do serviço, e a guarda não achava “Máquina 360” nesse trecho. A guarda (`n8n/sources/salon/price_guard.cjs`, commit `7b7465e`) agora procura o nome na frase inteira do trecho de preço. Outro serviço na mesma frase ainda torna o preço ambíguo.
   - Só o workflow da Arte Bronze foi republicado: versão `2df3eae4` em 05/12/2026, a anterior era `ca280077`.
   - O I&C Salon e o Rharo recebem a correção na próxima publicação deles.
 

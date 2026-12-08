@@ -7,10 +7,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readSource, declarations } = require('./lib/core_test_harness.cjs');
-const { wrapSalonEngine } = require('../clients/ic_saloon/conversation_adapter.cjs');
-const { TENANT_PROFILES } = require('../clients/ic_saloon/tenant_profiles.cjs');
+const { wrapSalonEngine } = require('../n8n/sources/salon/conversation_adapter.cjs');
+const { TENANT_PROFILES } = require('../n8n/sources/salon/tenant_profiles.cjs');
 
-const engine = readSource('clients/ic_saloon/salon_engine.js');
+const engine = readSource('n8n/sources/salon/salon_engine.js');
 
 function dateContextAt(iso) {
   const ctx = {};

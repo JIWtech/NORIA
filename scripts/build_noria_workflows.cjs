@@ -20,9 +20,9 @@ const readWorkflowFile = relative => {
   return fs.readFileSync(outRoot !== root && fs.existsSync(copy) ? copy : path.join(root, relative), 'utf8');
 };
 
-const { TENANT_PROFILES, validateTenantProfile } = require('../clients/ic_saloon/tenant_profiles.cjs');
-const { wrapSalonEngine } = require('../clients/ic_saloon/conversation_adapter.cjs');
-const { configuredSalonId, isWorkflowId, applySalonRoute } = require('../clients/ic_saloon/conversation_route.cjs');
+const { TENANT_PROFILES, validateTenantProfile } = require('../n8n/sources/salon/tenant_profiles.cjs');
+const { wrapSalonEngine } = require('../n8n/sources/salon/conversation_adapter.cjs');
+const { configuredSalonId, isWorkflowId, applySalonRoute } = require('../n8n/sources/salon/conversation_route.cjs');
 
 // Exports atuais, identificados pelo ID do workflow no n8n (gitignored; o nome do arquivo é NORIA-...--<id>.json).
 // Os workflows de tenants com motor próprio são derivados de TENANT_PROFILES (fonte única).
@@ -82,8 +82,9 @@ coreCode = projectSharedRegion(coreCode, 'text_utils', textUtilsSource);
 // projetadas numa região marcada do motor, para que noria_core.js continue autocontido. Ver docs/operations/retail_pipeline_v1.md.
 const { syncRetailRegion } = require('./lib/retail_region.cjs');
 coreCode = syncRetailRegion(coreCode, projectSharedRegion(projectSharedRegion(readSource(path.join(root, 'n8n/sources/noria_retail.js')), 'whatsapp_jid', whatsappJidSource), 'text_variants', textVariantsSource));
-// O I&C Salon tem motor próprio (decisão de 2026-11-12): evolui separado do compartilhado.
-const salonEngineSourcePath = path.join(root, 'clients/ic_saloon/salon_engine.js');
+// Motor de salão (decisão de 2026-11-12, nascido no I&C Salon): evolui separado do compartilhado e atende todos os tenants
+// de TENANT_PROFILES (I&C Salon, Rharo, Arte Bronze), cada um no próprio workflow.
+const salonEngineSourcePath = path.join(root, 'n8n/sources/salon/salon_engine.js');
 const salonEngineSource = projectSharedRegion(readSource(salonEngineSourcePath), 'text_utils', textUtilsSource);
 const extCode = projectSharedRegion(readSource(extSourcePath), 'text_variants', textVariantsSource);
 const genesisIdentityCode = projectTenantIdentity(readSource(genesisIdentitySourcePath));
@@ -908,8 +909,8 @@ const sourceFiles = [
   'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js', 'n8n/sources/shared/tenant_identity.js',
   'n8n/sources/shared/text_utils.js', 'n8n/sources/shared/whatsapp_jid.js',
   'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
-  'n8n/sources/joyeria_extension.js', 'clients/ic_saloon/salon_engine.js', 'clients/ic_saloon/tenant_profiles.cjs', 'clients/ic_saloon/conversation_adapter.cjs',
-  'clients/ic_saloon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
+  'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
+  'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/turn_queue_operational_bridge.cjs',
   'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
   'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
   'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
@@ -959,7 +960,7 @@ const manifest = {
     WORKFLOWS_DIR + RETAIL_EXT_WORKFLOW_FILE,
     ...Object.keys(WORKFLOW_FILES).map(key => WORKFLOWS_DIR + WORKFLOW_FILES[key]),
     ...OWN_ENGINE_PROFILES.map(profile => profile.workflow_file),
-    'clients/ic_saloon/salon_engine.js',
+    'n8n/sources/salon/salon_engine.js',
     'n8n/code/whatsapp_conversation_core.generated.js',
     'n8n/code/whatsapp_sales.js',
     'n8n/code/whatsapp_recover_core.js',

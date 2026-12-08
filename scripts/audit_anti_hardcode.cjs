@@ -15,7 +15,7 @@ const root = path.join(__dirname, '..');
 const TARGET_FILES = [
   ...['noria_core.js', 'noria_retail.js', 'genesis_extension.js', 'nubia_extension.js',
     'joyeria_extension.js', 'noria_extension.js'].map(name => path.join(SOURCES_DIR, name)),
-  path.join(root, 'clients/ic_saloon/salon_engine.js'),
+  path.join(root, 'n8n/sources/salon/salon_engine.js'),
   path.join(root, 'n8n/code/command_router.js'),
 ];
 
@@ -23,7 +23,7 @@ const TARGET_FILES = [
 const LEGACY_BASELINE = {
   'n8n/sources/noria_retail.js': [],
   'n8n/sources/noria_core.js': [],
-  'clients/ic_saloon/salon_engine.js': [],
+  'n8n/sources/salon/salon_engine.js': [],
   'n8n/code/command_router.js': [],
 };
 
