@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:48:31.362Z',
-  core_sha256: 'ffa51b860e3f011006cbaeacee87e18baa267f1a169420488c462445436fc2b7',
+  built_at: '2026-12-08T12:51:08.102Z',
+  core_sha256: '0142289d64338828e2b73f8ff51a4324121b6a533680e05b67a77958a0a18572',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -2606,38 +2606,19 @@ function wantsFullCatalogRequest() {
   );
 }
 
-function formatCatalogPrice(item = {}) {
-  if (item.price === null || item.price === undefined || item.price === '') {
-    return 'preço sob consulta';
+function divaCatalogIntro() {
+  const value = normalizeText(rawText);
+
+  if (
+    value.includes('miga')
+    || value.includes('amiga')
+    || value.includes('diva')
+    || value.includes('gata')
+  ) {
+    return 'Miga, claro! Separei tudo bonitinho para você — olha só os serviços e valores:';
   }
 
-  const numeric = Number(item.price);
-
-  if (!Number.isFinite(numeric)) {
-    return String(item.price);
-  }
-
-  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
-}
-
-function validateFullCatalogRows(rows = []) {
-  const validRows = Array.isArray(rows)
-    ? rows.filter((item) => item && item.active !== false)
-    : [];
-
-  const invalidRows = validRows.filter((item) =>
-    !String(item.name || '').trim()
-  );
-
-  return {
-    valid: validRows.length > 0 && invalidRows.length === 0,
-    count: validRows.length,
-    reason: validRows.length === 0
-      ? 'empty_catalog'
-      : invalidRows.length
-        ? 'invalid_catalog_rows'
-        : '',
-  };
+  return 'Aí sim! Separei tudo bonitinho para você — olha só os nossos serviços e valores:';
 }
 
 function buildFullCatalogReplyFromRows(rows = []) {
@@ -2670,6 +2651,44 @@ function buildFullCatalogReplyFromRows(rows = []) {
   });
 
   return `${divaCatalogIntro()}\n\n${blocks.join('\n\n')}`;
+}
+
+// >>> shared_catalog
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: preço formatado, validação das linhas,
+// busca aproximada local e contexto do catálogo para o modelo. Usa normalizeText, encodeFilter e supabaseGet.
+function formatCatalogPrice(item = {}) {
+  if (item.price === null || item.price === undefined || item.price === '') {
+    return 'preço sob consulta';
+  }
+
+  const numeric = Number(item.price);
+
+  if (!Number.isFinite(numeric)) {
+    return String(item.price);
+  }
+
+  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
+}
+
+function validateFullCatalogRows(rows = []) {
+  const validRows = Array.isArray(rows)
+    ? rows.filter((item) => item && item.active !== false)
+    : [];
+
+  const invalidRows = validRows.filter((item) =>
+    !String(item.name || '').trim()
+  );
+
+  return {
+    valid: validRows.length > 0 && invalidRows.length === 0,
+    count: validRows.length,
+    reason: validRows.length === 0
+      ? 'empty_catalog'
+      : invalidRows.length
+        ? 'invalid_catalog_rows'
+        : '',
+  };
 }
 
 function catalogTokens(value) {
@@ -2817,21 +2836,6 @@ function rankCatalogRowsLocally(rows = [], query = '', limit = 8) {
   }));
 }
 
-function divaCatalogIntro() {
-  const value = normalizeText(rawText);
-
-  if (
-    value.includes('miga')
-    || value.includes('amiga')
-    || value.includes('diva')
-    || value.includes('gata')
-  ) {
-    return 'Miga, claro! Separei tudo bonitinho para você — olha só os serviços e valores:';
-  }
-
-  return 'Aí sim! Separei tudo bonitinho para você — olha só os nossos serviços e valores:';
-}
-
 function catalogRowsToContext(rows = []) {
   return rows.map((item, index) => {
     const price =
@@ -2866,6 +2870,7 @@ async function loadCatalogContext(context) {
     isComplete: rows.length <= 100, validation: { valid: true }, error: ''
   };
 }
+// <<< shared_catalog
 
 function classify(context = {}) {
   const settings = settingsFor(context);

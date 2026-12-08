@@ -2605,38 +2605,19 @@ function wantsFullCatalogRequest() {
   );
 }
 
-function formatCatalogPrice(item = {}) {
-  if (item.price === null || item.price === undefined || item.price === '') {
-    return 'preço sob consulta';
+function divaCatalogIntro() {
+  const value = normalizeText(rawText);
+
+  if (
+    value.includes('miga')
+    || value.includes('amiga')
+    || value.includes('diva')
+    || value.includes('gata')
+  ) {
+    return 'Miga, claro! Separei tudo bonitinho para você — olha só os serviços e valores:';
   }
 
-  const numeric = Number(item.price);
-
-  if (!Number.isFinite(numeric)) {
-    return String(item.price);
-  }
-
-  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
-}
-
-function validateFullCatalogRows(rows = []) {
-  const validRows = Array.isArray(rows)
-    ? rows.filter((item) => item && item.active !== false)
-    : [];
-
-  const invalidRows = validRows.filter((item) =>
-    !String(item.name || '').trim()
-  );
-
-  return {
-    valid: validRows.length > 0 && invalidRows.length === 0,
-    count: validRows.length,
-    reason: validRows.length === 0
-      ? 'empty_catalog'
-      : invalidRows.length
-        ? 'invalid_catalog_rows'
-        : '',
-  };
+  return 'Aí sim! Separei tudo bonitinho para você — olha só os nossos serviços e valores:';
 }
 
 function buildFullCatalogReplyFromRows(rows = []) {
@@ -2669,6 +2650,44 @@ function buildFullCatalogReplyFromRows(rows = []) {
   });
 
   return `${divaCatalogIntro()}\n\n${blocks.join('\n\n')}`;
+}
+
+// >>> shared_catalog
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: preço formatado, validação das linhas,
+// busca aproximada local e contexto do catálogo para o modelo. Usa normalizeText, encodeFilter e supabaseGet.
+function formatCatalogPrice(item = {}) {
+  if (item.price === null || item.price === undefined || item.price === '') {
+    return 'preço sob consulta';
+  }
+
+  const numeric = Number(item.price);
+
+  if (!Number.isFinite(numeric)) {
+    return String(item.price);
+  }
+
+  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
+}
+
+function validateFullCatalogRows(rows = []) {
+  const validRows = Array.isArray(rows)
+    ? rows.filter((item) => item && item.active !== false)
+    : [];
+
+  const invalidRows = validRows.filter((item) =>
+    !String(item.name || '').trim()
+  );
+
+  return {
+    valid: validRows.length > 0 && invalidRows.length === 0,
+    count: validRows.length,
+    reason: validRows.length === 0
+      ? 'empty_catalog'
+      : invalidRows.length
+        ? 'invalid_catalog_rows'
+        : '',
+  };
 }
 
 function catalogTokens(value) {
@@ -2816,21 +2835,6 @@ function rankCatalogRowsLocally(rows = [], query = '', limit = 8) {
   }));
 }
 
-function divaCatalogIntro() {
-  const value = normalizeText(rawText);
-
-  if (
-    value.includes('miga')
-    || value.includes('amiga')
-    || value.includes('diva')
-    || value.includes('gata')
-  ) {
-    return 'Miga, claro! Separei tudo bonitinho para você — olha só os serviços e valores:';
-  }
-
-  return 'Aí sim! Separei tudo bonitinho para você — olha só os nossos serviços e valores:';
-}
-
 function catalogRowsToContext(rows = []) {
   return rows.map((item, index) => {
     const price =
@@ -2865,6 +2869,7 @@ async function loadCatalogContext(context) {
     isComplete: rows.length <= 100, validation: { valid: true }, error: ''
   };
 }
+// <<< shared_catalog
 
 function classify(context = {}) {
   const settings = settingsFor(context);

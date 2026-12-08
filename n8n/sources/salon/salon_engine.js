@@ -2018,40 +2018,6 @@ function appointmentDateLabel(appointment) {
 }
 // <<< shared_appointment_booking
 
-function formatCatalogPrice(item = {}) {
-  if (item.price === null || item.price === undefined || item.price === '') {
-    return 'preço sob consulta';
-  }
-
-  const numeric = Number(item.price);
-
-  if (!Number.isFinite(numeric)) {
-    return String(item.price);
-  }
-
-  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
-}
-
-function validateFullCatalogRows(rows = []) {
-  const validRows = Array.isArray(rows)
-    ? rows.filter((item) => item && item.active !== false)
-    : [];
-
-  const invalidRows = validRows.filter((item) =>
-    !String(item.name || '').trim()
-  );
-
-  return {
-    valid: validRows.length > 0 && invalidRows.length === 0,
-    count: validRows.length,
-    reason: validRows.length === 0
-      ? 'empty_catalog'
-      : invalidRows.length
-        ? 'invalid_catalog_rows'
-        : '',
-  };
-}
-
 function buildFullCatalogReplyFromRows(rows = [], intro = '', includePrices = false) {
   const activeRows = Array.isArray(rows)
     ? rows.filter((item) => item && item.active !== false)
@@ -2084,6 +2050,44 @@ function buildFullCatalogReplyFromRows(rows = [], intro = '', includePrices = fa
 
   // A abertura é a prosa do Gemini (sem vocativo por palavra); sem prosa, uma frase neutra.
   return `${intro || (includePrices ? 'Separei nossos serviços e valores para você:' : 'Separei nossos serviços para você:')}\n\n${blocks.join('\n\n')}`;
+}
+
+// >>> shared_catalog
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: preço formatado, validação das linhas,
+// busca aproximada local e contexto do catálogo para o modelo. Usa normalizeText, encodeFilter e supabaseGet.
+function formatCatalogPrice(item = {}) {
+  if (item.price === null || item.price === undefined || item.price === '') {
+    return 'preço sob consulta';
+  }
+
+  const numeric = Number(item.price);
+
+  if (!Number.isFinite(numeric)) {
+    return String(item.price);
+  }
+
+  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
+}
+
+function validateFullCatalogRows(rows = []) {
+  const validRows = Array.isArray(rows)
+    ? rows.filter((item) => item && item.active !== false)
+    : [];
+
+  const invalidRows = validRows.filter((item) =>
+    !String(item.name || '').trim()
+  );
+
+  return {
+    valid: validRows.length > 0 && invalidRows.length === 0,
+    count: validRows.length,
+    reason: validRows.length === 0
+      ? 'empty_catalog'
+      : invalidRows.length
+        ? 'invalid_catalog_rows'
+        : '',
+  };
 }
 
 function catalogTokens(value) {
@@ -2265,6 +2269,7 @@ async function loadCatalogContext(context) {
     isComplete: rows.length <= 100, validation: { valid: true }, error: ''
   };
 }
+// <<< shared_catalog
 
 function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
