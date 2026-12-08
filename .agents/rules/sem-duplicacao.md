@@ -44,11 +44,21 @@ Ao criar uma versão nova de contrato, registre no código ou no documento por q
 
 ## Duplicação conhecida: `noria_core.js` × `salon_engine.js`
 
-O motor de salão nasceu como cópia do motor compartilhado (decisão de 12/11/2026). Em 08/12/2026, 142 das 163 funções de `n8n/sources/salon/salon_engine.js` tinham o mesmo nome em `n8n/sources/noria_core.js`.
+O motor de salão nasceu como cópia do motor compartilhado, por decisão de 12/11/2026. Em 08/12/2026, das 143 funções com o mesmo nome nos dois motores:
 
-- Ao corrigir uma função que existe nos dois, procure a mesma no outro. Corrija as duas no mesmo commit, ou registre no commit por que a correção vale só para um.
-- Código que precisa ser idêntico nos dois vai para `n8n/sources/shared/`, onde o build projeta as regiões marcadas (`// >>> shared_<nome>`) nos dois motores. Prefira mover para lá a manter duas cópias à mão.
-- Não crie uma terceira cópia de nenhum dos dois.
+- 123 vivem em 23 módulos de `n8n/sources/shared/`, projetados pelo build nas regiões `// >>> shared_<nome>` dos dois motores;
+- 17 divergem;
+- 3 são idênticas e ficaram fora de região.
+
+O [relatório da duplicação](../../docs/operations/duplicacao_core_salon_2026-12-08.md) lista cada divergência, a versão certa e as pendências.
+
+- **Código dentro de uma região `shared_<nome>`.**
+  - Edite o módulo `n8n/sources/shared/<nome>.js` e copie o mesmo texto para as regiões dos dois motores e de `n8n/code/whatsapp_conversation_core.generated.js`.
+  - `scripts/test_shared_regions.cjs` falha se uma cópia diferir do módulo. O build reescreve a região a partir do módulo, então uma correção feita só na cópia de um motor não chega ao n8n.
+  - Se a correção vale só para um motor, tire a função do módulo antes, com o motivo no commit.
+- **Função divergente**, fora de região, que existe nos dois motores. Procure a mesma no outro. Corrija as duas no mesmo commit, ou registre no commit por que a correção vale só para um.
+- **Função que ficou idêntica nos dois.** Mova para um módulo de `n8n/sources/shared/` em vez de manter duas cópias à mão. O procedimento está no relatório.
+- **Terceira cópia.** Não crie de nenhum dos dois.
 
 ## Antes do commit
 

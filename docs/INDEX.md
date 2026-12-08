@@ -15,6 +15,7 @@
 - [Exports disponíveis no repositório](../n8n/workflows/)
 - [NORIA CORE compartilhado](../n8n/workflows/NORIA%20CORE%20_%20WhatsApp%20%2B%20Comandos%20%2B%20Follow-ups%20_%20Motor%20compartilhado%20v2.json) e [motor conversacional](../n8n/workflows/NORIA%20CORE%20_%20Motor%20conversacional.json)
 - [Operação do CORE WhatsApp](operations/whatsapp_conversation_core.md)
+- [Código compartilhado entre o CORE e o motor de salão (08/12/2026)](operations/duplicacao_core_salon_2026-12-08.md): módulos de `n8n/sources/shared/`, divergências e pendências
 
 Antes de uma publicação autorizada, confira no n8n os IDs e as versões ativas e compare com os artefatos locais.
 
