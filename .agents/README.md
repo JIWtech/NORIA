@@ -6,6 +6,7 @@
 
 | Quando usar | Referência |
 | --- | --- |
+| Qualquer criação ou correção de código, arquivo, tabela ou configuração | [Sem duplicação: corrija onde está](rules/sem-duplicacao.md) |
 | Motor conversacional, política comercial, prompts ou fallbacks | [Regras CORE × EXT](rules/anti-hardcode-core-ext.md) |
 | Arquitetura, workflows, banco e tenants (retrato de 2026-11-21) | [Estrutura atual](context/estrutura-atual-2026-11-21.md) |
 | Redação, auditoria, recomposição e contratos CORE × EXT | [Lições de auditoria dos pipelines](rules/licoes-pipeline-auditoria.md) |

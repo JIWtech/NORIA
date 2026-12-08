@@ -18,7 +18,8 @@ SaaS B2B multi-tenant para atendimento WhatsApp via Evolution API, CRM Kanban, a
 2. **Preserve o isolamento por tenant.** Confira a identidade e o escopo de consultas, eventos, filas e ações. Valide entradas nas fronteiras, parametrize consultas e mantenha segredos em variáveis de ambiente.
 3. **Evite hardcode conversacional.** Use o Gemini para interpretação semântica, a EXT para decisões comerciais e regex para parsing técnico. Siga as [regras CORE × EXT](.agents/rules/anti-hardcode-core-ext.md).
 4. **Edite a fonte canônica.** Ao mudar workflows, execute o [gerador](scripts/build_noria_workflows.cjs), revise os artefatos e preserve contratos, integrações e alterações locais.
-5. **Respeite os limites operacionais.** Publicar workflows, alterar Supabase de produção, aplicar migrações ou enviar WhatsApp real exige autorização explícita. Consulte o responsável antes de mudar schema, adicionar dependências ou tomar decisões arquiteturais.
+5. **Corrija onde está, sem duplicar.** Antes de criar, procure se já existe. Para corrigir, altere a função ou o arquivo existente e apague o que ficar sem uso. Não crie `marcar_horario_v2` ao lado de `marcar_horario`. Siga a [regra sem duplicação](.agents/rules/sem-duplicacao.md).
+6. **Respeite os limites operacionais.** Publicar workflows, alterar Supabase de produção, aplicar migrações ou enviar WhatsApp real exige autorização explícita. Consulte o responsável antes de mudar schema, adicionar dependências ou tomar decisões arquiteturais.
 
 ## Como validar
 
