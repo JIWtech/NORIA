@@ -50,7 +50,8 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   // Triagem de 07/12/2026: criados entre 04 e 07/12 fora do runner; rodam offline e passam.
   'scripts/test_appointment_messages_dispatch.cjs', 'scripts/test_appointment_messages_sql.cjs',
   'scripts/test_arte_bronze_appointment_messages.cjs', 'scripts/test_arte_bronze_fim_black_sql.cjs',
-  'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs'];
+  'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs',
+  'scripts/test_salon_prompt_v22_sql.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
 const NETWORK = 'cita rede ou Supabase: conferir se roda offline antes de incluir no release';
