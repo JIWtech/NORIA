@@ -1,5 +1,7 @@
--- Proposta local do I&C Salon: prompt v22 (08/12/2026). PROPOSTA — NÃO APLICADA. Aplicar só com autorização explícita.
--- Vem depois da proposta 29 (v21), também não aplicada: só age sobre a v21 no ar.
+-- Proposta local do I&C Salon: prompt v22 (08/12/2026). APLICADA em produção em 08/12/2026 às 03:48:22 UTC, a pedido do João,
+-- logo depois da proposta 29 (v21). MD5 conferido depois: a334c35057c0faa22445f0cf3c940f71; v21 em system_prompt_v21_backup.
+-- Na aplicação, as duas propostas também conferiram o MD5 do texto enviado contra o do arquivo antes de gravar.
+-- Rollback para o v19: rodar o rollback da 30 e depois o da 29.
 -- Mudança sobre a v21 (o resto é o mesmo texto, conferido por scripts/test_salon_prompt_v22_sql.cjs):
 -- 1. O que vem incluído num serviço. Perguntaram se o valor das mechas já incluía tratamento e escova. O catálogo e o
 --    prompt não dizem, e a IA afirmou que tratamentos específicos ou de reconstrução são feitos à parte, sem responder

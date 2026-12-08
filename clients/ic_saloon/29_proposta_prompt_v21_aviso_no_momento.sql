@@ -1,4 +1,5 @@
--- Proposta local do I&C Salon: prompt v21 (07/12/2026). PROPOSTA — NÃO APLICADA. Aplicar só com autorização explícita.
+-- Proposta local do I&C Salon: prompt v21 (07/12/2026). APLICADA em produção em 08/12/2026 às 03:47:42 UTC, a pedido do João,
+-- seguida da proposta 30 (v22). MD5 conferido depois: 184af2d143fa9ddca094747a2298e705; v19 em system_prompt_v19_backup.
 -- Mudanças sobre o v19 no ar (o resto é o mesmo texto, conferido por scripts/test_salon_prompt_v21_sql.cjs):
 -- 1. Aviso fora de hora: "A equipe ainda vai confirmar o horário" abriu 7 das 32 respostas de 07/12, três seguidas sem
 --    horário definido. A "regra prioritária" no topo do prompt saiu de lá; o aviso agora fica na coleta do agendamento,

@@ -49,7 +49,7 @@ Os outros 8 serviços já têm valor (Design de sobrancelha R$ 40, Mão R$ 33, P
 - **Fotos de antes e depois**: a IA só oferece que a equipe envie; o envio de mídia é manual.
 - **Follow-ups**: coluna existe no Kanban, mas não há política de follow-up configurada.
 - **Conta do Cesar**: o dono hoje é `ic_saloon@gmail.com`. Criar usuários individuais quando houver equipe no painel.
-- **O que vem incluído nas mechas** (08/12): perguntaram se o valor das mechas já inclui tratamento e escova. Nem o questionário nem o catálogo dizem, e a IA respondeu que os tratamentos são à parte, o que não está em nenhuma fonte. Perguntar ao Cesar o que vem incluído nas Mechas loiras e na Morena iluminada (escova? algum tratamento?) e registrar isso no catálogo do serviço. Até lá, a [proposta 30 (v22)](30_proposta_prompt_v22_o_que_esta_incluido.sql) faz a IA não afirmar nem negar e passar a pergunta para a equipe.
+- **O que vem incluído nas mechas** (08/12): perguntaram se o valor das mechas já inclui tratamento e escova. Nem o questionário nem o catálogo dizem, e a IA respondeu que os tratamentos são à parte, o que não está em nenhuma fonte. Perguntar ao Cesar o que vem incluído nas Mechas loiras e na Morena iluminada (escova? algum tratamento?) e registrar isso no catálogo do serviço. Até lá, o prompt v22 ([proposta 30](30_proposta_prompt_v22_o_que_esta_incluido.sql), no ar desde 08/12) faz a IA não afirmar nem negar e passar a pergunta para a equipe.
 
 ## 4. Cliente não veio e sinal obrigatório
 
