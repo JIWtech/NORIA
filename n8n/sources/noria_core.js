@@ -2228,6 +2228,11 @@ function parseAppointmentRequestAction(text) {
   };
 }
 
+// >>> shared_appointment_request
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Pedido de agendamento aguardando confirmação da equipe
+// (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
+// Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
 // Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
 function appointmentRequestConfig(context) {
   const settings = settingsFor(context);
@@ -2243,14 +2248,6 @@ function keepsAiOnTeamReview(context) {
   return request?.mode === 'operator_confirmation' && request.team_review_control === 'manual_reply';
 }
 
-function recordTeamReviewWithoutTransfer(context, event) {
-  if (!event.handoff || !keepsAiOnTeamReview(context)) return;
-  event.handoff = false;
-  event.stage = 'Conversas IA';
-  event.service = 'atendimento_humano';
-  event.raw_payload.team_review_requested = true;
-}
-
 function repeatsPendingAppointmentRequest(action, pending, context) {
   if (!pending || !['create', 'update'].includes(action?.kind) || Date.parse(pending.starts_at) <= Date.now()) return false;
   const saved = pending.metadata || {};
@@ -2261,27 +2258,6 @@ function repeatsPendingAppointmentRequest(action, pending, context) {
   return sameServices && [
     [action.customerName, saved.customer_name], [action.professional, saved.professional], [action.firstVisit, saved.first_visit],
   ].every(([proposed, previous]) => !proposed || normalizeText(proposed) === normalizeText(previous));
-}
-
-function renderAppointmentRequest(template, appointment, context) {
-  const timeZone = tenantTimeZone(context);
-  const start = new Date(appointment.starts_at);
-  const values = {
-    nome: appointment.contact_name || '',
-    servicos: (appointment.metadata?.services || []).join(' e '),
-    data: new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
-    hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
-  };
-  const text = String(template).replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
-  if (/[{}]/.test(text) || !text.trim()) throw new Error('APPOINTMENT_REQUEST_TEMPLATE_INVALID');
-  return text.trim();
-}
-
-async function loadOpenAppointmentRequest(context) {
-  const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(context.tenant.id)
-    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&status=eq.pending_confirmation&limit=1');
-  if (!Array.isArray(rows)) throw new Error('Appointments unavailable');
-  return rows[0] || null;
 }
 
 function appointmentRequestSnapshotPath(context, open) {
@@ -2321,6 +2297,36 @@ async function cancelContextualAppointmentRequest(context, open) {
     metadata: { ...open.metadata, cancel_reason: 'customer_cancelled', cancelled_by: 'ai', cancelled_at: now } });
   if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
   return { cancelled: true, appointment: rows[0] };
+}
+// <<< shared_appointment_request
+
+function recordTeamReviewWithoutTransfer(context, event) {
+  if (!event.handoff || !keepsAiOnTeamReview(context)) return;
+  event.handoff = false;
+  event.stage = 'Conversas IA';
+  event.service = 'atendimento_humano';
+  event.raw_payload.team_review_requested = true;
+}
+
+function renderAppointmentRequest(template, appointment, context) {
+  const timeZone = tenantTimeZone(context);
+  const start = new Date(appointment.starts_at);
+  const values = {
+    nome: appointment.contact_name || '',
+    servicos: (appointment.metadata?.services || []).join(' e '),
+    data: new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
+    hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
+  };
+  const text = String(template).replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
+  if (/[{}]/.test(text) || !text.trim()) throw new Error('APPOINTMENT_REQUEST_TEMPLATE_INVALID');
+  return text.trim();
+}
+
+async function loadOpenAppointmentRequest(context) {
+  const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(context.tenant.id)
+    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&status=eq.pending_confirmation&limit=1');
+  if (!Array.isArray(rows)) throw new Error('Appointments unavailable');
+  return rows[0] || null;
 }
 
 async function saveAppointmentRequest(context, action, open) {

@@ -1549,6 +1549,11 @@ function parseAppointmentRequestAction(text) {
   };
 }
 
+// >>> shared_appointment_request
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Pedido de agendamento aguardando confirmação da equipe
+// (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
+// Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
 // Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
 function appointmentRequestConfig(context) {
   const settings = settingsFor(context);
@@ -1575,6 +1580,46 @@ function repeatsPendingAppointmentRequest(action, pending, context) {
     [action.customerName, saved.customer_name], [action.professional, saved.professional], [action.firstVisit, saved.first_visit],
   ].every(([proposed, previous]) => !proposed || normalizeText(proposed) === normalizeText(previous));
 }
+
+function appointmentRequestSnapshotPath(context, open) {
+  if (open.metadata?.confirmation_state) throw new Error('APPOINTMENT_REQUEST_BUSY');
+  return '/rest/v1/appointments?tenant_id=eq.' + encodeFilter(context.tenant.id)
+    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
+    + '&id=eq.' + encodeFilter(open.id) + '&status=eq.pending_confirmation'
+    + (open.updated_at ? '&updated_at=eq.' + encodeFilter(open.updated_at) : '&updated_at=is.null')
+    + (open.metadata?.request_version == null ? '&metadata->>request_version=is.null'
+      : '&metadata->>request_version=eq.' + encodeFilter(open.metadata.request_version))
+    + '&metadata->>confirmation_state=is.null';
+}
+
+async function writeContextualAppointmentRequest(context, open, fields, details, requestKey) {
+  if (open?.metadata?.request_key === requestKey) return open;
+  const metadata = { ...(open?.metadata || {}), ...details, source: 'ai_appointment_request', request_key: requestKey,
+    request_version: (Number(open?.metadata?.request_version) || 0) + 1, request_updated_at: new Date().toISOString() };
+  const payload = { ...fields, metadata };
+  let rows;
+  try {
+    rows = open
+      ? await supabasePatch(appointmentRequestSnapshotPath(context, open), { ...payload, updated_at: new Date().toISOString() })
+      : await supabasePost('/rest/v1/appointments', { ...payload, tenant_id: context.tenant.id, channel_type: 'whatsapp',
+        external_conversation_id: String(chatId), status: 'pending_confirmation' });
+  } catch (error) {
+    if (supabaseErrorText(error).includes('appointments_one_open_request_idx')) throw new Error('APPOINTMENT_REQUEST_CHANGED');
+    throw error;
+  }
+  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
+  return rows[0];
+}
+
+async function cancelContextualAppointmentRequest(context, open) {
+  if (!open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
+  const now = new Date().toISOString();
+  const rows = await supabasePatch(appointmentRequestSnapshotPath(context, open), { status: 'cancelled', updated_at: now,
+    metadata: { ...open.metadata, cancel_reason: 'customer_cancelled', cancelled_by: 'ai', cancelled_at: now } });
+  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
+  return { cancelled: true, appointment: rows[0] };
+}
+// <<< shared_appointment_request
 
 function renderAppointmentRequest(template, appointment, context) {
   const timeZone = tenantTimeZone(context);
@@ -1764,45 +1809,6 @@ async function salonResolveSlotProposalSafely(context, decision) {
     if (!refused) throw error;
     return { refused };
   }
-}
-
-function appointmentRequestSnapshotPath(context, open) {
-  if (open.metadata?.confirmation_state) throw new Error('APPOINTMENT_REQUEST_BUSY');
-  return '/rest/v1/appointments?tenant_id=eq.' + encodeFilter(context.tenant.id)
-    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
-    + '&id=eq.' + encodeFilter(open.id) + '&status=eq.pending_confirmation'
-    + (open.updated_at ? '&updated_at=eq.' + encodeFilter(open.updated_at) : '&updated_at=is.null')
-    + (open.metadata?.request_version == null ? '&metadata->>request_version=is.null'
-      : '&metadata->>request_version=eq.' + encodeFilter(open.metadata.request_version))
-    + '&metadata->>confirmation_state=is.null';
-}
-
-async function writeContextualAppointmentRequest(context, open, fields, details, requestKey) {
-  if (open?.metadata?.request_key === requestKey) return open;
-  const metadata = { ...(open?.metadata || {}), ...details, source: 'ai_appointment_request', request_key: requestKey,
-    request_version: (Number(open?.metadata?.request_version) || 0) + 1, request_updated_at: new Date().toISOString() };
-  const payload = { ...fields, metadata };
-  let rows;
-  try {
-    rows = open
-      ? await supabasePatch(appointmentRequestSnapshotPath(context, open), { ...payload, updated_at: new Date().toISOString() })
-      : await supabasePost('/rest/v1/appointments', { ...payload, tenant_id: context.tenant.id, channel_type: 'whatsapp',
-        external_conversation_id: String(chatId), status: 'pending_confirmation' });
-  } catch (error) {
-    if (supabaseErrorText(error).includes('appointments_one_open_request_idx')) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-    throw error;
-  }
-  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-  return rows[0];
-}
-
-async function cancelContextualAppointmentRequest(context, open) {
-  if (!open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
-  const now = new Date().toISOString();
-  const rows = await supabasePatch(appointmentRequestSnapshotPath(context, open), { status: 'cancelled', updated_at: now,
-    metadata: { ...open.metadata, cancel_reason: 'customer_cancelled', cancelled_by: 'ai', cancelled_at: now } });
-  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-  return { cancelled: true, appointment: rows[0] };
 }
 
 async function saveAppointmentRequest(context, action, open, openRequests = open ? [open] : []) {
