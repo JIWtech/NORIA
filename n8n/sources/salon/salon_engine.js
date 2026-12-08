@@ -343,6 +343,10 @@ function buildDateContext(context = {}, now = new Date()) {
   };
 }
 
+// >>> shared_business_hours
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Usa normalizeText; appointmentOutsideBusinessHours usa o
+// tenantBusinessHoursStatus de cada motor, que diverge (o do salão também lê datas especiais e feriados).
 function resolveTenantDayHours(bh = {}, dayKey = '') {
   if (!bh || typeof bh !== 'object') return null;
   if (bh.is_24h === true) return { closed: false, start: '00:00', end: '23:59', is_24h: true };
@@ -385,6 +389,16 @@ function resolveTenantDayHours(bh = {}, dayKey = '') {
 
   return null;
 }
+
+// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
+// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente).
+function appointmentOutsideBusinessHours(context, startsAt) {
+  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
+  const day = status?.configured ? status.day_hours : null;
+  if (!day || day.is_24h) return false;
+  return day.closed === true || status.is_open === false;
+}
+// <<< shared_business_hours
 
 function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
   const timeZone = tenantTimeZone(context);
@@ -524,15 +538,6 @@ function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
     next_opening: nextOpening,
     day_hours: todayHours || null
   };
-}
-
-// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente).
-function appointmentOutsideBusinessHours(context, startsAt) {
-  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
-  const day = status?.configured ? status.day_hours : null;
-  if (!day || day.is_24h) return false;
-  return day.closed === true || status.is_open === false;
 }
 
 function detectActions(text) {

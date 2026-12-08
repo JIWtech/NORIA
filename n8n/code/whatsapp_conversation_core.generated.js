@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:24:58.038Z',
-  core_sha256: '0a5e475649c4815060d76789784b036c4cd9b83f38fb2345c1d205706366c701',
+  built_at: '2026-12-08T12:28:25.726Z',
+  core_sha256: '0597ece3ee64e9f760c7acd5d499593ec14e83814b32394d6f97cc93c7d7ba92',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -342,6 +342,10 @@ function buildDateContext(context = {}) {
   };
 }
 
+// >>> shared_business_hours
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Usa normalizeText; appointmentOutsideBusinessHours usa o
+// tenantBusinessHoursStatus de cada motor, que diverge (o do salão também lê datas especiais e feriados).
 function resolveTenantDayHours(bh = {}, dayKey = '') {
   if (!bh || typeof bh !== 'object') return null;
   if (bh.is_24h === true) return { closed: false, start: '00:00', end: '23:59', is_24h: true };
@@ -384,6 +388,16 @@ function resolveTenantDayHours(bh = {}, dayKey = '') {
 
   return null;
 }
+
+// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
+// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente).
+function appointmentOutsideBusinessHours(context, startsAt) {
+  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
+  const day = status?.configured ? status.day_hours : null;
+  if (!day || day.is_24h) return false;
+  return day.closed === true || status.is_open === false;
+}
+// <<< shared_business_hours
 
 // Fonte única do horário de funcionamento: coluna tenant_settings.business_hours, depois settings.business_hours,
 // depois business_facts.opening_hours. Usada para "aberto agora?" e para os fatos citáveis do horário.
@@ -572,15 +586,6 @@ function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
     next_opening: nextOpening,
     day_hours: todayHours || null
   };
-}
-
-// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente).
-function appointmentOutsideBusinessHours(context, startsAt) {
-  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
-  const day = status?.configured ? status.day_hours : null;
-  if (!day || day.is_24h) return false;
-  return day.closed === true || status.is_open === false;
 }
 
 function removeMidConversationGreeting(text, hasHistory) {
