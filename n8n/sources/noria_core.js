@@ -184,6 +184,9 @@ function sharedRetailText(value) {
 // <<< text_variants
 // <<< shared_text_utils
 
+// >>> shared_turn_failure
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Usa httpSafeDiagnostic, também compartilhada.
 // Diagnostic metadata only. Never persist upstream error bodies, exception messages,
 // API tokens, request payloads, phone numbers or customer content.
 function salesSafeFailureDiagnostics(error, phase) {
@@ -226,6 +229,7 @@ function supabaseRaisedToken(error) {
   }
   return '';
 }
+// <<< shared_turn_failure
 
 function compactCommandText(value) {
   return normalizeText(value)

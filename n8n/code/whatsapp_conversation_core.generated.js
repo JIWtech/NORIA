@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:21:23.527Z',
-  core_sha256: 'cd832c1498ae398ded61571f4d5c728e5be5c6fc1c227294f9a1c32b0969edfb',
+  built_at: '2026-12-08T12:22:32.139Z',
+  core_sha256: '5b6e01157880b9169282ddb50adfce9cb9dfe63c1574189f102076bbf27171dc',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -185,6 +185,9 @@ function sharedRetailText(value) {
 // <<< text_variants
 // <<< shared_text_utils
 
+// >>> shared_turn_failure
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Usa httpSafeDiagnostic, também compartilhada.
 // Diagnostic metadata only. Never persist upstream error bodies, exception messages,
 // API tokens, request payloads, phone numbers or customer content.
 function salesSafeFailureDiagnostics(error, phase) {
@@ -227,6 +230,7 @@ function supabaseRaisedToken(error) {
   }
   return '';
 }
+// <<< shared_turn_failure
 
 function compactCommandText(value) {
   return normalizeText(value)
