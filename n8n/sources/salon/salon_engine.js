@@ -3351,6 +3351,13 @@ const CONTRACT_CUTOVER_PATTERN = /COMMERCIAL_CONTRACT_VERSION_MISMATCH|COMMERCIA
 // Poda Fase 4.1 (ic_salon): fluxo sales_v1 / Genesis (bloco 10b: restante runSalesTurnFinalize) removido.
 
 // Poda Fase 4.1 (ic_salon): fluxo sales_v1 / Genesis (bloco 11: executeCommercialDecision .. salesReadMedia) removido.
+
+// >>> shared_turn_queue
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Fila de turnos da conversa: RPCs do ciclo de vida (claim, commit,
+// finish), estado da fila e as provas de commit e término do turno. Usa turn, inputJson, chatId, tenantSlug, env,
+// tenantEnvSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
+// módulo supabase_rest.
 async function queueRpc(name, extra = {}) {
   // Check the paired deployment before claim can mutate the queue. The claim
   // response check remains mandatory for fencing and rollout races.
@@ -3417,6 +3424,7 @@ async function commit() {
   if (result.contract !== 'noria_turn_lifecycle_v1') throw new Error('TURN_LIFECYCLE_RPC_MISMATCH');
   return true;
 }
+// <<< shared_turn_queue
 
 async function runTurn() {
   if (!tenantSlug || !chatId || !inputJson.tenant_id) throw new Error('Missing scoped input');

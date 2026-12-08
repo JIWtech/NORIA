@@ -11,7 +11,7 @@ const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 
   'business_hours', 'emoji_policy', 'http_diagnostics', 'gemini_rate_limit', 'http_client',
   'media_notice', 'supabase_rest', 'conversation_history', 'appointment_state',
   'appointment_request', 'appointment_booking', 'catalog', 'gemini_usage',
-  'channel_events', 'session_recall', 'turn_audio'];
+  'channel_events', 'session_recall', 'turn_audio', 'turn_queue'];
 
 function projectSharedRegion(code, name, source) {
   const start = '// >>> shared_' + name, end = '// <<< shared_' + name;
