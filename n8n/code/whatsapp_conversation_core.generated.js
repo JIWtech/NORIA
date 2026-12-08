@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:54:01.105Z',
-  core_sha256: '102d498b3b1fcbcf628dfd54a8cba2676711b3f8d4de2166ead650d6f4aabd80',
+  built_at: '2026-12-08T12:55:59.450Z',
+  core_sha256: 'c2ae0e3bfe68dbe47ef2a1d9e2807bad226872f2b7f7458319a74995e16bae51',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -3549,6 +3549,12 @@ ${bookingRules}
   };
 }
 
+// >>> shared_channel_events
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Eventos do canal e controle do contato: grava o turno em channel_events
+// (com sales_media), lê o contato, renova as evidências de supressão do turno, mescla o raw_payload, monta o payload de
+// auditoria da resposta em texto, aplica a exclusão de contatos e cancela follow-ups pendentes. Usa turn, inputJson,
+// chatId, settingsFor, supabaseRaisedToken e o módulo supabase_rest.
 async function saveEvent(event, context = null) {
   if (!turn?.messages?.length) return [];
   const ids = turn.messages.map(item => item.event_id).filter(Boolean);
@@ -3760,6 +3766,7 @@ async function cancelPendingFollowUps(context, reason = 'customer_disposition_no
     });
   } catch { }
 }
+// <<< shared_channel_events
 
 async function scheduleFollowUps(context, sentEvent, event) {
   const settings = settingsFor(context);

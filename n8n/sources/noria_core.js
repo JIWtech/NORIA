@@ -3548,6 +3548,12 @@ ${bookingRules}
   };
 }
 
+// >>> shared_channel_events
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Eventos do canal e controle do contato: grava o turno em channel_events
+// (com sales_media), lê o contato, renova as evidências de supressão do turno, mescla o raw_payload, monta o payload de
+// auditoria da resposta em texto, aplica a exclusão de contatos e cancela follow-ups pendentes. Usa turn, inputJson,
+// chatId, settingsFor, supabaseRaisedToken e o módulo supabase_rest.
 async function saveEvent(event, context = null) {
   if (!turn?.messages?.length) return [];
   const ids = turn.messages.map(item => item.event_id).filter(Boolean);
@@ -3759,6 +3765,7 @@ async function cancelPendingFollowUps(context, reason = 'customer_disposition_no
     });
   } catch { }
 }
+// <<< shared_channel_events
 
 async function scheduleFollowUps(context, sentEvent, event) {
   const settings = settingsFor(context);
