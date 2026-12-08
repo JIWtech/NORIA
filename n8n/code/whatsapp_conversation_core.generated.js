@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:55:59.450Z',
-  core_sha256: 'c2ae0e3bfe68dbe47ef2a1d9e2807bad226872f2b7f7458319a74995e16bae51',
+  built_at: '2026-12-08T12:57:55.133Z',
+  core_sha256: '3bcedc6ec74b2e9f56e3d2ad7652f5964c985d8795ccb63c142ec40dc716a2c4',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -7587,6 +7587,11 @@ function sessionHandoffMessage(context = {}) {
   return 'S\u00f3 um momentinho, por favor. Vou chamar a equipe para conferir isso com carinho e continuar seu atendimento por aqui.';
 }
 
+// >>> shared_session_recall
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Retomada da sessão: resume o único agendamento do próprio contato (ou
+// passa à equipe) e traduz o portão de uso do Gemini em motivo de diagnóstico. Usa sessionHandoffMessage (de cada
+// motor) e os módulos appointment_state e appointment_booking.
 async function sessionRecall(context, reason = 'recall') {
   // Never search another customer's number or import archived bot assertions.
   if (reason !== 'recall') return { text: sessionHandoffMessage(context), handoff: true, reason };
@@ -7618,6 +7623,7 @@ function sessionUsageDiagnostic(gate) {
     daily_limit: gate.dailyLimit, used_today: gate.usedToday
   };
 }
+// <<< shared_session_recall
 
 function audioHistoryText(row) {
   const saved = row.raw_payload?.audio_transcriptions?.[row.id] || row.raw_payload?.audio_processing;

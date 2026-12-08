@@ -3107,6 +3107,11 @@ function sessionHandoffMessage(context = {}) {
   return 'S\u00f3 um momentinho, por favor. Vou chamar a equipe para conferir isso com carinho e continuar seu atendimento por aqui.';
 }
 
+// >>> shared_session_recall
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Retomada da sessão: resume o único agendamento do próprio contato (ou
+// passa à equipe) e traduz o portão de uso do Gemini em motivo de diagnóstico. Usa sessionHandoffMessage (de cada
+// motor) e os módulos appointment_state e appointment_booking.
 async function sessionRecall(context, reason = 'recall') {
   // Never search another customer's number or import archived bot assertions.
   if (reason !== 'recall') return { text: sessionHandoffMessage(context), handoff: true, reason };
@@ -3138,6 +3143,7 @@ function sessionUsageDiagnostic(gate) {
     daily_limit: gate.dailyLimit, used_today: gate.usedToday
   };
 }
+// <<< shared_session_recall
 
 function audioHistoryText(row) {
   const saved = row.raw_payload?.audio_transcriptions?.[row.id] || row.raw_payload?.audio_processing;
