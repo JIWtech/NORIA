@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:36:26.868Z',
-  core_sha256: '48eeee77c8558e8ca70ddd90d5d45eb9dcc08964b794e4fd84b8cc890e0c9787',
+  built_at: '2026-12-08T12:38:20.725Z',
+  core_sha256: '0b20a7e4dd44806ffac757d6021dfe195f9845a5382a7d9746fdba9d756bba97',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1251,6 +1251,11 @@ async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnos
 }
 // <<< shared_gemini_rate_limit
 
+// >>> shared_http_client
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
+// descrição segura de falhas; mais os auxiliares mediaError e tenantEnvSuffix. Lê do motor: helpers e
+// markGeminiPhysicalUsage; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -1423,6 +1428,7 @@ function tenantEnvSuffix(value) {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '_');
 }
+// <<< shared_http_client
 
 function telegramTokenFor(context = {}) {
   const channel = context.channel || {};

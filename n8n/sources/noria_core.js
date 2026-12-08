@@ -1250,6 +1250,11 @@ async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnos
 }
 // <<< shared_gemini_rate_limit
 
+// >>> shared_http_client
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
+// descrição segura de falhas; mais os auxiliares mediaError e tenantEnvSuffix. Lê do motor: helpers e
+// markGeminiPhysicalUsage; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -1422,6 +1427,7 @@ function tenantEnvSuffix(value) {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '_');
 }
+// <<< shared_http_client
 
 function telegramTokenFor(context = {}) {
   const channel = context.channel || {};
