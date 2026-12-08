@@ -2157,6 +2157,10 @@ function conversationControl(history = []) {
 }
 // <<< shared_conversation_history
 
+// >>> shared_appointment_state
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Agendamentos da conversa: leitura, estado (próximo confirmado e último
+// passado) e detalhes da tag. Lê do motor: chatId e turn; usa normalizeText, encodeFilter e supabaseGet.
 async function loadAppointments(tenantId, includePrevious = false, includeFutureAcrossSessions = false) {
   const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(tenantId)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
@@ -2207,6 +2211,7 @@ function appointmentTagDetails(rawTail) {
   }
   return details;
 }
+// <<< shared_appointment_state
 
 // Pedido aguardando confirmação do dono (settings.appointment_request). A intenção é do Gemini; aqui só se lê o formato da tag.
 function parseAppointmentRequestAction(text) {

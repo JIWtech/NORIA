@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:42:50.907Z',
-  core_sha256: 'c7edb4406067b754f99ed79f10c3c984562f9449af9e9eb1faba7428dd7d5717',
+  built_at: '2026-12-08T12:44:07.936Z',
+  core_sha256: 'e98ab762b764e74f9029cdec1251a6850ae0cba0010455b1bfbce547b090d980',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -2158,6 +2158,10 @@ function conversationControl(history = []) {
 }
 // <<< shared_conversation_history
 
+// >>> shared_appointment_state
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Agendamentos da conversa: leitura, estado (próximo confirmado e último
+// passado) e detalhes da tag. Lê do motor: chatId e turn; usa normalizeText, encodeFilter e supabaseGet.
 async function loadAppointments(tenantId, includePrevious = false, includeFutureAcrossSessions = false) {
   const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(tenantId)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
@@ -2208,6 +2212,7 @@ function appointmentTagDetails(rawTail) {
   }
   return details;
 }
+// <<< shared_appointment_state
 
 // Pedido aguardando confirmação do dono (settings.appointment_request). A intenção é do Gemini; aqui só se lê o formato da tag.
 function parseAppointmentRequestAction(text) {
