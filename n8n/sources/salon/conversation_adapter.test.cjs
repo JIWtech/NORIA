@@ -1170,7 +1170,10 @@ test('o motor real registra a reserva extra e ela conta só no orçamento do ten
   const engine = require('node:fs').readFileSync(require('node:path').join(__dirname, 'salon_engine.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(engine, /helpers\.setGeminiExtraReservation\(reserveGeminiExtraCall\)/);
   const start = engine.indexOf('async function reserveGeminiExtraCall(');
-  const body = engine.slice(start, engine.indexOf('\nasync function releaseGeminiConcurrencySlot(', start));
+  // A função termina no primeiro `}` de coluna zero; o que vem depois dela pertence a uma região compartilhada.
+  const end = engine.indexOf('\n}\n', start);
+  assert.ok(start >= 0 && end > start, 'reserveGeminiExtraCall encontrada no motor');
+  const body = engine.slice(start, end + 2);
   assert.match(body, /magia_gemini_reserve/);
   assert.doesNotMatch(body, /p_scope|p_max_concurrent/, 'sem lease de concorrência aninhada');
   assert.match(body, /geminiControlError\(String\(result\?\.reason/, 'recusa falha fechada com o mesmo tipo de erro do motor');
@@ -2080,8 +2083,10 @@ test('salon_engine.js reserveGeminiExtraCall usa o prefixo do lease extra do per
   const engineSource = fs.readFileSync(path.join(__dirname, 'salon_engine.js'), 'utf8').replace(/\r\n/g, '\n');
   const startErr = engineSource.indexOf('function geminiControlError(');
   const endErr = engineSource.indexOf('\nfunction checkGeminiCircuitBreaker(', startErr);
+  // Bloco próprio do salão: o contador e reserveGeminiExtraCall, até o `}` de coluna zero que fecha a função.
   const startRes = engineSource.indexOf('let geminiExtraReservations = 0;');
-  const endRes = engineSource.indexOf('\nasync function releaseGeminiConcurrencySlot(', startRes);
+  const endRes = engineSource.indexOf('\n}\n', engineSource.indexOf('async function reserveGeminiExtraCall(', startRes)) + 2;
+  assert.ok(startErr >= 0 && endErr > startErr && startRes >= 0 && endRes > startRes, 'trechos do motor encontrados');
   const reserveSnippet = [
     'const NORIA_NODE_PHASE = $json.noria_engine_phase;',
     'const helpers = this.helpers;',
