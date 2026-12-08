@@ -1292,6 +1292,9 @@ async function composeMediaNotice(context, history, situation, fallback, options
 
 // Poda Fase 4.1 (ic_salon): mediaFallbackText (exclusivo sales_v1) e canal Telegram (downloadTelegramMedia, analyzeTelegramMedia) removidos.
 
+// >>> shared_supabase_rest
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Chamadas REST ao Supabase com a chave de serviço; usa env e httpJson.
 function supabaseHeaders(prefer) {
   const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
   return {
@@ -1335,6 +1338,7 @@ function supabaseErrorText(error) {
       try { return part === undefined || part === null ? '' : JSON.stringify(part); } catch (_) { return ''; }
     }).join(' ');
 }
+// <<< shared_supabase_rest
 
 async function loadTenantContext() {
   const tenants = await supabaseGet('/rest/v1/tenants?select=*&slug=eq.' + encodeFilter(tenantSlug) + '&limit=1');

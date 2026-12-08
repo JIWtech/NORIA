@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:40:27.795Z',
-  core_sha256: 'cc5b2731f11e1f6c1cf7d6c5f145de24af4703c65341168e4a2c674da3432754',
+  built_at: '2026-12-08T12:41:30.627Z',
+  core_sha256: '7af25419d373e8f478e022e7e552b60296d66405a3cdf8802c6b68ba0b99000f',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1963,6 +1963,9 @@ Retorne uma descrição objetiva em português do Brasil com no máximo 700 cara
   };
 }
 
+// >>> shared_supabase_rest
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Chamadas REST ao Supabase com a chave de serviço; usa env e httpJson.
 function supabaseHeaders(prefer) {
   const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
   return {
@@ -2006,6 +2009,7 @@ function supabaseErrorText(error) {
       try { return part === undefined || part === null ? '' : JSON.stringify(part); } catch (_) { return ''; }
     }).join(' ');
 }
+// <<< shared_supabase_rest
 
 // Mesma regra do normalizador de entrada: o canal é identificado por external_id ou por qualquer
 // alias de instância em config, sem diferenciar caixa nem símbolos.
