@@ -115,6 +115,10 @@ const salesSemanticEvidenceProofs = new WeakMap();
 const salesPhotoActionProofs = new WeakMap();
 let salesCatalogRuntimeAudit = { status: 'not_checked' };
 
+// >>> shared_turn_runtime
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: timingMs, workflowStartedAtMs, $env e $vars;
+// setCurrentText reescreve rawText e normalized.
 function timingStart() {
   return Date.now();
 }
@@ -144,6 +148,15 @@ function env(name, fallback = '') {
   } catch (error) { }
   return envValue || varsValue || fallback;
 }
+
+function setCurrentText(value) {
+  rawText = String(value || '').trim();
+  normalized = rawText
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+// <<< shared_turn_runtime
 
 // >>> shared_text_utils
 function normalizeText(value) {
@@ -262,14 +275,6 @@ function paymentSignalStageFor(context = {}) {
   const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};
   const configured = String(settings.payment_signal_stage || payment.kanban_stage || '').trim();
   return configured || 'Verificar Sinal';
-}
-
-function setCurrentText(value) {
-  rawText = String(value || '').trim();
-  normalized = rawText
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
 }
 
 function asArray(value) {

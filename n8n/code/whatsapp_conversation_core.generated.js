@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:18:39.788Z',
-  core_sha256: '78e37a5f4362afce333fb5e16964b83e83ee1b02c41bd339a1749423c9e39cba',
+  built_at: '2026-12-08T12:21:23.527Z',
+  core_sha256: 'cd832c1498ae398ded61571f4d5c728e5be5c6fc1c227294f9a1c32b0969edfb',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -115,6 +115,10 @@ const salesSemanticEvidenceProofs = new WeakMap();
 const salesPhotoActionProofs = new WeakMap();
 let salesCatalogRuntimeAudit = { status: 'not_checked' };
 
+// >>> shared_turn_runtime
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Lê do motor: timingMs, workflowStartedAtMs, $env e $vars;
+// setCurrentText reescreve rawText e normalized.
 function timingStart() {
   return Date.now();
 }
@@ -144,6 +148,15 @@ function env(name, fallback = '') {
   } catch (error) { }
   return envValue || varsValue || fallback;
 }
+
+function setCurrentText(value) {
+  rawText = String(value || '').trim();
+  normalized = rawText
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+// <<< shared_turn_runtime
 
 function hasAny(words) {
   return words.some((word) => normalized.includes(word));
@@ -266,14 +279,6 @@ function paymentSignalStageFor(context = {}) {
   const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};
   const configured = String(settings.payment_signal_stage || payment.kanban_stage || '').trim();
   return configured || 'Verificar Sinal';
-}
-
-function setCurrentText(value) {
-  rawText = String(value || '').trim();
-  normalized = rawText
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
 }
 
 function isLikelyFragmentForDebounce(value = rawText) {
