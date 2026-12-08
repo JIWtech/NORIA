@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_08',
-  built_at: '2026-12-08T12:57:55.133Z',
-  core_sha256: '3bcedc6ec74b2e9f56e3d2ad7652f5964c985d8795ccb63c142ec40dc716a2c4',
+  built_at: '2026-12-08T12:59:45.497Z',
+  core_sha256: '0a0cba84e16712cf51769b37e8adba5d30a280b6c5a29035f4707a67c01f3773',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -7625,6 +7625,12 @@ function sessionUsageDiagnostic(gate) {
 }
 // <<< shared_session_recall
 
+// >>> shared_turn_audio
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Áudios do turno: texto do áudio no histórico, download ou reuso da mídia,
+// limite por turno, transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug,
+// helpers, $json, $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage,
+// session_recall e channel_events.
 function audioHistoryText(row) {
   const saved = row.raw_payload?.audio_transcriptions?.[row.id] || row.raw_payload?.audio_processing;
   return saved?.version === 'whatsapp_audio_v1' && saved.status === 'transcribed'
@@ -7769,6 +7775,7 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
   }
   setCurrentText(turn.messages.map(row => row.text).filter(Boolean).join('\n\n'));
 }
+// <<< shared_turn_audio
 
 function salesEnabled(context) {
   return tenantBusinessRules.profile === 'vehicle_sales_v1' && settingsFor(context).conversation_capability === 'sales_v1';

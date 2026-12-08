@@ -45,7 +45,7 @@ try {
     'n8n/sources/shared/conversation_history.js', 'n8n/sources/shared/appointment_state.js',
     'n8n/sources/shared/appointment_request.js', 'n8n/sources/shared/appointment_booking.js',
     'n8n/sources/shared/catalog.js', 'n8n/sources/shared/gemini_usage.js', 'n8n/sources/shared/channel_events.js',
-    'n8n/sources/shared/session_recall.js',
+    'n8n/sources/shared/session_recall.js', 'n8n/sources/shared/turn_audio.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
     'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
