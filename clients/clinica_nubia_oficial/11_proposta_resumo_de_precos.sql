@@ -1,4 +1,4 @@
--- PROPOSTA — NÃO APLICADA. Aplicar no NORIA-prod só com autorização do responsável.
+-- APLICADA no NORIA-prod em 08/12/2026 00:12 UTC, com autorização do responsável (1 linha). Reaplicar não muda nada.
 -- Rollback: 11_proposta_resumo_de_precos_rollback.sql.
 --
 -- Caso real de 07/12: "Qual é o preço do bronzeamento?" recebia o menu inteiro (bloco catalogo), com

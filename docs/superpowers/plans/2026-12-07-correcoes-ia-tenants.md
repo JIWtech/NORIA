@@ -132,4 +132,12 @@ O motor e a EXT da NB Bronze foram publicados com `scripts/publish_exports_by_id
 - Sem a proposta 11, a EXT mantém o comportamento anterior. O resumo de preço só vale com `business_facts.price_overview`.
 - Backups e recibos: `.local/deploy_backups/2026-12-07T23-58-36-336Z/`. Para reverter, reenvie o JSON de cada workflow por `PUT /workflows/<id>` e ative.
 
+### Proposta 11 aplicada em 08/12/2026, 00:12 UTC (autorizada pelo João)
+
+- Aplicada com `clients/clinica_nubia_oficial/11_proposta_resumo_de_precos.sql`, que alterou 1 linha.
+- Antes da aplicação, a chave não existia, e os 5 serviços estavam ativos e com preço.
+- Depois da aplicação, `business_facts.price_overview.service_ids` lista os 5 serviços, e as demais chaves de `business_facts` continuam iguais.
+- Teste com o Gemini real numa cópia nova da produção, sem configuração candidata: "Qual é o preço do bronzeamento?" recebeu os 5 preços e a oferta do menu, sem passar para a equipe (`PRICE_OVERVIEW`).
+- Rollback: `11_proposta_resumo_de_precos_rollback.sql` remove a chave, e a pergunta volta a receber o menu inteiro.
+
 Os workflows do IC Salon (`yxdKP0PeskDMUFSo`), da Rharo (`dH6kDxJtiAIKjK0r`) e da Arte Bronze **não foram publicados**. O código no ar corresponde a `b649957` (04/12). Publicá-los levaria, além do `9247507`, outros 19 commits do Salon ainda não publicados: o perfil arte_bronze, o horário especial por data, o cumprimento de madrugada, o `price_guard` e as mudanças de 07/12 de manhã no revisor e no registro. Isso exige uma decisão própria.
