@@ -1,0 +1,13 @@
+Simulação ic_salon | cópia de 2026-12-08T03:10:56.901Z (1 min) | PROMPT CANDIDATO: 30_proposta_prompt_v22_o_que_esta_incluido.sql
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: mechas_o_que_inclui
+
+==================== mechas_o_que_inclui ====================
+CLIENTE: No valor das mechas já estão inclusos tratamento e escova?
+IA: Boa noite! Nossa equipe vai confirmar direitinho para você se o tratamento e a escova estão inclusos no valor das mechas assim que o expediente abrir hoje, a partir das 9h.
+  [resultado] ok=true | serviço=atendimento_humano estágio=Atendimento humano handoff=true provedor=gemini | gemini=3 fila=done
+  [tempo] turno 12,6 s | maior chamada 6,2 s (gemini-3.6-flash, revisor)
+  [diag] ações=human_requested
+
+==================== gasto ====================
+gemini-3.6-flash: 3 chamadas, entrada 16438, saída (inclui raciocínio) 2611
+Total: 3 chamadas, 19049 tokens, 1 turnos.

@@ -1,0 +1,11 @@
+Simulação ic_salon | cópia de 2026-12-08T03:10:56.901Z (0 min) | PROMPT CANDIDATO: 30_proposta_prompt_v22_o_que_esta_incluido.sql
+Teto: 5 chamadas, 15 turnos, 80000 tokens. Cenários: mechas_o_que_inclui
+
+==================== mechas_o_que_inclui ====================
+CLIENTE: No valor das mechas já estão inclusos tratamento e escova?
+IA: (sem resposta enviada)
+  [resultado] ok=false erro=GEMINI_NETWORK_OR_TIMEOUT | serviço=technical_error estágio=Erro técnico handoff=false provedor=core_error ai_error=GEMINI_NETWORK_OR_TIMEOUT | gemini=1 fila=fail:GEMINI_NETWORK_OR_TIMEOUT
+  [tempo] turno 12,0 s | maior chamada 12,0 s (gemini-3.6-flash, redação)
+
+==================== gasto ====================
+Total: 0 chamadas, 0 tokens, 1 turnos.
