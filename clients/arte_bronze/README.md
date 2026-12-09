@@ -21,6 +21,13 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`01_onboarding_rollback.sql`](01_onboarding_rollback.sql) | Desfaz o onboarding. Só funciona antes de haver conversas reais. |
 | [`02_ativar.sql`](02_ativar.sql) | Liga a IA e a origem de ingress. |
 | [`02_desligar.sql`](02_desligar.sql) | Desliga a IA e a origem de ingress, sem apagar dados. |
+| [`11_saudacao_e_sinal_v25.sql`](11_saudacao_e_sinal_v25.sql) | v2.5, aplicada em 09/12: saudação de primeira vez (`first_contact_greeting`), cliente conhecida, sinal em 3 etapas (`appointment_request.deposit_after_availability` e `deposit_request_template`). |
+| [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
+| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.6. |
+
+## v2.5 e v2.6 (09/12/2026)
+
+A v2.5 e a v2.6 foram feitas e publicadas fora do repositório, a partir do pacote `arte_bronze_workflows_publicados_2026-12-08` na Área de Trabalho. Em produção ficaram os workflows `s8PSiFqzw3mMfrjG` (`dacba387`) e `3N5oN6sxtir9lFrA` (`c6871f83`), os SQLs 11 e 12, os 4 flyers no bucket `product-catalog` (`arte_bronze/flyers/`) e 6.927 contatos da agenda da Thaís em `contacts.metadata.known_client = true` (`source_channel = 'vcf_import'`). O código foi portado para as fontes do repositório em 09/12, de forma genérica: cada recurso só liga quando a configuração do tenant pede. Até a próxima publicação, o repositório e a produção diferem nesses dois workflows.
 
 ## Ativação
 
