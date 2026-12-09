@@ -193,8 +193,8 @@ test('o resultado do turno é a resposta em texto, não o evento do flyer que sa
   assert.equal(adaptadorSalon.respostaDoTurno([texto, flyer, outro], chat), texto);
   const registro = { gemini: 2, chamadas: [], chamadasDetalhes: [], duracaoMs: 10, rpcs: [], bloqueadas: [], enviados: ['Oi'], fila: 'done', followups: false };
   const relatorio = adaptadorSalon.relatorio(['Onde fica?'], { registro, resposta: texto, pedidos: [],
-    saida: { ok: true, flyer_delivery: { sent: false, skipped: 'already_sent_in_session', flyer_id: 'endereco' } } });
+    saida: { ok: true, flyer_delivery: { sent: false, skipped: 'session_limit', flyer_id: 'endereco' } } });
   const linhas = Array.isArray(relatorio) ? relatorio.join('\n') : String(relatorio);
-  assert.match(linhas, /\[flyer\] endereco: não enviado \(already_sent_in_session\)/);
+  assert.match(linhas, /\[flyer\] endereco: não enviado \(session_limit\)/);
   assert.match(linhas, /ações=flyer_requested:endereco/);
 });

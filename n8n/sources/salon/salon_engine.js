@@ -2506,8 +2506,9 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
     + '- Para enviar, coloque a tag [ENVIAR_FLYER:<id>] no fim da resposta: o sistema tira a tag e envia a imagem logo depois do texto.\n'
     + '- Com flyer, mantenha o texto curto e não repita o que a imagem já mostra.\n'
     + '- Flyers ativos agora:\n' + activeFlyers.map(flyer => '  - ' + flyer.id + ': ' + String(flyer.trigger_hint || flyer.title || flyer.id)).join('\n')
-    + (sentFlyerIds.length ? '\n- Já enviados nesta conversa (a imagem não sai de novo nesta conversa: não use a tag deles e, se pedirem de novo, responda com a informação em texto): '
-      + sentFlyerIds.join(', ') : '')
+    + (sentFlyerIds.length ? '\n- Já enviados nesta conversa: ' + sentFlyerIds.join(', ') + '. Não envie de novo por conta própria; só'
+      + ' se a pessoa pedir para receber a imagem de novo (porque apagou, não chegou ou não abriu), use a tag dele outra vez. Sem esse'
+      + ' pedido, responda com a informação em texto.' : '')
     : '';
   const openingRule = hasHistory
     ? '- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.'
@@ -3087,8 +3088,12 @@ function tenantEvolutionCredentials() {
   return base && key && instance === inputJson.instance ? { base, key, instance } : null;
 }
 
-// Flyer pedido pela IA ([ENVIAR_FLYER:<id>]): enviado depois do texto já entregue, no máximo uma vez por sessão da
-// conversa. Efeito opcional: uma falha aqui nunca desfaz nem repete a resposta.
+// Teto técnico de envios do mesmo flyer pela IA numa sessão. Reenviar quando a pessoa pede de novo é leitura da IA (o
+// prompt lista os já enviados); o teto só impede repetição sem fim.
+const FLYER_SESSION_MAX_SENDS = 3;
+
+// Flyer pedido pela IA ([ENVIAR_FLYER:<id>]): enviado depois do texto já entregue, até o teto da sessão da conversa.
+// Efeito opcional: uma falha aqui nunca desfaz nem repete a resposta.
 async function sendFlyerMedia(context, flyerId, event, textDelivery) {
   const flyer = findActiveFlyer(settingsFor(context), tenantSlug, flyerId);
   if (!flyer) return { sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) };
@@ -3096,8 +3101,10 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery) {
     const previous = await supabaseGet('/rest/v1/channel_events?select=id&tenant_id=eq.' + encodeFilter(context.tenant.id)
       + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&service=eq.assistant_flyer'
       + '&raw_payload->>flyer_id=eq.' + encodeFilter(flyer.id)
-      + '&raw_payload->>conversation_session_id=eq.' + encodeFilter(turn.boundary_id) + '&limit=1');
-    if (Array.isArray(previous) && previous.length) return { sent: false, skipped: 'already_sent_in_session', flyer_id: flyer.id };
+      + '&raw_payload->>conversation_session_id=eq.' + encodeFilter(turn.boundary_id) + '&limit=' + FLYER_SESSION_MAX_SENDS);
+    const sentBefore = Array.isArray(previous) ? previous.length : 0;
+    if (sentBefore >= FLYER_SESSION_MAX_SENDS) return { sent: false, skipped: 'session_limit', flyer_id: flyer.id };
+    const resend = sentBefore > 0;
     const evolution = tenantEvolutionCredentials();
     if (!evolution) return { sent: false, skipped: 'credentials_unavailable', flyer_id: flyer.id };
     const delivery = flyerDelivery(flyer, env('SUPABASE_URL'));
@@ -3112,10 +3119,11 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery) {
       sender_type: 'assistant', message_text: delivery.caption, contact_name: turn.messages.at(-1)?.name || firstName,
       service: 'assistant_flyer', stage: event.stage, handoff: Boolean(event.handoff), ai_provider: 'assistant_flyer',
       delivery_status: 'sent', response_text: null,
-      raw_payload: { flyer_id: flyer.id, conversation_session_id: turn.boundary_id, triggered_by_message_id: textDelivery?.id || null,
+      raw_payload: { flyer_id: flyer.id, ...(resend ? { resend: true } : {}), conversation_session_id: turn.boundary_id,
+        triggered_by_message_id: textDelivery?.id || null,
         media: { ...delivery.media, origin: 'assistant' } },
     });
-    return { sent: true, id: String(id), flyer_id: flyer.id };
+    return { sent: true, id: String(id), flyer_id: flyer.id, ...(resend ? { resend: true } : {}) };
   } catch (error) {
     return { sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) };
   }

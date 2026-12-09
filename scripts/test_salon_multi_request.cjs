@@ -92,7 +92,10 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
     if (table === 'tenant_service_catalog' || table === 'search_tenant_service_catalog') return services;
     if (table === 'channel_events') {
       if (method === 'PATCH' || method === 'POST') { events.push(body); return [{ id: 'out' }]; }
-      if (u.searchParams.get('service') === 'eq.assistant_flyer') return flyerSentBefore ? [{ id: 'flyer-antes' }] : [];
+      // flyerSentBefore: true é um envio anterior nesta sessão; um número diz quantos.
+      if (u.searchParams.get('service') === 'eq.assistant_flyer') {
+        return Array.from({ length: Number(flyerSentBefore) || 0 }, (_, i) => ({ id: 'flyer-antes-' + i }));
+      }
       if (u.searchParams.get('or') === '(ai_provider.is.null,ai_provider.neq.buffer)') return [...history];
       if (boundary && u.searchParams.get('or')?.includes('service.eq.conversation_closed')) return [boundary];
       return [];
@@ -565,10 +568,7 @@ test('o prompt lista só os flyers ativos, válidos e do próprio tenant', async
   assert.doesNotMatch(none.prompt, /FLYERS DISPONIVEIS/);
 });
 
-test('flyer não sai duas vezes na mesma sessão, nem se for desconhecido ou vencido', async () => {
-  const again = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers }, flyerSentBefore: true });
-  assert.equal(again.media.length, 0);
-  assert.equal(again.result.flyer_delivery.skipped, 'already_sent_in_session');
+test('flyer desconhecido, vencido ou de outro tenant não sai', async () => {
   for (const id of ['antigo', 'outro_tenant', 'nao_existe']) {
     const r = await run({ request: mode, texts: ['Quanto custa?'], response: 'Segue! [ENVIAR_FLYER:' + id + ']', extra: { flyers } });
     assert.equal(r.media.length, 0, id);
@@ -588,6 +588,35 @@ test('flyer já enviado nesta conversa (pela IA ou pelo painel) aparece no promp
   assert.match(r.prompt, /Já enviados nesta conversa[^\\]*: tabela_precos, aviso_sem_remarcacao/);
   const fresh = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers } });
   assert.doesNotMatch(fresh.prompt, /Já enviados nesta conversa/);
+});
+
+// Reenvio a pedido da pessoa (09/12). Gemini real: com uma tag própria de reenvio a IA usou a tag normal, a trava segurou
+// a imagem e o texto prometeu "segue a localização". Agora é a mesma tag: a IA só a repete quando a pessoa pede de novo
+// (o prompt lista os já enviados), e um teto técnico por sessão impede repetição sem fim.
+test('pedido de novo: flyer já enviado na sessão sai outra vez, marcado como reenvio', async () => {
+  const r = await run({ request: mode, texts: ['Apaguei a tabela, manda de novo?'], extra: { flyers }, flyerSentBefore: true,
+    response: 'Claro, aqui está de novo! ' + '[ENVIAR_FLYER:tabela_precos]' });
+  assert.equal(r.sentText, 'Claro, aqui está de novo!');
+  assert.equal(r.media.length, 1);
+  assert.equal(r.result.flyer_delivery.sent, true);
+  assert.equal(r.result.flyer_delivery.resend, true);
+  assert.equal(r.events.find(e => e.service === 'assistant_flyer').raw_payload.resend, true);
+});
+
+test('teto por sessão: com 3 envios do mesmo flyer na sessão não sai mais', async () => {
+  const r = await run({ request: mode, texts: ['Manda de novo?'], extra: { flyers }, flyerSentBefore: 3, response: 'Aqui! [ENVIAR_FLYER:tabela_precos]' });
+  assert.equal(r.media.length, 0);
+  assert.equal(r.result.flyer_delivery.skipped, 'session_limit');
+  assert.equal(r.sentText, 'Aqui!');
+});
+
+test('o prompt diz quando repetir um flyer só se houver flyer já enviado na conversa', async () => {
+  const sent = { id: 'ev-1', direction: 'outbound', sender_type: 'assistant', message_text: '', service: 'assistant_flyer',
+    ai_provider: 'assistant_flyer', raw_payload: { flyer_id: 'tabela_precos' }, created_at: '2026-11-06T11:00:00Z' };
+  const r = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers }, history: [sent] });
+  assert.match(r.prompt, /Não envie de novo por conta própria; só se a pessoa pedir para receber a imagem de novo/);
+  const fresh = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers } });
+  assert.doesNotMatch(fresh.prompt, /Não envie de novo por conta própria/);
 });
 
 test('falha no envio do flyer não desfaz a resposta já entregue', async () => {
