@@ -76,7 +76,7 @@ test('envDoNo e codigoDoNo usam sufixo, instância e arquivo de workflow do perf
 
 test('cenários do Rharo são válidos e trazem saudação e pedido de preço', () => {
   const cenarios = lerCenarios(path.join(raiz, 'clients/rharo/simulador/cenarios.json'));
-  assert.deepEqual(Object.keys(cenarios), ['saudacao', 'pedido_de_preco']);
+  assert.deepEqual(Object.keys(cenarios), ['saudacao', 'pedido_de_preco', 'com_quem_falo']);
   assert.equal(cenarios.saudacao.turnos.length, 1);
   assert.equal(cenarios.pedido_de_preco.turnos.length, 1);
 });
@@ -169,4 +169,32 @@ test('relatorio exibe linha [teto] explícita quando chamadasDetalhes registra S
     if (anterior === undefined) delete process.env.SIM_DETALHE;
     else process.env.SIM_DETALHE = anterior;
   }
+});
+
+// Flyer do salão (09/12/2026): a imagem é simulada como o texto e aparece no relatório; nada sai para o WhatsApp.
+test('envio de imagem pela Evolution é simulado e aparece no relatório como imagem', async () => {
+  const sessao = { enviados: [] };
+  const registro = { gemini: 0, chamadas: [], chamadasDetalhes: [], duracaoMs: 0, rpcs: [], bloqueadas: [], enviados: [], fila: 'done', followups: false };
+  const httpRequest = adaptadorSalon.criarHttpRequest({ sessao, rpcs: {}, registro });
+  const enviado = await httpRequest({ method: 'POST', url: 'https://evolution.simulador/message/sendMedia/testes',
+    body: { number: '5521900000000', mediatype: 'image', media: 'https://x/endereco.jpg', fileName: 'endereco.jpg', caption: '' } });
+  assert.match(enviado.key.id, /^SIM/);
+  assert.equal(sessao.enviados[0].tipo, 'foto');
+  assert.deepEqual(registro.enviados, ['[imagem endereco.jpg]']);
+  await assert.rejects(httpRequest({ method: 'POST', url: 'https://evolution.simulador/message/sendAudio/testes', body: {} }),
+    /SIM_EVOLUTION_NAO_SIMULADO/);
+});
+
+test('o resultado do turno é a resposta em texto, não o evento do flyer que sai depois, e o relatório diz o que houve com o flyer', () => {
+  const chat = '5521900000000@s.whatsapp.net';
+  const texto = { external_conversation_id: chat, direction: 'outbound', service: 'geral', raw_payload: { reply_actions: { flyer_requested: 'endereco' } } };
+  const flyer = { external_conversation_id: chat, direction: 'outbound', service: 'assistant_flyer', raw_payload: { flyer_id: 'endereco' } };
+  const outro = { external_conversation_id: 'outro@s.whatsapp.net', direction: 'outbound', service: 'geral', raw_payload: {} };
+  assert.equal(adaptadorSalon.respostaDoTurno([texto, flyer, outro], chat), texto);
+  const registro = { gemini: 2, chamadas: [], chamadasDetalhes: [], duracaoMs: 10, rpcs: [], bloqueadas: [], enviados: ['Oi'], fila: 'done', followups: false };
+  const relatorio = adaptadorSalon.relatorio(['Onde fica?'], { registro, resposta: texto, pedidos: [],
+    saida: { ok: true, flyer_delivery: { sent: false, skipped: 'already_sent_in_session', flyer_id: 'endereco' } } });
+  const linhas = Array.isArray(relatorio) ? relatorio.join('\n') : String(relatorio);
+  assert.match(linhas, /\[flyer\] endereco: não enviado \(already_sent_in_session\)/);
+  assert.match(linhas, /ações=flyer_requested:endereco/);
 });

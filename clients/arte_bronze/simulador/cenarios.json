@@ -1,6 +1,7 @@
 {
   "primeiro_contato_preco": ["Oii, quanto tá a 360?"],
   "endereco_flyer": ["Oi! Onde fica o espaço? Tem ônibus que passa perto?"],
+  "endereco_de_novo": ["Oi! Onde fica o espaço?", "Me manda a localização de novo? Apaguei sem querer"],
   "nome_e_diferenca_maquinas": ["Oi! Queria saber do bronze", "Me chamo Carla. Qual a diferença da 360 pra express?"],
   "amiga_junto": ["Quanto é a express?", "E se eu for com uma amiga, fica mais barato?"],
   "agendamento_em_etapas": ["Quero marcar a 360", "Pode ser terça às 10h, Juliana Ferreira Santos"],

@@ -170,9 +170,13 @@ function criarHttpRequest({ sessao, rpcs, registro }) {
       }
     }
     if (url.startsWith(ORIGEM_EVOLUTION + '/')) {
-      if (!/\/message\/sendText\//.test(url)) throw new Error('SIM_EVOLUTION_NAO_SIMULADO:' + new URL(url).pathname);
-      sessao.enviados.push({ tipo: 'texto', para: opcoes.body?.number, corpo: opcoes.body });
-      registro.enviados.push(String(opcoes.body?.text || ''));
+      if (!/\/message\/send(Text|Media)\//.test(url)) throw new Error('SIM_EVOLUTION_NAO_SIMULADO:' + new URL(url).pathname);
+      // Imagem (flyer do tenant): simulada como o texto, com o nome do arquivo e a legenda no relatório.
+      const imagem = /\/message\/sendMedia\//.test(url);
+      sessao.enviados.push({ tipo: imagem ? 'foto' : 'texto', para: opcoes.body?.number, corpo: opcoes.body });
+      registro.enviados.push(imagem
+        ? '[imagem ' + String(opcoes.body?.fileName || '') + ']' + (opcoes.body?.caption ? ' ' + opcoes.body.caption : '')
+        : String(opcoes.body?.text || ''));
       return { key: { id: 'SIM' + crypto.randomUUID().slice(0, 8) } };
     }
     if (!url.startsWith(ORIGEM_SUPABASE + '/rest/v1/')) throw new Error('SIM_HOST_NAO_PERMITIDO:' + url.split('?')[0]);
@@ -216,7 +220,7 @@ async function rodarTurno({ sessao, rota, chatId, textos }) {
   } finally {
     registro.duracaoMs = Date.now() - inicioTurno;
   }
-  const resposta = sessao.banco.tabelas.channel_events.filter((e) => e.external_conversation_id === chatId && e.direction === 'outbound').at(-1);
+  const resposta = respostaDoTurno(sessao.banco.tabelas.channel_events, chatId);
   const pedidos = (sessao.banco.tabelas.appointments || []).filter((a) => a.external_conversation_id === chatId
     && !pedidosAntes.has(a.id + ':' + a.status + ':' + (a.metadata?.request_version || '')));
   return { saida: saida?.json || saida, registro, resposta, pedidos };
@@ -233,6 +237,11 @@ function resumoDoAdaptador(raw = {}) {
     }
   }
   return partes;
+}
+
+// Resultado do turno: a última saída da conversa, sem o evento do flyer, que sai depois da resposta e não tem o diagnóstico.
+function respostaDoTurno(eventos = [], chatId) {
+  return eventos.filter((e) => e.external_conversation_id === chatId && e.direction === 'outbound' && !e.raw_payload?.flyer_id).at(-1);
 }
 
 function relatorio(textos, r) {
@@ -255,6 +264,9 @@ function relatorio(textos, r) {
   const tetoErro = detalhes.find((d) => typeof d.erro === 'string' && d.erro.startsWith('SIM_TETO_DE_CHAMADAS_ATINGIDO'));
   if (tetoErro) linhas.push('  [teto] ' + tetoErro.erro + ' (aumente com SIM_MAX_CHAMADAS)');
   for (const parte of resumoDoAdaptador(ev.raw_payload || {})) linhas.push('  [diag] ' + parte);
+  const flyer = saida.flyer_delivery;
+  if (flyer) linhas.push('  [flyer] ' + (flyer.flyer_id || '-') + ': ' + (flyer.sent ? 'enviado'
+    : 'não enviado (' + (flyer.skipped || flyer.error || 'sem motivo') + ')'));
   if (['1', 'completo'].includes(process.env.SIM_DETALHE)) for (const [i, c] of r.registro.chamadas.entries()) linhas.push('  [gemini ' + (i + 1) + '] ' + c);
   for (const p of r.pedidos) {
     linhas.push('  [pedido] ' + p.status + ' | ' + p.title + ' | início ' + p.starts_at + (p.metadata?.first_visit ? ' | primeira vez=' + p.metadata.first_visit : '')
@@ -265,4 +277,4 @@ function relatorio(textos, r) {
 }
 
 module.exports = { nome: 'salon', rotas: [], aceita, perfilDaRota, PERFIS: TENANT_PROFILES, IDENTIDADE: TENANT_PROFILES.ic_salon,
-  TABELAS_DA_COPIA, GRAVAVEIS, rodarTurno, relatorio, codigoDoNo, envDoNo, criarHttpRequest, minimoChamadasPorTurno: 2 };
+  TABELAS_DA_COPIA, GRAVAVEIS, rodarTurno, respostaDoTurno, relatorio, codigoDoNo, envDoNo, criarHttpRequest, minimoChamadasPorTurno: 2 };
