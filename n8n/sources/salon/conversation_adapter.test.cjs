@@ -1381,6 +1381,13 @@ test('números que não são valor (hora, data, duração, nome do serviço) nã
   assert.equal(hasPriceCandidate('A 360 fica 110.', services), true);
   assert.equal(hasPriceCandidate('A Máquina 360 sai por R$ 110,00.', services), true);
   assert.equal(hasPriceCandidate('Máquina 360 por 110 reais.', services), true);
+  // O código de um link tem algarismos e não é valor (Gemini real 09/12: sinal de 30% + link do vídeo terminou no aviso da equipe).
+  const video = 'https://www.instagram.com/reel/DX9hJyTB5aY/';
+  assert.equal(hasPriceCandidate('O sinal do Combo Chora Boy é de 30% do valor.\n' + video, services), false);
+  // Um valor fora do link continua indo ao auditor, com ou sem cifra.
+  assert.equal(hasPriceCandidate('O combo fica 135. ' + video, services), true);
+  assert.equal(hasPriceCandidate(video + '\nO combo fica 135.', services), true);
+  assert.equal(hasPriceCandidate('O combo custa R$ 135,00 ' + video, services), true);
 });
 
 test('relatório do auditor que difere só em espaços ou seletor de emoji reconstrói o texto', async () => {
