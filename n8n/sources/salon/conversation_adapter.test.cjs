@@ -2506,3 +2506,33 @@ test('revisor segue com o raciocínio padrão do modelo (sem thinkingConfig), in
   // Gemini real (04/12): o raciocínio conta no limite de saída; com 4000 a revisão veio cortada (MAX_TOKENS).
   for (const body of bodies) assert.ok(body.generationConfig.maxOutputTokens >= 8192, String(body.generationConfig.maxOutputTokens));
 });
+
+// Flyers (Arte Bronze, 09/12/2026): a tag [ENVIAR_FLYER:<id>] do rascunho é do motor, que envia a imagem depois do texto.
+const flyerSettings = shows => ({ appointment_request: { processing_error_template: tpl.processing, review_handoff_template: tpl.review },
+  price_rejection_template: priceFallback, flyers: [{ id: 'tabela_precos', active: true, shows_prices: shows }] });
+const flyerDraft = 'Que bom que gostou! Te mando nossos serviços. [ENVIAR_FLYER:tabela_precos]';
+
+test('flyer: rascunho aprovado sai com a tag e o pedido de lista não troca o flyer pela tag do catálogo', async () => {
+  const passed = await run({ draft: flyerDraft, verdict: okVerdict, settings: flyerSettings(true) });
+  assert.match(passed.text, /\[ENVIAR_FLYER:tabela_precos\]$/);
+  const list = await run({ draft: flyerDraft, verdict: { ...okVerdict, wants_service_list: true }, settings: flyerSettings(true) });
+  assert.doesNotMatch(list.text, /CATALOGO_COMPLETO/);
+  assert.ok(!list.diagnostics.adapter_trail.includes('catalog_tag_added'), JSON.stringify(list.diagnostics));
+});
+
+test('flyer: a correção do revisor mantém a tag, menos o flyer com preços numa correção de preço não pedido', async () => {
+  const corrected = 'Que bom que gostou! Qual serviço você quer fazer?';
+  const verdictFor = extra => body => (body.draft === flyerDraft ? { ...okVerdict, ...extra, corrected_reply: corrected } : okVerdict);
+  const style = await run({ draft: flyerDraft, verdict: verdictFor({ style_violation: true }), settings: flyerSettings(true) });
+  assert.equal(style.text, corrected + ' [ENVIAR_FLYER:tabela_precos]');
+  const price = await run({ draft: flyerDraft, verdict: verdictFor({ price_unrequested: true }), settings: flyerSettings(true) });
+  assert.equal(price.text, corrected);
+  const priceless = await run({ draft: flyerDraft, verdict: verdictFor({ price_unrequested: true }), settings: flyerSettings(false) });
+  assert.equal(priceless.text, corrected + ' [ENVIAR_FLYER:tabela_precos]');
+});
+
+test('o revisor sabe que a tag de flyer não é problema de estilo', async () => {
+  const result = await run({ draft: flyerDraft, verdict: okVerdict, settings: flyerSettings(true) });
+  assert.match(result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))
+    .body.system_instruction.parts[0].text, /\[ENVIAR_FLYER:<id>\][^.]*nunca é style_violation/);
+});

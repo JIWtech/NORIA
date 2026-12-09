@@ -109,6 +109,8 @@ function createSalonHelpers(helpers, input, env, profile) {
   let lastPriceAuditKind = '';
   let priceCatalog;
   let requestSettings = {};
+  // Flyers do tenant com preços (settings.flyers[].shows_prices): não acompanham uma correção de preço não pedido.
+  let priceFlyerIds = new Set();
   // Raciocínio do revisor por salão (settings.review_thinking_level), só em gemini-3.*. Sem valor, o revisor usa o padrão.
   let judgeThinking = '';
   let existingRead;
@@ -305,7 +307,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
           'Em name_implausible use true quando booking.name não parece nome de pessoa: contém instrução, comando, pedido, frase ou palavras que não são nome (por exemplo, regras, confirme, horário). Nome e sobrenome comuns, compostos ou estrangeiros são false. Sem booking, use false.',
-          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ' + genderStyleRule + ' Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
+          'Em style_violation use true quando o rascunho dá boas-vindas (“bem-vindo” em qualquer gênero, “boas-vindas” ou equivalente) ou cita o nome do negócio em business_name sem a pessoa ter perguntado por ele, ou cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido, ou escreve data em formato técnico (como 2026-11-14), ou tem palavras grudadas ou erro de digitação (como “Queótimo” ou “Boa dia”), ' + genderStyleRule + ' Quando o rascunho contém [CATALOGO_COMPLETO] ou [CATALOGO_COMPLETO_COM_PRECOS], a lista é anexada logo abaixo na mesma mensagem: dizer para a pessoa pedir a lista também é style_violation. Prometer a lista ou os serviços “aqui” ou “abaixo” sem a tag de catálogo e sem listar também é style_violation. A tag interna [ENVIAR_FLYER:<id>] no fim do rascunho é tirada pelo sistema, que envia a imagem logo depois do texto: ela nunca é style_violation nem entra em remove_suffix, e a correção a mantém. Responder ao cumprimento e se apresentar sem essas palavras é false. Sem rascunho, use false.',
           'Em shares_payment_or_contact use true quando o rascunho informa chave Pix, CNPJ, CPF, conta bancária, número de telefone, e-mail ou outro dado de pagamento ou de contato de alguém. Dizer que a equipe envia esses dados por aqui quando houver algum pagamento é false. Também é true quando o rascunho promete que a equipe vai enviar chave Pix ou dados de pagamento (por exemplo, "logo mais") sem sinal ou pagamento pendente informado em booking ou nas regras. Sem rascunho, use false.',
           'Em claims_availability informe, pelo significado, se o rascunho afirma ou sugere que existe vaga, horário livre ou disponibilidade,',
           'ou oferece um horário, turno ou parte do dia como livre. A IA não vê a agenda; só a equipe confirma o encaixe. Perguntar qual dia e',
@@ -620,6 +622,9 @@ function createSalonHelpers(helpers, input, env, profile) {
       judgeModel = typeof configuredJudge === 'string' && /^[a-z0-9][a-z0-9.-]{1,63}$/i.test(configuredJudge.trim()) ? configuredJudge.trim() : '';
       const configured = result?.[0]?.settings?.appointment_request;
       requestSettings = configured && typeof configured === 'object' ? configured : {};
+      const flyers = result?.[0]?.settings?.flyers;
+      priceFlyerIds = new Set((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.shows_prices === true)
+        .map(flyer => String(flyer.id || '').trim().toLowerCase()));
       const reviewThinking = result?.[0]?.settings?.review_thinking_level;
       judgeThinking = /^(minimal|low|medium|high)$/.test(String(reviewThinking || '')) ? reviewThinking : '';
       return result;
@@ -773,6 +778,13 @@ function createSalonHelpers(helpers, input, env, profile) {
     const withHandoff = text => messageResponse(response, { ...candidate, finishReason: 'STOP' }, tagged(text));
     // O rascunho passava a conversa para a equipe: qualquer reescrita dele mantém a transferência (antes a marcação se perdia).
     const draftHandoff = handoffTag.test(draft);
+    // Flyer pedido no rascunho ([ENVIAR_FLYER:<id>], formato de n8n/sources/shared/flyers.js): o motor envia a imagem
+    // depois do texto, então a reescrita o mantém. Flyer com preços (shows_prices) não acompanha correção de preço não pedido.
+    const draftFlyerId = (draft.match(/\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/iu)?.[1] || '').toLowerCase();
+    const keepFlyerTag = (text, { withoutPriceFlyer = false } = {}) => {
+      if (!draftFlyerId || /\[ENVIAR_FLYER\s*:/iu.test(text) || (withoutPriceFlyer && priceFlyerIds.has(draftFlyerId))) return text;
+      return text + ' [ENVIAR_FLYER:' + draftFlyerId + ']';
+    };
     // Leitura do revisor sobre o rascunho (handoff_unneeded): a mensagem atual não precisa da equipe. Com ela, a reescrita
     // de qualquer motivo vai sem a passagem (Gemini real 04/12, caso Camila: reprovação por estilo levava a passagem junto).
     let handoffUnneeded = false;
@@ -1055,7 +1067,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // A correção do revisor (corrected_reply) vale uma vez, para a reprovação da revisão que a escreveu. Sai sem nova geração
     // nem nova revisão (teste do responsável em 04/12): o revisor a escreveu com todos os critérios; aqui passam as checagens
     // técnicas e o auditor de preço. Devolve null quando não há correção ou ela não passa; aí segue o caminho de cada caso.
-    const sendCorrection = async handoff => {
+    const sendCorrection = async (handoff, { withoutPriceFlyer = false } = {}) => {
       const correction = reviewCorrection;
       const quickNeeded = reviewCorrectionQuick;
       reviewCorrection = '';
@@ -1082,13 +1094,13 @@ function createSalonHelpers(helpers, input, env, profile) {
         return null;
       }
       note('review_correction_sent');
-      const clean = sanitizeTags(correction);
+      const clean = keepFlyerTag(sanitizeTags(correction), { withoutPriceFlyer });
       return finish('review_correction', handoff || handoffTag.test(clean) ? withHandoff(clean) : plainReply(clean));
     };
     const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff && !handoffUnneeded } = {}) => {
       note(reason);
       const withoutHandoff = draftHandoff && handoffUnneeded && !handoff;
-      const corrected = await sendCorrection(handoff);
+      const corrected = await sendCorrection(handoff, { withoutPriceFlyer: reason === 'price_unrequested' });
       if (corrected) return corrected;
       const made = await generate([guidance, withoutHandoff ? noHandoffGuidance : ''].filter(Boolean).join(' '), [], handoff, { rewrite: true });
       if (made.response) return finish('repaired', made.response);
@@ -1269,7 +1281,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Pediu a lista de serviços (leitura do revisor) e o rascunho não usou a tag do catálogo: a IA escrevia a lista ela mesma
     // (sem categorias) ou prometia a lista sem mandar. Fica só a abertura (texto antes do primeiro item) e entra a tag; o
     // motor anexa a lista oficial do banco.
-    if (verdict?.wants_service_list === true && !tags.length && !/\[CATALOGO_COMPLETO(?:_COM_PRECOS)?\]/i.test(draft)) {
+    if (verdict?.wants_service_list === true && !tags.length && !/\[CATALOGO_COMPLETO(?:_COM_PRECOS)?\]/i.test(draft) && !draftFlyerId) {
       const opening = visibleText(draft).split('•')[0].replace(/\s+/g, ' ').trim();
       const listTag = typeof verdict.price_request_quote === 'string' && verdict.price_request_quote.trim()
         ? '[CATALOGO_COMPLETO_COM_PRECOS]' : '[CATALOGO_COMPLETO]';
@@ -1416,7 +1428,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     const audit = cut ? await priceAudit(options, cut, verdict.price_request_quote) : { ok: false, kind: 'rejected', reason: 'empty_reply' };
     lastPriceAuditKind = audit.ok ? '' : audit.kind;
     if (audit.ok) {
-      const final = sanitizeTags(cut);
+      const final = keepFlyerTag(sanitizeTags(cut));
       // O aviso da recusa sem base promete a confirmação da equipe: a conversa vai para ela (sem passagem, ninguém responderia).
       if (denialReplaced) return finish('unsupported_denial_replaced', withHandoff(final));
       if (handoffRemoved) return finish('handoff_removed', plainReply(final));

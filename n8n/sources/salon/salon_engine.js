@@ -579,6 +579,7 @@ function cleanReplyText(text) {
     .replace(/\[RECLAMACAO\]/gi, '')
     .replace(/\[CATALOGO_COMPLETO\]/gi, '')
     .replace(/\[CATALOGO_COMPLETO_COM_PRECOS\]/gi, '')
+    .replace(/\s*\[ENVIAR_FLYER\s*:[^\]]*\]/gi, '')
 
     // Desescapa Markdown que alguns modelos devolvem como "\*\*" / "\-"
     .replace(/\\([*_`~>#\-\[\]()])/g, '$1')
@@ -2494,6 +2495,14 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
     ...(depositStatus ? ['- Status do agendamento confirmado acima (' + appointments.futureConfirmed.status + '): ' + depositStatus + '.'] : []),
     ...(firstContactGreeting ? ['\nSAUDACAO DE PRIMEIRA VEZ (base da primeira resposta a quem ainda não é cliente, só quando a mensagem for uma abertura genérica ou um pedido para conhecer o negócio; se já trouxer um assunto, responda ao assunto)\n' + firstContactGreeting] : []),
   ].map(line => '\n' + line).join('');
+  // Flyers do tenant (settings.flyers): a IA pede o envio com a tag; o texto de quando enviar vem de cada flyer.
+  const activeFlyers = activeTenantFlyers(settings, tenantSlug);
+  const flyersBlock = activeFlyers.length ? '\n\nFLYERS DISPONIVEIS PARA ENVIO SOB DEMANDA\n'
+    + '- Envie no máximo 1 flyer por resposta e só quando a pessoa pedir a informação que ele mostra; nunca em saudação simples.\n'
+    + '- Para enviar, coloque a tag [ENVIAR_FLYER:<id>] no fim da resposta: o sistema tira a tag e envia a imagem logo depois do texto.\n'
+    + '- Com flyer, mantenha o texto curto e não repita o que a imagem já mostra.\n'
+    + '- Flyers ativos agora:\n' + activeFlyers.map(flyer => '  - ' + flyer.id + ': ' + String(flyer.trigger_hint || flyer.title || flyer.id)).join('\n')
+    : '';
   const openingRule = hasHistory
     ? '- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.'
     : knownClient === true
@@ -2527,7 +2536,7 @@ ${contextualBooking ? '- Aproveite os dados já informados. A presença dos dado
 ESTADO OPERACIONAL
 - Empresa: ${context.tenant.name}
 - Conversa ja possui historico: ${hasHistory ? 'SIM' : 'NAO'}
-- Nome exibido no perfil de quem escreve: ${JSON.stringify(inputJson.contactName || null)} (pista de perfil, não identidade comprovada).${operationalExtras}
+- Nome exibido no perfil de quem escreve: ${JSON.stringify(inputJson.contactName || null)} (pista de perfil, não identidade comprovada).${operationalExtras}${flyersBlock}
 
 CATALOGO RECUPERADO NESTA EXECUCAO
 - Modo: ${catalog.mode || 'desconhecido'}
@@ -3063,14 +3072,55 @@ function flyerDelivery(flyer, supabaseUrl) {
 }
 // <<< shared_flyers
 
-async function sendChannelMessage(context, text, event, catalogPhoto = null, mediaOnly = false) {
-  if (mediaOnly && (!catalogPhoto || String(text || '').trim() || event.ai_provider !== 'sales_core' || event.handoff)) throw new Error('MEDIA_ONLY_DELIVERY_INVALID');
-  if (!turnCommitted || sendAttempted || deliveryConfirmed || turnFinished) throw new Error('TURN_DELIVERY_STATE_INVALID');
+// Credenciais da Evolution do próprio tenant; null quando faltam ou a instância não é a da entrada.
+function tenantEvolutionCredentials() {
   const suffix = tenantEnvSuffix(tenantSlug);
   const base = env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '');
   const key = env('EVOLUTION_API_KEY_' + suffix);
   const instance = env('EVOLUTION_INSTANCE_' + suffix);
-  if (!base || !key || instance !== inputJson.instance) throw new Error('Tenant Evolution credentials unavailable or mismatched');
+  return base && key && instance === inputJson.instance ? { base, key, instance } : null;
+}
+
+// Flyer pedido pela IA ([ENVIAR_FLYER:<id>]): enviado depois do texto já entregue, no máximo uma vez por sessão da
+// conversa. Efeito opcional: uma falha aqui nunca desfaz nem repete a resposta.
+async function sendFlyerMedia(context, flyerId, event, textDelivery) {
+  const flyer = findActiveFlyer(settingsFor(context), tenantSlug, flyerId);
+  if (!flyer) return { sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) };
+  try {
+    const previous = await supabaseGet('/rest/v1/channel_events?select=id&tenant_id=eq.' + encodeFilter(context.tenant.id)
+      + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&service=eq.assistant_flyer'
+      + '&raw_payload->>flyer_id=eq.' + encodeFilter(flyer.id)
+      + '&raw_payload->>conversation_session_id=eq.' + encodeFilter(turn.boundary_id) + '&limit=1');
+    if (Array.isArray(previous) && previous.length) return { sent: false, skipped: 'already_sent_in_session', flyer_id: flyer.id };
+    const evolution = tenantEvolutionCredentials();
+    if (!evolution) return { sent: false, skipped: 'credentials_unavailable', flyer_id: flyer.id };
+    const delivery = flyerDelivery(flyer, env('SUPABASE_URL'));
+    const sent = await httpJson('POST', evolution.base + '/message/sendMedia/' + encodeFilter(evolution.instance),
+      { apikey: evolution.key, 'Content-Type': 'application/json' },
+      { number: chatId, mediatype: 'image', mimetype: delivery.mimeType, caption: delivery.caption, media: delivery.url, fileName: delivery.fileName });
+    const id = sent?.key?.id || sent?.message?.key?.id || sent?.id;
+    if (!id) throw new Error('Provider response did not contain message ID');
+    await supabasePost('/rest/v1/channel_events', {
+      tenant_id: context.tenant.id, tenant_slug: tenantSlug, channel_type: 'whatsapp',
+      external_conversation_id: chatId, external_message_id: String(id), direction: 'outbound',
+      sender_type: 'assistant', message_text: delivery.caption, contact_name: turn.messages.at(-1)?.name || firstName,
+      service: 'assistant_flyer', stage: event.stage, handoff: Boolean(event.handoff), ai_provider: 'assistant_flyer',
+      delivery_status: 'sent', response_text: null,
+      raw_payload: { flyer_id: flyer.id, conversation_session_id: turn.boundary_id, triggered_by_message_id: textDelivery?.id || null,
+        media: { ...delivery.media, origin: 'assistant' } },
+    });
+    return { sent: true, id: String(id), flyer_id: flyer.id };
+  } catch (error) {
+    return { sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) };
+  }
+}
+
+async function sendChannelMessage(context, text, event, catalogPhoto = null, mediaOnly = false) {
+  if (mediaOnly && (!catalogPhoto || String(text || '').trim() || event.ai_provider !== 'sales_core' || event.handoff)) throw new Error('MEDIA_ONLY_DELIVERY_INVALID');
+  if (!turnCommitted || sendAttempted || deliveryConfirmed || turnFinished) throw new Error('TURN_DELIVERY_STATE_INVALID');
+  const evolution = tenantEvolutionCredentials();
+  if (!evolution) throw new Error('Tenant Evolution credentials unavailable or mismatched');
+  const { base, key, instance } = evolution;
   const boundary = await supabaseGet('/rest/v1/channel_events?select=id&tenant_slug=eq.' + encodeFilter(tenantSlug)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
     + '&or=(service.eq.conversation_closed,ai_provider.eq.conversation_closed,ai_provider.eq.conversation_reset)'
@@ -3991,6 +4041,8 @@ async function runTurn() {
       event.service = 'atendimento_humano';
     }
   }
+  // Flyer pedido pela IA: lido antes de a passagem à equipe trocar o texto, e enviado depois da resposta.
+  const requestedFlyerId = extractFlyerTag(responseText);
   if (event.raw_payload.explicit_handoff && ['update', 'cancel'].includes(requestAction?.kind)) {
     responseText = sessionHandoffMessage(context);
     preserveLiteralReply = true;
@@ -4022,7 +4074,7 @@ async function runTurn() {
   if (salonAdapter) Object.assign(event.raw_payload, salonAdapter);
   // Quais marcações a IA devolveu (sem o texto), para diagnosticar o turno depois.
   event.raw_payload.reply_actions = { human_requested: Boolean(actions.humanRequested), complaint: Boolean(actions.complaint),
-    appointment_tag: requestAction ? requestAction.kind : (tag ? 'legacy_create' : null), text_empty: !clean };
+    appointment_tag: requestAction ? requestAction.kind : (tag ? 'legacy_create' : null), flyer_requested: requestedFlyerId, text_empty: !clean };
   // Resposta só com marcações: nunca envia texto vazio (a Evolution recusa com 400 e a pessoa fica sem resposta).
   if (!clean) {
     if (!event.handoff) throw new Error('EMPTY_CUSTOMER_REPLY');
@@ -4031,8 +4083,10 @@ async function runTurn() {
   event.raw_payload.catalog_lookup = { count: catalog.matches.length, mode: catalog.mode };
   await saveEvent(event);
   const sent = await sendChannelMessage(context, clean, event);
+  const flyerResult = sent?.sent === true && requestedFlyerId ? await sendFlyerMedia(context, requestedFlyerId, event, sent) : null;
   await complete('done');
-  return { ok: true, ...sent, appointment_id: creation?.appointment?.id || null, grouped: turn.messages.length };
+  return { ok: true, ...sent, ...(flyerResult ? { flyer_delivery: flyerResult } : {}),
+    appointment_id: creation?.appointment?.id || null, grouped: turn.messages.length };
 }
 
 try {

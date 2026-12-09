@@ -29,8 +29,8 @@ const open = {
 
 async function run({ response = CREATE, request = mode, extra = {}, appointments = [], history = [], texts = ['Quero marcar'],
   rpcError = null, suppression = {}, boundary = null, replaceBeforeWrite = null, oneOpenIndex = false, followUp,
-  contentTypes = [], phoneCandidates = [], knownContacts = [] } = {}) {
-  const calls = [], events = [], rpc = [], posted = [], patched = [];
+  contentTypes = [], phoneCandidates = [], knownContacts = [], flyerSentBefore = false, mediaFails = false } = {}) {
+  const calls = [], events = [], rpc = [], posted = [], patched = [], media = [];
   let sent = 0, sentText = '', generations = 0;
   const input = {
     tenant_id: 't-salon', tenant_slug: 'salon', remoteJid: CHAT, instance: 'salon',
@@ -50,6 +50,10 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
   if (request) settings.appointment_request = request;
   const httpRequest = async ({ method, url, body }) => {
     const u = new URL(url); calls.push({ method, url, body });
+    if (u.hostname === 'evo.test' && u.pathname.startsWith('/message/sendMedia/')) {
+      if (mediaFails) throw new Error('Request failed with status code 500');
+      media.push(body); return { key: { id: 'media-1' } };
+    }
     if (u.hostname === 'evo.test') { sent++; sentText = body.text; return { key: { id: 'sent-1' } }; }
     if (u.hostname === 'generativelanguage.googleapis.com') {
       const text = Array.isArray(response) ? response[generations++] : response;
@@ -88,6 +92,7 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
     if (table === 'tenant_service_catalog' || table === 'search_tenant_service_catalog') return services;
     if (table === 'channel_events') {
       if (method === 'PATCH' || method === 'POST') { events.push(body); return [{ id: 'out' }]; }
+      if (u.searchParams.get('service') === 'eq.assistant_flyer') return flyerSentBefore ? [{ id: 'flyer-antes' }] : [];
       if (u.searchParams.get('or') === '(ai_provider.is.null,ai_provider.neq.buffer)') return [...history];
       if (boundary && u.searchParams.get('or')?.includes('service.eq.conversation_closed')) return [boundary];
       return [];
@@ -138,7 +143,7 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
   const helpers = followUp === undefined ? { httpRequest } : { httpRequest, salonCreationFollowUp: () => followUp };
   const result = await execute.call({ helpers }, input, environment, {}, () => usage);
   const prompt = JSON.stringify(calls.find(c => c.url.includes('generateContent'))?.body || {});
-  return { result: result.json, calls, events, rpc, posted, patched, sent, sentText, prompt };
+  return { result: result.json, calls, events, rpc, posted, patched, sent, sentText, prompt, media };
 }
 
 const contextual = { ...mode, team_review_control: 'manual_reply', reply_mode: 'contextual',
@@ -526,6 +531,58 @@ test('sem saudação de primeira vez configurada nada muda: sem consulta de clie
   assert.doesNotMatch(r.prompt, /Cliente ja conhecida|SAUDACAO DE PRIMEIRA VEZ/);
   assert.match(r.prompt, /Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta/);
   assert.equal(r.rpc.some(c => ['magia_exclusion_phone_candidates', 'contacts_known_client'].includes(c.name)), false);
+});
+
+// Flyers sob demanda (settings.flyers): a IA pede com a tag e o motor envia a imagem depois do texto.
+const flyers = [
+  { id: 'tabela_precos', active: true, title: 'Tabela de preços', trigger_hint: 'quando pedirem preços', storage_bucket: 'product-catalog',
+    storage_path: 'salon/flyers/tabela.jpg', mime_type: 'image/jpeg', caption: 'Tabela de dezembro', shows_prices: true },
+  { id: 'antigo', active: true, title: 'Antigo', storage_bucket: 'product-catalog', storage_path: 'salon/flyers/antigo.jpg',
+    valid_until: '2020-01-01T00:00:00Z' },
+  { id: 'outro_tenant', active: true, title: 'Outro', storage_bucket: 'product-catalog', storage_path: 'outro/flyers/x.jpg' },
+];
+const PRICE_REPLY = 'Te mando a tabela! [ENVIAR_FLYER:tabela_precos]';
+
+test('flyer pedido pela IA: texto sem a tag e a imagem logo depois, registrada como assistant_flyer', async () => {
+  const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers } });
+  assert.equal(r.sentText, 'Te mando a tabela!');
+  assert.equal(r.media.length, 1);
+  assert.equal(r.media[0].media, 'https://db.test/storage/v1/object/public/product-catalog/salon/flyers/tabela.jpg');
+  assert.equal(r.media[0].caption, 'Tabela de dezembro');
+  assert.equal(r.result.flyer_delivery.sent, true);
+  const flyerEvent = r.events.find(e => e.service === 'assistant_flyer');
+  assert.equal(flyerEvent.raw_payload.flyer_id, 'tabela_precos');
+  assert.equal(flyerEvent.raw_payload.media.origin, 'assistant');
+  assert.equal(r.events.find(e => e.raw_payload?.reply_actions)?.raw_payload.reply_actions.flyer_requested, 'tabela_precos');
+});
+
+test('o prompt lista só os flyers ativos, válidos e do próprio tenant', async () => {
+  const r = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers } });
+  assert.match(r.prompt, /FLYERS DISPONIVEIS PARA ENVIO SOB DEMANDA/);
+  assert.match(r.prompt, /tabela_precos: quando pedirem preços/);
+  assert.doesNotMatch(r.prompt, /antigo:|outro_tenant:/);
+  const none = await run({ request: mode, texts: ['Oi'], response: 'Oi!' });
+  assert.doesNotMatch(none.prompt, /FLYERS DISPONIVEIS/);
+});
+
+test('flyer não sai duas vezes na mesma sessão, nem se for desconhecido ou vencido', async () => {
+  const again = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers }, flyerSentBefore: true });
+  assert.equal(again.media.length, 0);
+  assert.equal(again.result.flyer_delivery.skipped, 'already_sent_in_session');
+  for (const id of ['antigo', 'outro_tenant', 'nao_existe']) {
+    const r = await run({ request: mode, texts: ['Quanto custa?'], response: 'Segue! [ENVIAR_FLYER:' + id + ']', extra: { flyers } });
+    assert.equal(r.media.length, 0, id);
+    assert.equal(r.result.flyer_delivery.skipped, 'inactive_or_unknown_flyer', id);
+    assert.equal(r.sentText, 'Segue!', id);
+  }
+});
+
+test('falha no envio do flyer não desfaz a resposta já entregue', async () => {
+  const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers }, mediaFails: true });
+  assert.equal(r.result.ok, true);
+  assert.equal(r.sent, 1);
+  assert.equal(r.result.flyer_delivery.sent, false);
+  assert.match(r.result.flyer_delivery.error, /500/);
 });
 
 test('cancelamento sem o nome da pessoa na tag nunca cancela (regressão Gemini real: cancelou a namorada ao desistir da mãe)', async () => {

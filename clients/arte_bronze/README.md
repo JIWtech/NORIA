@@ -23,6 +23,7 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`02_desligar.sql`](02_desligar.sql) | Desliga a IA e a origem de ingress, sem apagar dados. |
 | [`11_saudacao_e_sinal_v25.sql`](11_saudacao_e_sinal_v25.sql) | v2.5, aplicada em 09/12: saudação de primeira vez (`first_contact_greeting`), cliente conhecida, sinal em 3 etapas (`appointment_request.deposit_after_availability` e `deposit_request_template`). |
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
+| [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Não aplicada.** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Aplicar antes de publicar o motor do repositório. |
 | [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.6. |
 
 ## v2.5 e v2.6 (09/12/2026)
