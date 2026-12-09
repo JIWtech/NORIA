@@ -113,7 +113,11 @@ test('primeira resposta se apresenta mesmo com assunto; o aviso de passagem não
 // apresentação. O motor só falava da abertura quando havia histórico; agora diz também quando é a primeira resposta e
 // remete ao prompt, que continua dono do que a abertura diz.
 test('motor marca a primeira resposta da conversa e remete à abertura do prompt; com histórico, sem saudação', () => {
-  assert.match(engine, /\$\{hasHistory\s*\?\s*'- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto\.'\s*:\s*'- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto\.'\}/);
+  // Desde 09/12 a regra fica em openingRule: com saudação de primeira vez configurada, a primeira resposta distingue cliente
+  // já conhecida de cliente nova; sem ela (knownClient null) sai a mesma frase de antes.
+  assert.match(engine, /const openingRule = hasHistory\s*\?\s*'- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto\.'/);
+  assert.match(engine, /:\s*'- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto\.';/);
+  assert.match(engine, /^\$\{openingRule\}$/m);
   assert.doesNotMatch(engine, /Se a conversa já possui histórico, não abra/);
   assert.doesNotMatch(engine, /apresente-se|integrante mais nova/, 'o conteúdo da apresentação é do prompt');
 });
