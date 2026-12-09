@@ -28,7 +28,21 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 
 ## v2.5 e v2.6 (09/12/2026)
 
-A v2.5 e a v2.6 foram feitas e publicadas fora do repositório, a partir do pacote `arte_bronze_workflows_publicados_2026-12-08` na Área de Trabalho. Em produção ficaram os workflows `s8PSiFqzw3mMfrjG` (`dacba387`) e `3N5oN6sxtir9lFrA` (`c6871f83`), os SQLs 11 e 12, os 4 flyers no bucket `product-catalog` (`arte_bronze/flyers/`) e 6.927 contatos da agenda da Thaís em `contacts.metadata.known_client = true` (`source_channel = 'vcf_import'`). O código foi portado para as fontes do repositório em 09/12, de forma genérica: cada recurso só liga quando a configuração do tenant pede. Até a próxima publicação, o repositório e a produção diferem nesses dois workflows.
+A v2.5 e a v2.6 foram feitas e publicadas fora do repositório, a partir do pacote `arte_bronze_workflows_publicados_2026-12-08` na Área de Trabalho. Em produção ficaram os workflows `s8PSiFqzw3mMfrjG` (`dacba387`) e `3N5oN6sxtir9lFrA` (`c6871f83`), os SQLs 11 e 12, os 4 flyers no bucket `product-catalog` (`arte_bronze/flyers/`) e 6.927 contatos da agenda da Thaís em `contacts.metadata.known_client = true` (`source_channel = 'vcf_import'`). O código foi portado para as fontes do repositório em 09/12, de forma genérica: cada recurso só liga quando a configuração do tenant pede.
+
+**Publicação do repositório (09/12/2026, 17:28–17:33 UTC).** Com a SQL 13 aplicada, o motor de salão do repositório substituiu o do pacote, com `scripts/publish_exports_by_id.cjs` (backups e recibos em `.local/deploy_backups/`):
+
+| Workflow | Versão anterior → nova | O que mudou |
+| --- | --- | --- |
+| Arte Bronze `s8PSiFqzw3mMfrjG` | `dacba387` → `42aa22e7` | Nó `CORE \| Motor conversacional` |
+| Roteador `3N5oN6sxtir9lFrA` | `c6871f83` → `3181fb83` | Só o nó `Executar Comando1` (`--nodes`) |
+| I&C Salon `yxdKP0PeskDMUFSo` | `607ef1fd` → `8d0a9f2e` | Nó `CORE \| Motor conversacional` |
+| Rharo `dH6kDxJtiAIKjK0r` | `90bc7676` → `8a3f63a3` | Nó `CORE \| Motor conversacional` |
+
+- A correção do Ian de 06/12 (`4320bc3`, auditor de preço só com algarismo que pode ser valor) já estava no ar e faltava no `dev` local. Ela foi trazida antes, no `ac812e8`.
+- Antes de publicar, o Gemini real testou o reenvio do endereço, um turno com "máquina 360, amanhã umas 9" e um pedido de preço no I&C Salon e na Rharo. Depois, o código ativo ficou igual ao export local nos três salões, sem execução com erro.
+- Ficaram fora, por serem de outras frentes: o nó `Processar Mensagens de Agendamento` e a mudança em `Registrar Mensagem na Fila` do roteador, e o motor do CORE `mlKNPv862H2g3Gap`.
+- Rollback: restaurar no n8n o backup de cada workflow em `.local/deploy_backups/2026-12-09T17-29-47-121Z` (Arte Bronze), `2026-12-09T17-30-00-205Z` (roteador) e `2026-12-09T17-33-07-915Z` (I&C Salon e Rharo). A SQL 13 tem rollback próprio.
 
 ## Ativação
 
