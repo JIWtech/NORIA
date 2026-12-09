@@ -12,6 +12,8 @@ const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 
   'media_notice', 'supabase_rest', 'conversation_history', 'appointment_state',
   'appointment_request', 'appointment_booking', 'catalog', 'gemini_usage',
   'channel_events', 'session_recall', 'turn_audio', 'turn_queue'];
+// Módulos do motor de salão e do roteador de comandos (n8n/code/command_router.js), fora do motor CORE.
+const SALON_ROUTER_SHARED_MODULES = ['flyers'];
 
 function projectSharedRegion(code, name, source) {
   const start = '// >>> shared_' + name, end = '// <<< shared_' + name;
@@ -21,4 +23,4 @@ function projectSharedRegion(code, name, source) {
   return code.slice(0, from) + start + '\n' + source.trimEnd() + '\n' + end + code.slice(to + end.length);
 }
 
-module.exports = { ENGINE_SHARED_MODULES, projectSharedRegion };
+module.exports = { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES, projectSharedRegion };

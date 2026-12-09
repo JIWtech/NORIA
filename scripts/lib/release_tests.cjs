@@ -11,7 +11,7 @@ const names = ['turn_transient_failures', 'genesis_service_authority', 'catalog_
   'noria_extension_semantics', 'noria_engine_subworkflow', 'noria_tenant_extension', 'noria_nubia_route',
   'nubia_extension_v2', 'noria_services_pipeline', 'booking_authorization', 'noria_primary_dialogue',
   'core_commercial_boundary', 'primary_response_boundary', 'core_unavailable_media', 'noria_document_identity',
-  'sales_followup_database_policy', 'core_ext_contract_guards', 'semantic_courtesy', 'ad_vehicle_and_repeated_question', 'audio_batch_limit', 'media_notice', 'ad_inventory_candidates', 'observability_diagnostics', 'genesis_sale_mileage', 'follow_up_closure', 'ingress_landline_commercial', 'technical_hold_handoff', 'pending_conversation_fixes', 'semantic_contact_ignore_rpc', 'post_release_incidents', 'select_core_burst', 'ad_referral_multiline', 'ad_vehicle_presumed', 'stale_message_guard', 'ingress_rejection_log', 'appointment_request_core', 'appointment_request_commands', 'manual_reply_sender',
+  'sales_followup_database_policy', 'core_ext_contract_guards', 'semantic_courtesy', 'ad_vehicle_and_repeated_question', 'audio_batch_limit', 'media_notice', 'ad_inventory_candidates', 'observability_diagnostics', 'genesis_sale_mileage', 'follow_up_closure', 'ingress_landline_commercial', 'technical_hold_handoff', 'pending_conversation_fixes', 'semantic_contact_ignore_rpc', 'post_release_incidents', 'select_core_burst', 'ad_referral_multiline', 'ad_vehicle_presumed', 'stale_message_guard', 'ingress_rejection_log', 'appointment_request_core', 'appointment_request_commands', 'confirm_payment_core', 'manual_reply_sender',
   'release_test_inventory', 'genesis_financing_silence', 'p0_financing_contract', 'noria_financing_collection'];
 
 const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pin_interruption.cjs',
@@ -62,7 +62,7 @@ const outsideRelease = Object.fromEntries([
     'live_gemini_p0', 'no_conversational_regex_nubia_salon', 'p0_catalog_hotfix', 'raphael_financing_p0_repro', 'salon_calendario_e_revisor',
     'salon_holiday_hours', 'salon_multi_request', 'salon_slot_proposal_router', 'whatsapp_core', 'whatsapp_media', 'whatsapp_sales']
     .map(name => [name, GEMINI]),
-  ...['broadcast_worker', 'cancel_appointment_echo', 'capture_manual_echo', 'confirm_payment_core', 'genesis_images_integration',
+  ...['broadcast_worker', 'cancel_appointment_echo', 'capture_manual_echo', 'genesis_images_integration',
     'manual_reply_attachment', 'noria_ignore_reactions', 'p0_v2_1_28_ledger_integration', 'panel_loading_ui', 'product_catalog_load',
     'sales_ui', 'sync_contact_lid', 'whatsapp_avatar_refresh', 'whatsapp_connection_commands', 'whatsapp_media_atomic_confirmation',
     'whatsapp_media_ingestion']

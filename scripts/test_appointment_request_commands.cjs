@@ -64,7 +64,7 @@ test('mensagem manual no WhatsApp durante a confirmação ainda é registrada', 
 });
 
 async function run({ command = 'confirm_appointment_request', status = 'pending_confirmation', starts = FUTURE, chat = 'chat', member = true, race = false, failSend = false,
-  metadata = {}, config = request, conflicts = [], payload = {} } = {}) {
+  metadata = {}, config = request, conflicts = [], payload = {}, settings = {} } = {}) {
   const row = { id: 'appt', tenant_id: 'salon-id', channel_type: 'whatsapp', external_conversation_id: chat, status, starts_at: starts, contact_name: 'Maria Silva',
     metadata: { services: ['Corte', 'Escova'], request_version: 2, ...metadata }, updated_at: '2026-11-06T10:00:00Z' };
   let sends = 0, sentText = '';
@@ -75,7 +75,7 @@ async function run({ command = 'confirm_appointment_request', status = 'pending_
     if (table === 'user') return { id: 'owner', email: 'owner@example.test' };
     if (table === 'tenants') return [{ id: 'salon-id', slug: 'salon', status: 'active' }];
     if (table === 'tenant_members') return member ? [{ role: 'owner', status: 'active' }] : [];
-    if (table === 'tenant_settings') return [{ timezone: 'America/Sao_Paulo', settings: { whatsapp_processing_mode: 'conversation_core_v1', ...(config ? { appointment_request: config } : {}) } }];
+    if (table === 'tenant_settings') return [{ timezone: 'America/Sao_Paulo', settings: { whatsapp_processing_mode: 'conversation_core_v1', ...settings, ...(config ? { appointment_request: config } : {}) } }];
     if (table === 'magia_appointment_request_conflicts') { assert.equal(body.p_tenant, 'salon-id'); return conflicts; }
     if (table === 'appointments') {
       assert.equal(u.searchParams.get('tenant_id'), 'eq.salon-id');
@@ -259,5 +259,57 @@ for (const [label, router] of routers) {
     const r = await run({ config: { ...request, confirmation_template: 'Oi {apelido}' } });
     assert.equal(r.result.ok, false);
     assert.equal(r.sends, 0);
+  });
+
+  // Sinal em 3 etapas (Arte Bronze, 09/12/2026): confirmar a vaga pede o sinal; o confirm_payment_signal confirma.
+  const deposit = { ...request, deposit_after_availability: true,
+    deposit_request_template: 'Vaga disponível para *{servicos}* no dia *{data}*, às *{hora}* ({nome}). Sinal: R$ 20,00. Pix: 21 99999-0000.' };
+  test(label + ': sinal em 3 etapas envia o pedido de sinal literal e deixa o agendamento aguardando sinal', async () => { use();
+    const r = await run({ config: deposit });
+    assert.equal(r.result.ok, true, JSON.stringify(r.result));
+    assert.equal(r.sends, 1);
+    assert.match(r.sentText, /^Vaga disponível para \*Corte e Escova\* no dia \*[^*]+\*, às \*10:00\* \(Maria Silva\)\. Sinal: R\$ 20,00\. Pix: 21 99999-0000\.$/);
+    assert.equal(r.row.status, 'pending_payment');
+    assert.equal(r.row.metadata.deposit_request_message_id, 'sent-1');
+    assert.equal(r.row.metadata.availability_confirmed_by, 'owner');
+    assert.equal('confirmed_at' in r.row.metadata, false);
+    const event = r.events.at(-1);
+    assert.deepEqual([event.service, event.stage, event.handoff, event.raw_payload.message_source],
+      ['appointment_deposit_requested', 'Aguardando sinal', false, 'deposit_template_literal']);
+  });
+
+  test(label + ': sinal em 3 etapas: confirmar de novo com sinal pendente ou informado não reenvia', async () => { use();
+    for (const status of ['pending_payment', 'payment_reported']) {
+      const r = await run({ config: deposit, status });
+      assert.equal(r.result.ok, true);
+      assert.equal(r.result.already_confirmed, true);
+      assert.equal(r.sends, 0);
+    }
+  });
+
+  test(label + ': sinal em 3 etapas sem modelo do pedido de sinal não envia nada', async () => { use();
+    const r = await run({ config: { ...deposit, deposit_request_template: '  ' } });
+    assert.equal(r.result.ok, false);
+    assert.match(r.result.error, /pedido de sinal/);
+    assert.equal(r.sends, 0);
+    assert.equal(r.row.status, 'pending_confirmation');
+  });
+
+  test(label + ': recusar o horário não usa o pedido de sinal', async () => { use();
+    const r = await run({ command: 'reject_appointment_slot', config: deposit });
+    assert.equal(r.result.ok, true, JSON.stringify(r.result));
+    assert.equal(r.sentText, 'Maria Silva, esse horário não está disponível. Qual outro fica bom?');
+    assert.equal(r.row.status, 'cancelled');
+  });
+
+  test(label + ': flyer do pedido de sinal (deposit_request_flyer_id) sai depois do texto, sem travar a IA', async () => { use();
+    const flyers = [{ id: 'dados_pix', active: true, storage_bucket: 'product-catalog', storage_path: 'salon/flyers/pix.jpg', mime_type: 'image/jpeg' }];
+    const r = await run({ config: { ...deposit, deposit_request_flyer_id: 'dados_pix' }, settings: { flyers } });
+    assert.equal(r.result.ok, true, JSON.stringify(r.result));
+    assert.equal(r.sends, 2);
+    assert.equal(r.result.flyer_delivery.sent, true);
+    const flyerEvent = r.events.at(-1);
+    assert.deepEqual([flyerEvent.service, flyerEvent.stage, flyerEvent.handoff], ['operator_flyer', 'Aguardando sinal', false]);
+    assert.equal(flyerEvent.raw_payload.media.storagePath, 'salon/flyers/pix.jpg');
   });
 }

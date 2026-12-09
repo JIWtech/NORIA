@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ENGINE_SHARED_MODULES } = require('./lib/shared_regions.cjs');
+const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES } = require('./lib/shared_regions.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
@@ -57,11 +57,13 @@ test('cada região compartilhada é igual ao módulo canônico', () => {
 
 test('os dois motores projetam os mesmos módulos compartilhados', () => {
   const names = file => regions(read(file)).map(region => region.name).sort();
-  assert.deepEqual(names(SALON), [...ENGINE_SHARED_MODULES].sort());
+  assert.deepEqual(names(SALON), [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES].sort());
+  assert.deepEqual(names('n8n/code/command_router.js'), [...SALON_ROUTER_SHARED_MODULES].sort());
   assert.deepEqual(names(CORE), [...ENGINE_SHARED_MODULES, ...CORE_ONLY_REGIONS].sort());
-  for (const name of ENGINE_SHARED_MODULES) {
+  const all = [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...CORE_ONLY_REGIONS];
+  for (const name of [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES]) {
     assert.ok(fs.existsSync(path.join(root, 'n8n/sources/shared', name + '.js')), 'módulo ausente: ' + name);
-    for (const other of [...ENGINE_SHARED_MODULES, ...CORE_ONLY_REGIONS]) {
+    for (const other of all) {
       if (other !== name) assert.ok(!other.startsWith(name), `shared_${name} é prefixo de shared_${other}`);
     }
   }

@@ -262,6 +262,92 @@ async function main(helpers) {
     return String((Array.isArray(rows) ? rows[0]?.timezone : '') || 'America/Sao_Paulo');
   }
 
+// >>> shared_flyers
+// Flyers do tenant (settings.flyers, 09/12/2026): imagens do Storage que a IA envia sob demanda, com a tag
+// [ENVIAR_FLYER:<id>], ou que o painel envia em etapas do agendamento (payment.confirmation_flyer_id e
+// appointment_request.deposit_request_flyer_id). Projetado pelo build no motor de salão e no roteador de comandos; edite
+// aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs). Não lê nada do motor nem do roteador: tudo vem por
+// parâmetro.
+const FLYER_STORAGE_BUCKET = 'product-catalog';
+const FLYER_ID_PATTERN = /^[a-z0-9_]{2,64}$/;
+const FLYER_TAG_PATTERN = /\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/i;
+
+function normalizeFlyerId(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+// Limite de validade: null quando não há, false quando a data é inválida.
+function flyerDateLimit(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? false : date;
+}
+
+// Utilizável agora: ativo, id válido, imagem do próprio tenant no bucket público do catálogo e dentro da validade.
+// Validade com data inválida tira o flyer: uma tabela de preços nova não pode sair antes da hora.
+function flyerIsUsable(flyer, tenantSlug, now) {
+  if (!flyer || typeof flyer !== 'object' || flyer.active !== true) return false;
+  if (!FLYER_ID_PATTERN.test(normalizeFlyerId(flyer.id))) return false;
+  if (flyer.storage_bucket !== FLYER_STORAGE_BUCKET) return false;
+  const storagePath = String(flyer.storage_path || '').trim();
+  if (!tenantSlug || !storagePath || storagePath.includes('..') || !storagePath.startsWith(tenantSlug + '/')) return false;
+  if (flyer.mime_type && !/^image\//i.test(String(flyer.mime_type))) return false;
+  const from = flyerDateLimit(flyer.valid_from), until = flyerDateLimit(flyer.valid_until);
+  if (from === false || until === false) return false;
+  return !(from && now < from) && !(until && now > until);
+}
+
+function activeTenantFlyers(settings, tenantSlug, now = new Date()) {
+  const list = settings && Array.isArray(settings.flyers) ? settings.flyers : [];
+  return list.filter(flyer => flyerIsUsable(flyer, tenantSlug, now))
+    .map(flyer => ({ ...flyer, id: normalizeFlyerId(flyer.id), storage_path: String(flyer.storage_path).trim() }));
+}
+
+function findActiveFlyer(settings, tenantSlug, flyerId, now = new Date()) {
+  const id = normalizeFlyerId(flyerId);
+  if (!id) return null;
+  return activeTenantFlyers(settings, tenantSlug, now).find(flyer => flyer.id === id) || null;
+}
+
+function extractFlyerTag(text) {
+  const match = String(text || '').match(FLYER_TAG_PATTERN);
+  return match ? match[1].toLowerCase() : null;
+}
+
+// URL pública e dados do envio. `media` segue o formato de mídia dos eventos do painel; quem envia acrescenta a origem.
+function flyerDelivery(flyer, supabaseUrl) {
+  const base = String(supabaseUrl || '').replace(/\/+$/, '');
+  const url = base + '/storage/v1/object/public/' + flyer.storage_bucket + '/'
+    + flyer.storage_path.split('/').map(encodeURIComponent).join('/');
+  const mimeType = String(flyer.mime_type || 'image/jpeg').trim();
+  const fileName = String(flyer.file_name || (flyer.id + '.jpg')).trim();
+  const caption = String(flyer.caption || '').trim();
+  return { url, mimeType, fileName, caption, media: { kind: 'image', category: 'image', status: 'stored', verified: true,
+    bucket: flyer.storage_bucket, storagePath: flyer.storage_path, url, mimeType, fileName, caption } };
+}
+// <<< shared_flyers
+
+  // Flyer de uma etapa do agendamento (sinal pedido ou confirmado), enviado depois do texto. A etapa já foi gravada:
+  // uma falha aqui não desfaz nada e volta em flyer_delivery para o painel.
+  async function sendConfiguredFlyer({ settings, flyerId, row, commandId, stage, handoff }) {
+    const flyer = findActiveFlyer(settings, tenantSlug, flyerId);
+    if (!flyer) return { sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) };
+    const delivery = flyerDelivery(flyer, supabaseConfig().supabaseUrl);
+    try {
+      const sent = await sendWhatsAppMedia(evolution, externalConversationId,
+        { category: 'image', mimeType: delivery.mimeType, fileName: delivery.fileName }, delivery.url, delivery.caption);
+      if (!sent.messageId) throw new Error('Evolution nao retornou identificador do flyer');
+      const saved = await recordSentEvent({ tenant_id: tenant.id, tenant_slug: tenantSlug, channel_type: normalizedChannel,
+        external_conversation_id: externalConversationId, external_message_id: sent.messageId, direction: 'outbound', sender_type: 'system',
+        contact_name: row.contact_name || 'Contato', message_text: delivery.caption, service: 'operator_flyer', stage, handoff,
+        response_text: null, ai_provider: 'operator_flyer', sent_by_user: user.email || user.id, delivery_status: 'sent', command_id: commandId,
+        raw_payload: { flyer_id: flyer.id, appointment_id: row.id, media: { ...delivery.media, origin: 'operator' } } });
+      return { sent: true, id: sent.messageId, flyer_id: flyer.id, ...eventWarning(saved) };
+    } catch (error) {
+      return { sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) };
+    }
+  }
+
   // Parsing técnico dos campos estruturados devolvidos pelo Gemini (não analisa prosa).
   function normalizeTimeField(value) {
     const match = /^(\d{1,2})(?:[:h](\d{2})?)?h?$/.exec(String(value || '').toLowerCase().replace(/\s+/g, ''));
@@ -704,8 +790,16 @@ async function main(helpers) {
     if (!row || row.channel_type !== normalizedChannel || row.external_conversation_id !== externalConversationId) {
       throw new Error('Agendamento nao pertence a esta conversa/canal');
     }
-    if (isConfirm && row.status === 'confirmed') return { ok: true, command, already_confirmed: true, appointment: row };
+    // Sinal em 3 etapas (appointment_request.deposit_after_availability): confirmar a vaga envia o pedido de sinal
+    // (deposit_request_template, literal) e deixa o agendamento em pending_payment; o confirm_payment_signal confirma.
+    const depositAfterAvailability = isConfirm && config.deposit_after_availability === true;
+    if (isConfirm && (row.status === 'confirmed' || (depositAfterAvailability && ['pending_payment', 'payment_reported'].includes(row.status)))) {
+      return { ok: true, command, already_confirmed: true, appointment: row };
+    }
     if (row.status !== 'pending_confirmation') throw new Error('Este pedido nao esta mais aguardando confirmacao');
+    if (depositAfterAvailability && !String(config.deposit_request_template || '').trim()) {
+      throw new Error('Modelo do pedido de sinal nao configurado. Revise a configuracao do pedido.');
+    }
     const metadata = row.metadata || {};
     if (!isConfirm && payload.proposal_resolution !== undefined) {
       const resolution = String(payload.proposal_resolution || '');
@@ -790,23 +884,30 @@ async function main(helpers) {
     const finish = async (claimedMetadata, state, messageId, text) => {
       const now = new Date().toISOString();
       const { confirmation_echo_text: _echoText, ...settledMetadata } = claimedMetadata;
-      const done = messageRef => ({ ...settledMetadata, confirmation_state: 'sent', confirmation_message_id: messageRef,
-        ...(claimedMetadata.confirmation_action === 'confirm' ? { confirmed_by: user.id, confirmed_at: now }
-          : { cancel_reason: 'slot_rejected', cancelled_by: user.id, cancelled_at: now }) });
       const isConfirmAction = claimedMetadata.confirmation_action === 'confirm';
+      const isDepositStep = isConfirmAction && depositAfterAvailability;
+      const done = messageRef => ({ ...settledMetadata, confirmation_state: 'sent', confirmation_message_id: messageRef,
+        ...(isDepositStep ? { deposit_requested_at: now, deposit_request_message_id: messageRef, availability_confirmed_by: user.id, availability_confirmed_at: now }
+          : isConfirmAction ? { confirmed_by: user.id, confirmed_at: now }
+            : { cancel_reason: 'slot_rejected', cancelled_by: user.id, cancelled_at: now }) });
       const updated = await httpJson('PATCH', currentClaimPath(claimedMetadata, state), serviceHeaders('return=representation'), {
-        status: isConfirmAction ? 'confirmed' : 'cancelled', updated_at: now, metadata: done(messageId) });
+        status: isDepositStep ? 'pending_payment' : isConfirmAction ? 'confirmed' : 'cancelled', updated_at: now, metadata: done(messageId) });
       if (updated.length !== 1) throw new Error('Mensagem enviada, mas registro alterado simultaneamente. Verifique o agendamento.');
       if (!messageId) return { ok: true, command, appointment: updated[0], resolved: true };
+      const stage = isDepositStep ? 'Aguardando sinal' : isConfirmAction ? 'Agendamento confirmado' : 'Horario indisponivel';
       const saved = await recordSentEvent({ tenant_id: tenant.id, tenant_slug: tenantSlug, channel_type: normalizedChannel,
         external_conversation_id: externalConversationId, external_message_id: messageId, direction: 'outbound', sender_type: 'system',
         contact_name: row.contact_name || 'Contato', message_text: text,
-        service: isConfirmAction ? 'appointment_request_confirmed' : 'appointment_request_rejected',
-        stage: isConfirmAction ? 'Agendamento confirmado' : 'Horario indisponivel', handoff: false, response_text: null,
+        service: isDepositStep ? 'appointment_deposit_requested' : isConfirmAction ? 'appointment_request_confirmed' : 'appointment_request_rejected',
+        stage, handoff: false, response_text: null,
         ai_provider: 'operator_confirmation', sent_by_user: null, delivery_status: 'sent', command_id: claimedMetadata.confirmation_command,
         raw_payload: { command, appointment_id: appointmentId, confirmed_by: user.id, appointment: updated[0], message_source: messageInfo.source,
           ...(messageInfo.fallback_reason ? { message_fallback_reason: messageInfo.fallback_reason } : {}) } });
-      return { ok: true, command, appointment: updated[0], saved, ...eventWarning(saved) };
+      const flyerResult = isDepositStep && config.deposit_request_flyer_id
+        ? await sendConfiguredFlyer({ settings, flyerId: config.deposit_request_flyer_id, row: updated[0],
+          commandId: claimedMetadata.confirmation_command, stage, handoff: false })
+        : null;
+      return { ok: true, command, appointment: updated[0], saved, ...(flyerResult ? { flyer_delivery: flyerResult } : {}), ...eventWarning(saved) };
     };
 
     if (payload.uncertain_resolution) {
@@ -824,14 +925,17 @@ async function main(helpers) {
     if (isConfirm && Date.parse(row.starts_at) <= Date.now()) throw new Error('O horario deste pedido ja passou');
     const zoneRows = await httpJson('GET', supabaseUrl + '/rest/v1/tenant_settings?select=timezone&tenant_id=eq.' + encodeURIComponent(tenant.id) + '&limit=1', serviceHeaders());
     // O modelo do tenant valida a configuração, fornece os avisos obrigatórios ao Gemini e é o texto técnico de contingência.
-    const templateText = renderAppointmentRequest(isConfirm ? config.confirmation_template : config.slot_rejected_template, row, { timezone: zoneRows?.[0]?.timezone });
+    // O pedido de sinal vai literal: traz valores e dados de pagamento que o Gemini não pode reescrever.
+    const templateText = renderAppointmentRequest(depositAfterAvailability ? config.deposit_request_template
+      : isConfirm ? config.confirmation_template : config.slot_rejected_template, row, { timezone: zoneRows?.[0]?.timezone });
     if (isConfirm && payload.conflicts_acknowledged !== true) {
       const conflicts = await httpJson('POST', supabaseUrl + '/rest/v1/rpc/magia_appointment_request_conflicts', serviceHeaders(),
         { p_tenant: tenant.id, p_appointment: appointmentId });
       if (Array.isArray(conflicts) && conflicts.length) return { ok: true, command, requires_acknowledgement: true, conflicts };
     }
     let text = templateText;
-    try {
+    if (depositAfterAvailability) messageInfo.source = 'deposit_template_literal';
+    else try {
       const zone = String(zoneRows?.[0]?.timezone || 'America/Sao_Paulo');
       const wall = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         .formatToParts(new Date(row.starts_at)).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
@@ -961,24 +1065,33 @@ async function main(helpers) {
         throw new Error('Agendamento nao pertence a esta conversa/canal');
       }
       if (row.status === 'confirmed') return { ok: true, command, already_confirmed: true, appointment: row };
-      if (row.status !== 'payment_reported') throw new Error('Aguardando cliente informar o sinal');
+      // No sinal em 3 etapas a equipe também confirma o sinal pago no espaço, sem comprovante (pending_payment).
+      // aguardando_verificacao é o nome antigo de payment_reported no painel.
+      const signalStatuses = settings.appointment_request?.deposit_after_availability === true
+        ? ['payment_reported', 'aguardando_verificacao', 'pending_payment'] : ['payment_reported'];
+      if (!signalStatuses.includes(row.status)) throw new Error('Aguardando cliente informar o sinal');
       if (row.metadata?.signal_confirmation_state) throw new Error('Confirmacao em andamento ou entrega incerta. Verifique antes de reenviar.');
+      const initialStatus = row.status;
+      const configuredText = paymentSignalConfirmationMessage(settings);
+      const confirmationText = /\{(nome|servicos|data|hora)\}/.test(configuredText)
+        ? renderAppointmentRequest(configuredText, row, { timezone: await loadTenantTimezone(tenant.id) })
+        : configuredText;
       const claimedMetadata = { ...row.metadata, signal_confirmation_state: 'sending',
         signal_confirmation_command: commandId, payment_confirmed_by: user.id };
-      const claimed = await httpJson('PATCH', appointmentPath + '&status=eq.payment_reported&updated_at=eq.'
+      const claimed = await httpJson('PATCH', appointmentPath + '&status=eq.' + encodeURIComponent(initialStatus) + '&updated_at=eq.'
         + encodeURIComponent(row.updated_at), serviceHeaders('return=representation'),
       { metadata: claimedMetadata, updated_at: new Date().toISOString() });
       if (claimed.length !== 1) throw new Error('Agendamento alterado por outro operador. Atualize o quadro.');
       let sent;
       try {
-        sent = await sendWhatsApp(evolution, externalConversationId, paymentSignalConfirmationMessage(settings));
+        sent = await sendWhatsApp(evolution, externalConversationId, confirmationText);
         if (!sent.messageId) throw new Error('Evolution nao retornou identificador da mensagem');
       } catch (error) {
         await httpJson('PATCH', appointmentPath, serviceHeaders(), { metadata: {
           ...claimedMetadata, signal_confirmation_state: 'uncertain' }, updated_at: new Date().toISOString() });
         throw new Error('Entrega da confirmacao nao comprovada. Verifique no WhatsApp antes de tentar novamente.');
       }
-      const updated = await httpJson('PATCH', appointmentPath + '&status=eq.payment_reported', serviceHeaders('return=representation'), {
+      const updated = await httpJson('PATCH', appointmentPath + '&status=eq.' + encodeURIComponent(initialStatus), serviceHeaders('return=representation'), {
         status: 'confirmed', updated_at: new Date().toISOString(), metadata: { ...claimedMetadata,
           signal_confirmation_state: 'sent', confirmation_message_id: sent.messageId,
           payment_status: 'confirmed_by_operator', payment_confirmed_at: new Date().toISOString() },
@@ -987,13 +1100,17 @@ async function main(helpers) {
       const event = { tenant_id: tenant.id, tenant_slug: tenantSlug, channel_type: normalizedChannel,
         external_conversation_id: externalConversationId, external_message_id: sent.messageId,
         direction: 'outbound', sender_type: 'system', contact_name: row.contact_name || 'Contato',
-        message_text: paymentSignalConfirmationMessage(settings), service: 'appointment_payment_confirmed',
+        message_text: confirmationText, service: 'appointment_payment_confirmed',
         stage: 'Agendamento confirmado', handoff: true, response_text: null, ai_provider: 'operator_confirmation',
         sent_by_user: user.email || user.id, delivery_status: 'sent', command_id: commandId,
         raw_payload: { command, appointment_id: appointmentId, confirmed_by: user.id, appointment: updated[0] } };
       // Evento de controle do atendimento (handoff): se não for gravado, a IA continuaria na conversa. O erro continua visível.
       const saved = await insertEvent(event);
-      return { ok:true, command, appointment: updated[0], saved };
+      const flyerResult = settings.payment?.confirmation_flyer_id
+        ? await sendConfiguredFlyer({ settings, flyerId: settings.payment.confirmation_flyer_id, row: updated[0], commandId,
+          stage: 'Agendamento confirmado', handoff: true })
+        : null;
+      return { ok:true, command, appointment: updated[0], saved, ...(flyerResult ? { flyer_delivery: flyerResult } : {}) };
     }
     const confirmationText = messageText || paymentSignalConfirmationMessage(settings);
 

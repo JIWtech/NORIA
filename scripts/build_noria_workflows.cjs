@@ -53,11 +53,14 @@ const extSourcePath = path.join(root, 'n8n/sources/genesis_extension.js');
 const genesisIdentitySourcePath = path.join(root, 'n8n/sources/genesis_tenant_identity.js');
 // Fontes lidas sempre em LF: no Windows o checkout com core.autocrlf=true traz CRLF, que iria literal para o jsCode do n8n.
 const readSource = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-const { ENGINE_SHARED_MODULES, projectSharedRegion } = require('./lib/shared_regions.cjs');
+const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES, projectSharedRegion } = require('./lib/shared_regions.cjs');
 // Código idêntico nos dois motores (noria_core.js e salon/salon_engine.js): cada módulo de n8n/sources/shared/ listado em
 // ENGINE_SHARED_MODULES é projetado na região `// >>> shared_<nome>` dos dois.
-const engineSharedSources = ENGINE_SHARED_MODULES.map(name => [name, readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))]);
-const projectEngineShared = code => engineSharedSources.reduce((projected, [name, source]) => projectSharedRegion(projected, name, source), code);
+const sharedSources = names => names.map(name => [name, readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))]);
+const projectShared = sources => code => sources.reduce((projected, [name, source]) => projectSharedRegion(projected, name, source), code);
+const projectEngineShared = projectShared(sharedSources(ENGINE_SHARED_MODULES));
+// Módulos do motor de salão e do roteador de comandos (flyers do tenant).
+const projectSalonRouterShared = projectShared(sharedSources(SALON_ROUTER_SHARED_MODULES));
 const textUtilsSource = readSource(path.join(root, 'n8n/sources/shared/text_utils.js'));
 const textVariantsStart = '// >>> text_variants', textVariantsEnd = '// <<< text_variants';
 const textVariantsFrom = textUtilsSource.indexOf(textVariantsStart), textVariantsTo = textUtilsSource.indexOf(textVariantsEnd);
@@ -83,7 +86,7 @@ coreCode = syncRetailRegion(coreCode, projectSharedRegion(projectSharedRegion(re
 // Motor de salão (decisão de 2026-11-12, nascido no I&C Salon): evolui separado do compartilhado e atende todos os tenants
 // de TENANT_PROFILES (I&C Salon, Rharo, Arte Bronze), cada um no próprio workflow.
 const salonEngineSourcePath = path.join(root, 'n8n/sources/salon/salon_engine.js');
-const salonEngineSource = projectEngineShared(readSource(salonEngineSourcePath));
+const salonEngineSource = projectSalonRouterShared(projectEngineShared(readSource(salonEngineSourcePath)));
 const extCode = projectSharedRegion(readSource(extSourcePath), 'text_variants', textVariantsSource);
 const genesisIdentityCode = projectTenantIdentity(readSource(genesisIdentitySourcePath));
 const intakeNormalizerCode = readSource(path.join(root, 'n8n/sources/whatsapp_normalize_entry.js')).trimEnd();
@@ -105,7 +108,7 @@ const followUpDispatchCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_
 // Mensagens automáticas de agendamento (pós-atendimento e lembrete): nó próprio no mesmo gatilho de 1 minuto.
 const APPOINTMENT_MESSAGES_NODE = 'Processar Mensagens de Agendamento';
 const appointmentMessagesCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-const routerCode = fs.readFileSync(path.join(root, 'n8n/code/command_router.js'), 'utf8').replace(/\r\n/g, '\n');
+const routerCode = projectSalonRouterShared(readSource(path.join(root, 'n8n/code/command_router.js')));
 // Sincronização de contato WhatsApp: a mesma fonte testada é projetada no nó do Roteador.
 const syncContactCode = projectSharedRegion(readSource(path.join(root, 'n8n/code/whatsapp_sync_contact.js')), 'whatsapp_jid', whatsappJidSource).trimEnd();
 // Disparos: fluxo por lease do servidor (broadcast_claim_*), versionado em n8n/code e projetado no nó "Processar Disparos".
@@ -125,8 +128,11 @@ const routerSlice = (from, to) => {
   return routerCode.slice(start, end).trimEnd();
 };
 const appointmentRequestHelpers = routerSlice('  function renderAppointmentRequest(', '  async function confirmAppointment(');
-const appointmentRequestCommands = routerSlice("  if (command === 'notify_appointment_cancellation') {", "  if (command === 'confirm_payment_signal') {");
+// Inclui o confirm_payment_signal (sinal em 3 etapas e flyer da confirmação, 09/12/2026): até então o bloco vinha só do
+// nó publicado, e uma mudança na fonte não chegava ao n8n.
+const CONFIRM_PAYMENT_SIGNAL_START = "  if (command === 'confirm_payment_signal') {";
 const assignConversationStart = "  if (command === 'assign_conversation') {";
+const appointmentRequestCommands = routerSlice("  if (command === 'notify_appointment_cancellation') {", assignConversationStart);
 // O envio do manual_reply passou a escolher primeiro o anexo (ea8fe36d); o fim do bloco é o início desse envio.
 const assignConversationEnd = '  const sent = attachment';
 const assignConversationCommand = routerSlice(assignConversationStart, assignConversationEnd);
@@ -211,7 +217,13 @@ function projectAppointmentRequestCommands(code) {
     out = out.replace(anchor, block(text) + anchor);
   };
   put('  async function confirmAppointment(', appointmentRequestHelpers);
-  put("  if (command === 'confirm_payment_signal') {", appointmentRequestCommands);
+  // Bloco antigo do nó (fora dos marcadores): sai, e o da fonte entra no mesmo lugar, logo antes do assign_conversation.
+  if (out.split(CONFIRM_PAYMENT_SIGNAL_START).length === 2) {
+    const from = out.indexOf(CONFIRM_PAYMENT_SIGNAL_START), to = out.indexOf(assignConversationStart, from);
+    if (to < from) throw new Error('APPOINTMENT_REQUEST_ANCHOR_MISSING: fim do confirm_payment_signal');
+    out = out.slice(0, from) + out.slice(to);
+  }
+  put(assignConversationStart, appointmentRequestCommands);
   const list = "'confirm_payment_signal'].includes(command)";
   if (!out.includes("'confirm_appointment_request', 'reject_appointment_slot'")) {
     if (out.split(list).length !== 2) throw new Error('APPOINTMENT_REQUEST_COMMAND_LIST_MISSING');
@@ -905,7 +917,7 @@ const rawDiskSha256 = crypto.createHash('sha256').update(coreCode).digest('hex')
 const sourceFiles = [
   'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
   'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js', 'n8n/sources/shared/tenant_identity.js',
-  ...ENGINE_SHARED_MODULES.map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
+  ...[...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES].map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
   'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
   'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
   'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/lib/shared_regions.cjs', 'scripts/turn_queue_operational_bridge.cjs',
