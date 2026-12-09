@@ -1,4 +1,5 @@
--- NÃO APLICADA. ARTE BRONZE: v2.6 -> v2.7 (pedido da Thaís, 09/12/2026, 16:33 a 16:37).
+-- APLICADA em 09/12/2026 (22:51 UTC), depois do motor 1bd6b967. ARTE BRONZE: v2.6 -> v2.7 (pedido da Thaís, 09/12/2026,
+-- 16:33 a 16:37).
 -- 1) Pergunta de preço passa a ser: "Boa tarde, amiga! Vou te passar a nossa promoção do mês ❤️" + flyers + pergunta da
 --    máquina, do dia e do horário, no lugar dos diferenciais.
 --   - prompt: seção VALORES E PROMOÇÃO DO MÊS, sem citar flyer de preço. O que muda com a imagem fica no trigger_hint do

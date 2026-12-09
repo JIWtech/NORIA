@@ -24,7 +24,7 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`11_saudacao_e_sinal_v25.sql`](11_saudacao_e_sinal_v25.sql) | v2.5, aplicada em 09/12: saudação de primeira vez (`first_contact_greeting`), cliente conhecida, sinal em 3 etapas (`appointment_request.deposit_after_availability` e `deposit_request_template`). |
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
-| [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Não aplicada.** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Publicar antes o motor de salão com `send_before`; aplicar antes da 04. |
+| [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
 | [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.7. |
 
 ### Pergunta de preço com flyer (v2.7, 09/12/2026)
@@ -51,6 +51,13 @@ O que muda:
 | Horários da semana da Black | Já passaram; 10/12 é o horário normal, e `business_hours.date_hours` continua |
 
 Recusas, sinal, cancelamento, cuidados de saúde e casos de passagem continuam no prompt: o revisor lê o prompt, mas não lê o motor nem o catálogo. A 14 só roda se o prompt em produção for exatamente o da v2.6 (md5).
+
+**Publicação (09/12/2026, 22:50–22:52 UTC).** Primeiro o motor, depois a SQL 14:
+
+- Workflow `s8PSiFqzw3mMfrjG`: `42aa22e7` → `1bd6b967`, só o nó `CORE | Motor conversacional`. I&C Salon (`8d0a9f2e`) e Rharo (`8a3f63a3`) continuam na versão anterior do mesmo motor.
+- Prompt no banco igual ao testado (md5 `0f1d7b0076bdf219ca5129a879712711`); o anterior está em `settings.arte_bronze_v27_rollback`.
+- Limitação conhecida: até 10/12, o Gemini às vezes responde os valores sem pedir o flyer `promocao_black` (1 em 8 na última rodada). A partir de 11/12 a tabela saiu em todas as 5 perguntas simuladas.
+- Rollback, nesta ordem: `14_promocao_do_mes_com_flyer_rollback.sql` e, se preciso, o backup do workflow em `.local/deploy_backups/2026-12-09T22-50-37-906Z` (pasta da worktree `arte-flyer-preco`).
 
 ## v2.5 e v2.6 (09/12/2026)
 
