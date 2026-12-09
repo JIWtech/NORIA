@@ -1,4 +1,4 @@
--- NÃO APLICADA. Arte Bronze: marca o flyer tabela_precos com shows_prices = true (09/12/2026).
+-- APLICADA em 09/12/2026, 17:28 UTC. Arte Bronze: marca o flyer tabela_precos com shows_prices = true.
 -- O revisor do motor de salão (n8n/sources/salon/conversation_adapter.cjs) não manda um flyer com preços junto da
 -- correção de um preço que a cliente não pediu. O pacote publicado em 09/12 fazia isso pelo id 'tabela_precos' fixo no
 -- código; no repositório o critério é este atributo. Aplique antes de publicar o motor do repositório.
