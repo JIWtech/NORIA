@@ -199,7 +199,15 @@ test('ação de registro só é liberada com evidência do cliente e sem pendên
     name, service: 'Corte', date: '2099-09-29', time: '10:00', local_date: allowed.reviews[0].booking.local_date,
     name_source: 'fala_do_cliente', existing_appointments: [], deposit_required: false,
   });
-  assert.deepEqual(allowed.reviews[0].name_evidence, [{ id: 'event-old', text: name }]);
+  // O revisor recebe id curto para copiar (Gemini real 06/12: id longo copiado errado derrubava o registro aprovado).
+  assert.deepEqual(allowed.reviews[0].name_evidence, [{ id: 'n1', text: name }]);
+  const shortId = await run({ verdict: body => body.booking ? { ...okVerdict, evidence_id: 'n1' } : okVerdict });
+  assert.equal(shortId.text, tag);
+  assert.equal(shortId.diagnostics.adapter_outcome, 'creation_allowed');
+  for (const evidenceId of ['', 'n2']) {
+    const missing = await run({ verdict: body => body.booking ? { ...okVerdict, evidence_id: evidenceId } : okVerdict });
+    assert.deepEqual(missing.diagnostics.adapter_trail, ['evidence_mismatch']);
+  }
   // A leitura de reservas e a de nomes usam sempre o escopo do tenant e da conversa (asserções no mock).
   assert.ok(allowed.requests.some(item => item.url.includes('/rest/v1/appointments?')));
 
@@ -1113,11 +1121,13 @@ test('nome só de reserva anterior exige confirmação explícita do cliente', a
   assert.equal(asked.diagnostics.adapter_outcome, 'name_confirmation_requested');
   assert.deepEqual(asked.diagnostics.adapter_trail, ['previous_name_unconfirmed', 'repair_finish', 'repair_finish']);
   assert.equal(asked.reviews[0].booking.name_source, 'reserva_anterior');
-  assert.deepEqual(asked.reviews[0].name_evidence, [{ id: 'reserva:h9', text: name }]);
+  assert.deepEqual(asked.reviews[0].name_evidence, [{ id: 'n1', text: name }]);
 
-  const confirmed = await run({ evidence: false, appointments: previous, verdict: { ...okVerdict, evidence_id: 'reserva:h9' } });
-  assert.equal(confirmed.text, tag);
-  assert.equal(confirmed.diagnostics.adapter_outcome, 'creation_allowed');
+  for (const evidenceId of ['n1', 'reserva:h9']) {
+    const confirmed = await run({ evidence: false, appointments: previous, verdict: { ...okVerdict, evidence_id: evidenceId } });
+    assert.equal(confirmed.text, tag);
+    assert.equal(confirmed.diagnostics.adapter_outcome, 'creation_allowed');
+  }
   // Evidência de outra origem não vale para este nome.
   const mismatch = await run({ evidence: false, appointments: previous, verdict: { ...okVerdict, evidence_id: 'event-old' }, repairs: noGeneration });
   assert.equal(mismatch.text, 'Posso registrar no nome ' + name + '?');
@@ -1344,6 +1354,33 @@ test('texto sem número não afirma preço: não depende do auditor (regressão 
     assert.equal(result.diagnostics.adapter_outcome, 'passed');
     assert.deepEqual(result.audits, []);
   }
+});
+
+test('números que não são valor (hora, data, duração, nome do serviço) não dependem do auditor; cifra continua auditada (regressão Arte Bronze 06/12)', async () => {
+  const settings = { appointment_request: {}, price_rejection_template: priceFallback,
+    price_check_retry_template: 'Não consegui conferir essa informação agora. Pode me mandar sua pergunta de novo, por favor? 😊' };
+  const free = 'Perfeito! Corte amanhã, segunda (07/12), às 9h ou às 9, 09:00, dura 1h30 (15 minutos de preparo), sinal de 30%, em até 2x, a partir de 14 anos. ✨';
+  const passed = await run({ draft: free, verdict: okVerdict, auditFail: 'invalid_json', settings });
+  assert.equal(passed.text, free);
+  assert.equal(passed.diagnostics.adapter_outcome, 'passed');
+  assert.deepEqual(passed.audits, []);
+  for (const draft of ['O corte fica 140 e dura 1h30.', 'O corte custa R$ 140,00 às 9h.', 'São 140 reais.']) {
+    const audited = await run({ draft, verdict: okVerdict, auditFail: 'invalid_json', settings });
+    assert.deepEqual(audited.audits, [draft]);
+    assert.notEqual(audited.text, draft);
+  }
+
+  const { hasPriceCandidate, officialServices } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  const services = officialServices([
+    { tenant_id: 'tenant-x', active: true, external_id: 'maquina_360', name: 'Máquina 360', price: 110, metadata: { price_type: 'fixed' } },
+    { tenant_id: 'tenant-x', active: true, external_id: 'combo_360', name: 'Combo Chora Boy 360', price: 135, metadata: { price_type: 'fixed' } },
+  ]);
+  assert.equal(hasPriceCandidate('Qual dia você prefere para a sua sessão na Máquina 360? ✨', services), false);
+  assert.equal(hasPriceCandidate('O COMBO CHORA BOY 360 e a maquina 360 duram 1h30.', services), false);
+  // Número solto que não é do nome nem de hora/data/duração ainda vai ao auditor, assim como cifra junto do nome.
+  assert.equal(hasPriceCandidate('A 360 fica 110.', services), true);
+  assert.equal(hasPriceCandidate('A Máquina 360 sai por R$ 110,00.', services), true);
+  assert.equal(hasPriceCandidate('Máquina 360 por 110 reais.', services), true);
 });
 
 test('relatório do auditor que difere só em espaços ou seletor de emoji reconstrói o texto', async () => {
@@ -1578,6 +1615,8 @@ test('revisor de estilo: profissional não pedido e data em formato técnico tam
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const system = JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
   assert.match(system, /cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido/);
+  // Gemini real 06/12 (Arte Bronze): "Eu sou a Thaís" (persona do prompt) virou "Sou a nova assistente" na correção.
+  assert.match(system, /apresentar-se com o nome que salon_rules dá à própria atendente não é citar profissional/);
   assert.match(system, /data em formato técnico/);
 });
 

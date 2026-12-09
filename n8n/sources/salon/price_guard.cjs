@@ -95,6 +95,26 @@ function createPriceGuard(tenantId) {
     while (to < masked.length && !/[.!?\n]/u.test(masked[to])) to++;
     return joined.slice(from, to);
   }
+  // Algarismo que pode ser valor. Não contam os do nome de um serviço do catálogo ("Máquina 360"), hora ("9h", "09:00",
+  // "às 9"), duração ("1h30", "15 minutos"), data ("07/12"), porcentagem ("30%"), parcelas ("2x") e idade ("14 anos").
+  // Cifra com R$ ou "reais" sempre conta. Sem nenhum algarismo que conte, não há valor a conferir e o auditor não é chamado:
+  // na Arte Bronze quase toda mensagem cita a "Máquina 360", e uma falha técnica do auditor nessas mensagens derrubava
+  // turnos sem preço nenhum (Gemini real 06/12: "amanhã umas 9" + "demora muito?" terminou no aviso da equipe).
+  function hasPriceCandidate(text, services) {
+    const normalized = String(text).normalize('NFKC');
+    if (normalized.search(pricePattern) >= 0) return true;
+    const rest = normalized
+      .replace(/(^|[^\p{L}\p{N}])\d{1,2}(?::\d{2}|h\d{0,2})(?![\p{L}\p{N}])/giu, '$1 ')
+      .replace(/(^|[^\p{L}\p{N}])às\s+\d{1,2}(?![\p{L}\p{N}]|[.,]\d)/giu, '$1 ')
+      .replace(/(^|[^\p{L}\p{N}])\d+\s*(?:min|minutos?|horas?|anos|x)(?![\p{L}\p{N}])/giu, '$1 ')
+      .replace(/(^|[^\p{L}\p{N}])\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?![\p{L}\p{N}])/gu, '$1 ')
+      .replace(/\d+(?:[.,]\d+)?\s*%/gu, ' ');
+    let tokens = nameTokens(rest);
+    const numbered = [...services.values()].map(service => nameTokens(service.name)).filter(name => /\d/.test(name))
+      .sort((a, b) => b.length - a.length);
+    for (const name of numbered) while (tokens.includes(name)) tokens = tokens.replace(name, ' ');
+    return /\d/.test(tokens);
+  }
   function authorizeText(text, services, report, conversationContext = []) {
     if (report?.complete !== true || !Array.isArray(report.segments) || !report.segments.length) return false;
     if (report.segments.some(segment => typeof segment?.text !== 'string' || !segment.text.length)) return false;
@@ -139,7 +159,7 @@ function createPriceGuard(tenantId) {
     'Coloque cada valor monetário em um trecho próprio, junto do seu serviço; nunca dois valores no mesmo trecho. Expressões como "começa em", "valor inicial" e "a partir de" indicam price_type from.',
     'Em caso de dúvida, use reject. Responda só o JSON solicitado.'
   ].join(' ');
-  return { officialServices, authorizeText, auditPrompt };
+  return { officialServices, authorizeText, auditPrompt, hasPriceCandidate };
 }
 
 

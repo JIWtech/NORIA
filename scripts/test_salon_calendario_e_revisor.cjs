@@ -190,7 +190,10 @@ test('auditor de preço: todo trecho traz service_id, price_type, amount_cents e
 
 // Gemini real (01/12): "o primeiro agendamento não exige sinal; após falta, sinal de 50% via Pix" foi reprovado como preço.
 test('auditor de preço: sinal só em porcentagem, sem valor em reais, não é preço', async () => {
-  const { auditor } = await capture({ draftText: 'O primeiro agendamento não exige sinal; após uma falta, o salão pede sinal de 50% via Pix.', customer: 'Precisa pagar sinal?' });
+  // Só a porcentagem, sem cifra: o auditor nem é chamado (hasPriceCandidate). Com cifra junto, o prompt dele define a regra.
+  const percentOnly = await capture({ draftText: 'O primeiro agendamento não exige sinal; após uma falta, o salão pede sinal de 50% via Pix.', customer: 'Precisa pagar sinal?' });
+  assert.equal(percentOnly.auditor, null);
+  const { auditor } = await capture({ draftText: 'O corte custa R$ 140,00; após uma falta, o salão pede sinal de 50% via Pix.', customer: 'Quanto custa e precisa pagar sinal?' });
   const prompt = auditor.system_instruction.parts[0].text;
   assert.match(prompt, /sinal com valor em reais/);
   assert.match(prompt, /Sinal descrito só em porcentagem, sem valor em reais \(como “sinal de 50% via Pix”\), é non_price/);
