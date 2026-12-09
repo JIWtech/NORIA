@@ -26,6 +26,8 @@
   "tatuagem_recente": ["Fiz uma tatuagem semana passada, posso fazer a máquina?"],
   "perguntas_em_lote_sem_resposta_no_prompt": [["Aceita cartão parcelado?", "Vocês têm estacionamento?", "Quanto tempo o bronze dura na pele?"]],
   "sinal_do_combo": ["Quanto é o sinal do combo chora boy?"],
+  "video_do_combo": ["Oi, como funciona o combo chora boy?", "E quanto custa ele?"],
+  "o_que_vem_no_combo": ["O que vem no chora boy?"],
   "termo_desconhecido": {
     "historico": [
       ["cliente", "Oi, quero ficar com marquinha pro réveillon", 0.2],

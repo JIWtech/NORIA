@@ -25,7 +25,15 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
-| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.7. |
+| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.8. |
+| [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Não aplicada.** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Publicar antes o motor que não lê o código do link como preço; aplicar depois da 14 e antes da 04. |
+
+### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
+
+- O link usado é `https://www.instagram.com/reel/DX9hJyTB5aY/`. A forma `/reels/` abre o mesmo vídeo para quem está logado, mas, sem login, mostrou vídeos de outros perfis.
+- “O que vem no combo” continua indo para a equipe, agora com o vídeo na mesma mensagem. A IA não descreve o conteúdo.
+- O código do link tem algarismos, e o auditor de preço os lia como valor: uma resposta certa de “30% de sinal” com o link virou “A equipe confirma o valor certinho”. `hasPriceCandidate` ([`price_guard.cjs`](../../n8n/sources/salon/price_guard.cjs)) agora ignora links; valor fora do link continua conferido.
+- Gemini real, texto final: o link foi em 14 de 14 perguntas de preço, “como funciona” e “o que vem”, e em 5 de 12 perguntas só sobre o sinal.
 
 ### Pergunta de preço com flyer (v2.7, 09/12/2026)
 
