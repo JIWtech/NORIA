@@ -41,6 +41,17 @@ O que muda:
 - **A partir de 11/12:** comparativo e Tabela de Dezembro, com a pergunta na legenda da tabela.
 - A orientação de cada flyer fica no `trigger_hint`, que a IA só vê com o flyer válido. Com a condição escrita no prompt, o Gemini real pedia a tabela fora da validade e a cliente ficava sem valor.
 
+**Prompt enxuto.** A v2.7 troca o prompt inteiro: de 14.824 para menos de 10 mil caracteres, antes e depois da 04 (o teste da 14 confere o limite). Saiu só o que tinha outro dono ou aparecia duas vezes:
+
+| O que saiu | Onde está agora |
+| --- | --- |
+| Duração, descrição das máquinas, prazo da manutenção, valor por pessoa das amigas e a Black | Catálogo (`description` e `notes`) |
+| Status do sinal, telefone opcional, quando usar a saudação de primeira vez, datas técnicas | Motor e revisor |
+| Combo, lactante, outro tipo de bronze e serviço que não fazemos, em duas ou três seções | Uma seção só |
+| Horários da semana da Black | Já passaram; 10/12 é o horário normal, e `business_hours.date_hours` continua |
+
+Recusas, sinal, cancelamento, cuidados de saúde e casos de passagem continuam no prompt: o revisor lê o prompt, mas não lê o motor nem o catálogo. A 14 só roda se o prompt em produção for exatamente o da v2.6 (md5).
+
 ## v2.5 e v2.6 (09/12/2026)
 
 A v2.5 e a v2.6 foram feitas e publicadas fora do repositório, a partir do pacote `arte_bronze_workflows_publicados_2026-12-08` na Área de Trabalho. Em produção ficaram os workflows `s8PSiFqzw3mMfrjG` (`dacba387`) e `3N5oN6sxtir9lFrA` (`c6871f83`), os SQLs 11 e 12, os 4 flyers no bucket `product-catalog` (`arte_bronze/flyers/`) e 6.927 contatos da agenda da Thaís em `contacts.metadata.known_client = true` (`source_channel = 'vcf_import'`). O código foi portado para as fontes do repositório em 09/12, de forma genérica: cada recurso só liga quando a configuração do tenant pede.

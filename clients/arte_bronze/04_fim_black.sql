@@ -46,7 +46,9 @@ begin
   end if;
   v_old := v_prompt;
   for i in 1 .. array_length(v_lines, 1) loop
-    if (length(v_prompt) - length(replace(v_prompt, v_lines[i], ''))) / length(v_lines[i]) <> 1 then
+    -- A v2.7 não tem as linhas da Black: ela fica só nas notas do catálogo, trocadas abaixo.
+    if (length(v_prompt) - length(replace(v_prompt, v_lines[i], ''))) / length(v_lines[i])
+       <> (case when v_revision = 'arte_bronze_recepcao_v2_7_promocao_com_flyer' then 0 else 1 end) then
       raise exception 'ARTE_BRONZE_FIM_BLACK_DRIFT: %', left(v_lines[i], 60);
     end if;
     v_prompt := replace(v_prompt, v_lines[i], '');
