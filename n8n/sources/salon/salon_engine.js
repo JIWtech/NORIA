@@ -2497,11 +2497,17 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
   ].map(line => '\n' + line).join('');
   // Flyers do tenant (settings.flyers): a IA pede o envio com a tag; o texto de quando enviar vem de cada flyer.
   const activeFlyers = activeTenantFlyers(settings, tenantSlug);
+  // O evento da imagem enviada (pela IA ou pelo painel) não tem texto e não entra no histórico do modelo: sem esta linha a
+  // IA prometia de novo um flyer que a trava de uma vez por sessão não deixa sair.
+  const sentFlyerIds = [...new Set((history || []).filter(item => item?.direction === 'outbound' && item.raw_payload?.flyer_id)
+    .map(item => normalizeFlyerId(item.raw_payload.flyer_id)).filter(Boolean))];
   const flyersBlock = activeFlyers.length ? '\n\nFLYERS DISPONIVEIS PARA ENVIO SOB DEMANDA\n'
     + '- Envie no máximo 1 flyer por resposta e só quando a pessoa pedir a informação que ele mostra; nunca em saudação simples.\n'
     + '- Para enviar, coloque a tag [ENVIAR_FLYER:<id>] no fim da resposta: o sistema tira a tag e envia a imagem logo depois do texto.\n'
     + '- Com flyer, mantenha o texto curto e não repita o que a imagem já mostra.\n'
     + '- Flyers ativos agora:\n' + activeFlyers.map(flyer => '  - ' + flyer.id + ': ' + String(flyer.trigger_hint || flyer.title || flyer.id)).join('\n')
+    + (sentFlyerIds.length ? '\n- Já enviados nesta conversa (a imagem não sai de novo nesta conversa: não use a tag deles e, se pedirem de novo, responda com a informação em texto): '
+      + sentFlyerIds.join(', ') : '')
     : '';
   const openingRule = hasHistory
     ? '- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.'

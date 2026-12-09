@@ -577,6 +577,19 @@ test('flyer não sai duas vezes na mesma sessão, nem se for desconhecido ou ven
   }
 });
 
+// Revisão de 09/12: o evento do flyer não tem texto e não entrava no histórico do modelo; a IA prometia a imagem de novo
+// e a trava de uma vez por sessão a segurava.
+test('flyer já enviado nesta conversa (pela IA ou pelo painel) aparece no prompt como já enviado', async () => {
+  const sentFlyer = (id, service, minutes) => ({ id: 'ev-' + id, direction: 'outbound', sender_type: 'assistant', message_text: '',
+    service, ai_provider: service, raw_payload: { flyer_id: id }, created_at: new Date(Date.UTC(2026, 10, 6, 11, minutes)).toISOString() });
+  const r = await run({ request: mode, texts: ['Me manda a tabela de novo?'], response: 'Está logo acima!', extra: { flyers },
+    // Na ordem do banco (created_at.desc), como a consulta do histórico pede.
+    history: [sentFlyer('aviso_sem_remarcacao', 'operator_flyer', 2), sentFlyer('tabela_precos', 'assistant_flyer', 1)] });
+  assert.match(r.prompt, /Já enviados nesta conversa[^\\]*: tabela_precos, aviso_sem_remarcacao/);
+  const fresh = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers } });
+  assert.doesNotMatch(fresh.prompt, /Já enviados nesta conversa/);
+});
+
 test('falha no envio do flyer não desfaz a resposta já entregue', async () => {
   const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers }, mediaFails: true });
   assert.equal(r.result.ok, true);

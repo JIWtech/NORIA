@@ -2531,6 +2531,28 @@ test('flyer: a correção do revisor mantém a tag, menos o flyer com preços nu
   assert.equal(priceless.text, corrected + ' [ENVIAR_FLYER:tabela_precos]');
 });
 
+// Revisão de 09/12: o revisor é instruído a manter a tag na correção; a de preços não pode passar por esse caminho.
+test('flyer: correção de preço não pedido que já traz a tag do flyer de preços sai sem ele', async () => {
+  const corrected = 'Que bom que gostou! Qual serviço você quer fazer?';
+  const verdict = body => (body.draft === flyerDraft
+    ? { ...okVerdict, price_unrequested: true, corrected_reply: corrected + ' [ENVIAR_FLYER:tabela_precos]' } : okVerdict);
+  const price = await run({ draft: flyerDraft, verdict, settings: flyerSettings(true) });
+  assert.equal(price.text, corrected);
+  const priceless = await run({ draft: flyerDraft, verdict, settings: flyerSettings(false) });
+  assert.equal(priceless.text, corrected + ' [ENVIAR_FLYER:tabela_precos]');
+});
+
+test('flyer: a reescrita depois de preço não pedido também sai sem o flyer de preços', async () => {
+  const rewritten = 'Que bom que gostou! Qual serviço você quer fazer?';
+  const verdict = body => (body.draft === flyerDraft ? { ...okVerdict, price_unrequested: true } : okVerdict);
+  const repairs = [rewritten + ' [ENVIAR_FLYER:tabela_precos]'];
+  const price = await run({ draft: flyerDraft, verdict, repairs, settings: flyerSettings(true) });
+  assert.equal(price.diagnostics.adapter_outcome, 'repaired', JSON.stringify(price.diagnostics));
+  assert.equal(price.text, rewritten);
+  const priceless = await run({ draft: flyerDraft, verdict, repairs, settings: flyerSettings(false) });
+  assert.equal(priceless.text, rewritten + ' [ENVIAR_FLYER:tabela_precos]');
+});
+
 test('o revisor sabe que a tag de flyer não é problema de estilo', async () => {
   const result = await run({ draft: flyerDraft, verdict: okVerdict, settings: flyerSettings(true) });
   assert.match(result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))

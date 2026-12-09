@@ -781,9 +781,19 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Flyer pedido no rascunho ([ENVIAR_FLYER:<id>], formato de n8n/sources/shared/flyers.js): o motor envia a imagem
     // depois do texto, então a reescrita o mantém. Flyer com preços (shows_prices) não acompanha correção de preço não pedido.
     const draftFlyerId = (draft.match(/\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/iu)?.[1] || '').toLowerCase();
+    // O rascunho decide o flyer: a tag que a correção trouxer sai e volta só a do rascunho, quando ela pode acompanhar o texto.
     const keepFlyerTag = (text, { withoutPriceFlyer = false } = {}) => {
-      if (!draftFlyerId || /\[ENVIAR_FLYER\s*:/iu.test(text) || (withoutPriceFlyer && priceFlyerIds.has(draftFlyerId))) return text;
-      return text + ' [ENVIAR_FLYER:' + draftFlyerId + ']';
+      const plain = text.replace(/\s*\[ENVIAR_FLYER\s*:[^\]\r\n]*\]/giu, '').trimEnd();
+      if (!draftFlyerId || (withoutPriceFlyer && priceFlyerIds.has(draftFlyerId))) return plain;
+      return plain + ' [ENVIAR_FLYER:' + draftFlyerId + ']';
+    };
+    // Reescrita depois de um preço não pedido: o flyer com preços que o redator recolocar não sai.
+    const withoutPriceFlyer = made => {
+      const candidate = made?.candidates?.[0];
+      const text = readText(candidate);
+      const kept = text.replace(/\s*\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/giu,
+        (tag, id) => (priceFlyerIds.has(id.toLowerCase()) ? '' : tag)).trimEnd();
+      return kept === text ? made : messageResponse(made, candidate, kept);
     };
     // Leitura do revisor sobre o rascunho (handoff_unneeded): a mensagem atual não precisa da equipe. Com ela, a reescrita
     // de qualquer motivo vai sem a passagem (Gemini real 04/12, caso Camila: reprovação por estilo levava a passagem junto).
@@ -1103,7 +1113,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       const corrected = await sendCorrection(handoff, { withoutPriceFlyer: reason === 'price_unrequested' });
       if (corrected) return corrected;
       const made = await generate([guidance, withoutHandoff ? noHandoffGuidance : ''].filter(Boolean).join(' '), [], handoff, { rewrite: true });
-      if (made.response) return finish('repaired', made.response);
+      if (made.response) return finish('repaired', reason === 'price_unrequested' ? withoutPriceFlyer(made.response) : made.response);
       const lastResort = lastResortKey && typeof requestSettings?.[lastResortKey] === 'string' ? renderTemplate(lastResortKey) : '';
       if (lastResort) return finish(reason + '_template', handoff ? withHandoff(lastResort) : plainReply(lastResort));
       // A mensagem de erro de processamento fica restrita a falhas técnicas; reprovação de conteúdo vai à equipe com outro texto.
