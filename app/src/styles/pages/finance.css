@@ -1,9 +1,18 @@
 /* Módulo Financeiro: BI por cliente. Usa os tokens do tema (tokens.css). */
 
+/* O .main do painel não rola (overflow: hidden); cada página rola sozinha, como em Configurações. */
 .finance-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   display: grid;
+  align-content: start;
   gap: var(--space-4, 16px);
   min-width: 0;
+  padding-right: 4px;
+  padding-bottom: 32px;
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
