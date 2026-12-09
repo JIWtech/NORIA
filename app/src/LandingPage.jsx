@@ -473,7 +473,7 @@ export function HomePage() {
                   src={noriaConversasPreview}
                   alt="Central de Atendimento e Conversas da plataforma NORIA"
                   className="lp-stage-img"
-                  fetchpriority="high"
+                  fetchPriority="high"
                 />
               </div>
               <figcaption className="lp-stage-caption lp-mono">Central de Conversas · tela da plataforma</figcaption>

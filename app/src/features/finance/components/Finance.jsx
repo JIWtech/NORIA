@@ -134,7 +134,9 @@ export function Finance({ tenantId, tenantName = '', ready = true }) {
           <span>
             {dataQuality.unpricedServices.length === 1 ? '1 serviço atendido está' : `${dataQuality.unpricedServices.length} serviços atendidos estão`} sem preço
             ({dataQuality.unpricedServices.slice(0, 3).map(item => item.name).join(', ')}{dataQuality.unpricedServices.length > 3 ? '…' : ''}).
-            {settings.averageTicketCents ? ' Eles entram pelo ticket médio.' : ' Eles ficam fora do faturamento até você cadastrar um preço ou um ticket médio.'}
+            {settings.averageTicketCents
+              ? (dataQuality.unpricedServices.length === 1 ? ' Ele entra pelo ticket médio.' : ' Eles entram pelo ticket médio.')
+              : (dataQuality.unpricedServices.length === 1 ? ' Ele fica fora do faturamento até você cadastrar um preço ou um ticket médio.' : ' Eles ficam fora do faturamento até você cadastrar um preço ou um ticket médio.')}
           </span>
           <a href="#finance-assumptions">Cadastrar preço</a>
         </div>
@@ -151,7 +153,8 @@ export function Finance({ tenantId, tenantName = '', ready = true }) {
         <KpiCard icon={CalendarClock} label="Receita prevista na agenda" value={formatMoney(forecast.expectedCents)} kind="projetado" tone="amber"
           formula={`Agendamentos dos próximos 60 dias × ${attendance}.`} hint={`${forecast.count} na agenda · ${formatMoney(forecast.bookedCents)} se todos vierem`} />
         <KpiCard icon={TrendingDown} label="Perdido em cancelamentos e faltas" value={formatMoney(revenue.cancelledCents + revenue.noShowCents)} kind="estimado" tone="red"
-          formula="Preço dos serviços cancelados ou com falta." hint={`${revenue.cancelledCount} cancelados · ${revenue.noShowCount} faltas`} />
+          formula="Preço dos serviços cancelados ou com falta."
+          hint={`${revenue.cancelledCount} cancelado${revenue.cancelledCount === 1 ? '' : 's'} · ${revenue.noShowCount} falta${revenue.noShowCount === 1 ? '' : 's'}`} />
         {analysis.goal && (
           <article className="finance-kpi finance-tone-brand">
             <header><span className="finance-kpi-label"><PiggyBank size={15} /> Meta do período</span><KindBadge kind="projetado" formula="Meta mensal × dias do período ÷ 30." /></header>
@@ -175,7 +178,7 @@ export function Finance({ tenantId, tenantName = '', ready = true }) {
             <h3>Fora do horário</h3>
             <strong>{formatMoney(noria.offHours.cents)}</strong>
             <p>{noria.offHours.known
-              ? `${noria.offHours.count} agendamento${noria.offHours.count === 1 ? '' : 's'} feitos pela IA com o espaço fechado. ${noria.responsiveness.offHoursAnswered} conversas respondidas fora do horário.`
+              ? `${noria.offHours.count} agendamento${noria.offHours.count === 1 ? '' : 's'} feito${noria.offHours.count === 1 ? '' : 's'} pela IA com o espaço fechado. ${noria.responsiveness.offHoursAnswered} conversa${noria.responsiveness.offHoursAnswered === 1 ? '' : 's'} respondida${noria.responsiveness.offHoursAnswered === 1 ? '' : 's'} fora do horário.`
               : 'Cadastre o horário de funcionamento para calcular.'}</p>
           </article>
           <article>
@@ -183,21 +186,21 @@ export function Finance({ tenantId, tenantName = '', ready = true }) {
             <h3>Follow-ups</h3>
             <strong>{formatMoney(noria.followUp.cents)}</strong>
             <p>{noria.followUp.sent
-              ? `${noria.followUp.sent} enviados, ${formatPercent(noria.followUp.replyRate)} responderam. ${noria.followUp.appointments} agendamento${noria.followUp.appointments === 1 ? '' : 's'} até ${noria.followUp.windowDays} dias depois.`
+              ? `${noria.followUp.sent} enviado${noria.followUp.sent === 1 ? '' : 's'}, ${formatPercent(noria.followUp.replyRate)} responderam. ${noria.followUp.appointments} agendamento${noria.followUp.appointments === 1 ? '' : 's'} até ${noria.followUp.windowDays} dia${noria.followUp.windowDays === 1 ? '' : 's'} depois.`
               : 'Nenhum follow-up enviado no período.'}</p>
           </article>
           <article>
             <Clock3 size={18} aria-hidden="true" />
             <h3>Atendimento assumido pela IA</h3>
             <strong>{noria.labor.laborSavedCents === null ? hoursLabel(noria.labor.hoursSaved) : formatMoney(noria.labor.laborSavedCents)}</strong>
-            <p>{noria.labor.aiReplies} respostas × {settings.humanMinutesPerReply} min = {hoursLabel(noria.labor.hoursSaved)} de trabalho.
+            <p>{noria.labor.aiReplies} {noria.labor.aiReplies === 1 ? 'resposta' : 'respostas'} × {settings.humanMinutesPerReply} min = {hoursLabel(noria.labor.hoursSaved)} de trabalho.
               {noria.labor.needsCost ? ' Informe o custo mensal da equipe nas premissas para ver em reais.' : ''}</p>
           </article>
           <article>
             <MessageCircleReply size={18} aria-hidden="true" />
             <h3>Tempo de resposta da IA</h3>
             <strong>{formatDuration(noria.responsiveness.aiMedianSeconds)}</strong>
-            <p>Mediana entre a mensagem do cliente e a resposta. {noria.responsiveness.offHoursInbound} mensagens chegaram fora do horário.</p>
+            <p>Mediana entre a mensagem do cliente e a resposta. {noria.responsiveness.offHoursInbound} {noria.responsiveness.offHoursInbound === 1 ? 'mensagem chegou' : 'mensagens chegaram'} fora do horário.</p>
           </article>
         </div>
       </section>
@@ -241,7 +244,7 @@ export function Finance({ tenantId, tenantName = '', ready = true }) {
             <KpiCard label="Valor das vendas" value={sales.closedValueCents === null ? '—' : formatMoney(sales.closedValueCents)} kind="projetado"
               formula="Vendas fechadas × ticket médio." hint={sales.needsTicket ? 'Informe o ticket médio nas premissas.' : undefined} tone="green" />
             <KpiCard label="Sinais informados" value={formatMoney(sales.depositsCents)} kind="informado" tone="violet" />
-            <KpiCard label="Em negociação (leads quentes)" value={sales.pipelineCents === null ? `${sales.hotOpen} leads` : formatMoney(sales.pipelineCents)} kind="projetado"
+            <KpiCard label="Em negociação (leads quentes)" value={sales.pipelineCents === null ? `${sales.hotOpen} lead${sales.hotOpen === 1 ? '' : 's'}` : formatMoney(sales.pipelineCents)} kind="projetado"
               formula={`Leads quentes × ticket médio × ${settings.saleConversionRate}% de conversão.`} tone="amber" />
           </div>
           <BarList limit={10} measure={row => row.count}
