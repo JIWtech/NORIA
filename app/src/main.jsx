@@ -30,6 +30,7 @@ import './styles/pages/auth.css';
 import './styles/pages/kanban.css';
 
 import './styles/pages/appointments.css';
+import './styles/pages/finance.css';
 import './styles/pages/agents.css';
 import './styles/pages/settings.css';
 import './styles/pages/integrations.css';

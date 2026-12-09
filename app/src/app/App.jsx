@@ -11,6 +11,7 @@ import {
   MessageCircle,
   RefreshCcw,
   Settings,
+  Wallet,
 } from 'lucide-react';
 import {
   conversations,
@@ -19,6 +20,7 @@ import {
   tenants as mockTenants,
 } from '../services/clientData/mockData';
 import {
+  getAuthClient,
   getCurrentSession,
   isAuthRequired,
   signOut,
@@ -64,6 +66,8 @@ import { Conversations } from '../features/conversations/components/Conversation
 import { Kanban } from '../features/kanban/components/Kanban';
 import { Broadcasts } from '../features/broadcasts/components/Broadcasts';
 import { Appointments } from '../features/appointments/components/Appointments';
+import { Finance } from '../features/finance/components/Finance';
+import { useFinanceAccess } from '../features/finance/hooks/useFinanceAccess.js';
 import { isOutcomeTrackingEnabled } from '../services/appointments/appointmentOutcome.js';
 import { clearTenantScopedCaches, tenantCacheEpoch } from '../services/tenants/tenantScopedCaches.js';
 import { reconcilePendingKanbanMoves } from '../services/kanban/pendingKanbanMoves.js';
@@ -105,6 +109,9 @@ const menu = [
   { id: 'kanban', label: 'Kanban', icon: KanbanSquare },
   { id: 'disparos', label: 'Disparos', icon: Megaphone },
   { id: 'agendamentos', label: 'Agendamentos', icon: CalendarDays },
+  // Módulo opcional: só aparece quando a JIW o ativa para o tenant (tenant_modules)
+  // e o usuário é dono, administrador ou gerente.
+  { id: 'financeiro', label: 'Financeiro', icon: Wallet, module: 'finance' },
   { id: 'configuracoes', label: 'Configurações', icon: Settings },
 ];
 const mediaRetryDelays = [0, 800, 2200];
@@ -217,6 +224,21 @@ function App() {
   const scopedTenantSettings = tenantSettings?.scopeKey === scopeKey ? tenantSettings : null;
   const isCacheSnapshot = scopedReady && scopedData.source === 'cache';
   const pageResourceErrors = resourceErrorsForPage(scopedData.resourceErrors, active);
+
+  // Módulo opcional Financeiro: a liberação real é feita no banco (finance_can_access);
+  // aqui só escondemos o item de quem não tem acesso.
+  const leaveFinancePage = useCallback(() => startTransition(() => setActive('dashboard')), []);
+  const { allowed: financeAllowed } = useFinanceAccess({
+    client: getAuthClient(),
+    tenantId: hasTenantAccess && scopedReady ? scopedData.tenantId || null : null,
+    membershipRole: selectedTenant?.membershipRole,
+    active,
+    onForbidden: leaveFinancePage,
+  });
+  const hiddenPageIds = useMemo(
+    () => menu.filter((item) => item.module === 'finance' && !financeAllowed).map((item) => item.id),
+    [financeAllowed],
+  );
 
   const {
     kanbanMoveInFlightRef,
@@ -1043,6 +1065,7 @@ function App() {
       <AppNavigation
         active={active}
         menu={menu}
+        hiddenPageIds={hiddenPageIds}
         mobileNavOpen={mobileNavOpen}
         onCloseMobileNav={handleCloseMobileNav}
         onSelectPage={handleSelectPage}
@@ -1172,6 +1195,14 @@ function App() {
             ready={scopedReady}
             outcomeTracking={isOutcomeTrackingEnabled(scopedTenantSettings)}
             tenantSettings={scopedTenantSettings}
+          />
+        )}
+        {active === 'financeiro' && financeAllowed && (
+          <Finance
+            key={scopeKey}
+            tenantId={scopedData.tenantId}
+            tenantName={selectedTenant?.name || ''}
+            ready={scopedReady}
           />
         )}
         {active === 'configuracoes' && (

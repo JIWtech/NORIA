@@ -5,11 +5,15 @@ import noriaLogo from '../assets/noria_logo.png';
 export function AppNavigation({
   active,
   menu = [],
+  hiddenPageIds = [],
   mobileNavOpen = false,
   onCloseMobileNav,
   onSelectPage,
   selectedTenant = {},
 }) {
+  const visibleMenu = hiddenPageIds.length
+    ? menu.filter((item) => !hiddenPageIds.includes(item.id))
+    : menu;
   return (
     <>
       <aside className="sidebar">
@@ -18,7 +22,7 @@ export function AppNavigation({
         </div>
 
         <nav className="nav-list">
-          {menu.map((item) => {
+          {visibleMenu.map((item) => {
             const Icon = item.icon;
             const isSelected = active === item.id;
             return (
@@ -60,7 +64,7 @@ export function AppNavigation({
             </div>
 
             <nav className="mobile-nav-list">
-              {menu.map((item) => {
+              {visibleMenu.map((item) => {
                 const Icon = item.icon;
                 const isSelected = active === item.id;
                 return (

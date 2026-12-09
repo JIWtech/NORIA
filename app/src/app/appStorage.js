@@ -13,6 +13,7 @@ export const DEFAULT_ACTIVE_PAGES = [
   'kanban',
   'disparos',
   'agendamentos',
+  'financeiro',
   'configuracoes',
 ];
 
