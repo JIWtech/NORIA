@@ -7,6 +7,13 @@
     ],
     "turnos": [["Bom dia", "Gostaria de saber o valor?"]]
   },
+  "preco_conversa_do_mesmo_dia": {
+    "historico": [
+      ["cliente", "Boa tarde, vocês abrem sábado?", 1],
+      ["empresa", "Boa tarde, linda! Abrimos sim, sábado a gente atende das 7h às 20h 🤎 Quer marcar um horário?", 0.95]
+    ],
+    "turnos": ["Qual o valor?", "Qual o valor mesmo?"]
+  },
   "endereco_flyer": ["Oi! Onde fica o espaço? Tem ônibus que passa perto?"],
   "endereco_de_novo": ["Oi! Onde fica o espaço?", "Me manda a localização de novo? Apaguei sem querer"],
   "nome_e_diferenca_maquinas": ["Oi! Queria saber do bronze", "Me chamo Carla. Qual a diferença da 360 pra express?"],

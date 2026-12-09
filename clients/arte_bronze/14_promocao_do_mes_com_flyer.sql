@@ -130,7 +130,7 @@ begin
       'id', 'promocao_black',
       'title', 'Comparativo Máquina 360 x Máquina Express (sem valores)',
       'valid_until', '2026-12-10T23:59:59-03:00',
-      'trigger_hint', 'quando a cliente perguntar valor, preço ou promoção, em geral ou de uma máquina. Orientação: a imagem não mostra valores, então escreva no texto o nome e o valor do serviço que ela perguntou (sem dizer qual, da Máquina Express e da Máquina 360), nunca o valor sem o nome, e pergunte qual máquina ela prefere e qual dia e horário ficam bons')
+      'trigger_hint', 'quando a cliente perguntar valor, preço ou promoção, em geral ou de uma máquina. Orientação: esta imagem vai sempre junto da resposta de preço; ela compara as máquinas e não mostra valores, então escreva no texto o nome e o valor do serviço que ela perguntou (sem dizer qual, da Máquina Express e da Máquina 360), nunca o valor sem o nome, e pergunte qual máquina ela prefere e qual dia e horário ficam bons')
   into v_black
   from jsonb_array_elements(v_flyers) as item(flyer)
   where flyer->>'id' = 'comparativo_maquinas';
