@@ -30,6 +30,32 @@ const DAYS_PER_MONTH = 30.44;
 const toNumber = value => (value === null || value === undefined || value === '' ? null : Number(value));
 const share = (part, total) => (total > 0 ? part / total : 0);
 
+const dayFormatters = new Map();
+const percentFormatters = new Map();
+const MONEY_BRL_DEC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 2 });
+const MONEY_BRL_INT = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const MONEY_BRL_COMPACT = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0, notation: 'compact' });
+const MONTH_LABEL_FMT = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+const DAY_LABEL_FMT = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+
+function dayFormatter(timeZone) {
+  let fmt = dayFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dayFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function percentFormatter(digits) {
+  let fmt = percentFormatters.get(digits);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: digits });
+    percentFormatters.set(digits, fmt);
+  }
+  return fmt;
+}
+
 export function serviceKey(name) {
   return String(name || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
@@ -94,7 +120,7 @@ export function appointmentValue(appointment, settings) {
 function periodKey(iso, timeZone, granularity) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const day = dayFormatter(timeZone).format(date);
   if (granularity === 'month') return day.slice(0, 7);
   if (granularity === 'week') {
     const [y, m, d] = day.split('-').map(Number);
@@ -111,13 +137,17 @@ export function pickGranularity(fromIso, toIso) {
   return days <= 120 ? 'week' : 'month';
 }
 
-// Lista de chaves do período, para a série não pular dias sem movimento.
+// Lista de chaves do período em O(N), para a série não pular dias sem movimento.
 function periodKeys(fromIso, toIso, timeZone, granularity) {
   const keys = [];
+  const seen = new Set();
   const end = Date.parse(toIso);
   for (let at = Date.parse(fromIso); Number.isFinite(at) && at < end && keys.length < 800; at += 86400000) {
     const key = periodKey(new Date(at).toISOString(), timeZone, granularity);
-    if (key && keys.at(-1) !== key && !keys.includes(key)) keys.push(key);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      keys.push(key);
+    }
   }
   return keys;
 }
@@ -142,24 +172,52 @@ const sum = (rows, pick) => rows.reduce((total, row) => total + pick(row), 0);
 const kindOf = rows => (rows.some(row => row.kind === 'projetado') ? 'projetado' : 'estimado');
 
 function revenueBlock(rows) {
-  const realized = rows.filter(row => row.bucket === 'realizado');
-  const pending = rows.filter(row => row.bucket === 'sem_desfecho');
-  const revenue = rows.filter(row => row.bucket === 'realizado' || row.bucket === 'sem_desfecho');
-  const attendances = sum(revenue, row => row.weight);
-  const total = sum(revenue, row => row.expectedCents);
+  let total = 0;
+  let realizedCents = 0;
+  let pendingCents = 0;
+  let attendances = 0;
+  let realizedCount = 0;
+  let pendingCount = 0;
+  let cancelledCents = 0;
+  let cancelledCount = 0;
+  let noShowCents = 0;
+  let noShowCount = 0;
+  let hasProjectedRealized = false;
+
+  for (const row of rows) {
+    if (row.bucket === 'realizado') {
+      realizedCount += 1;
+      realizedCents += row.value.cents;
+      attendances += row.weight;
+      total += row.expectedCents;
+      if (row.kind === 'projetado') hasProjectedRealized = true;
+    } else if (row.bucket === 'sem_desfecho') {
+      pendingCount += 1;
+      pendingCents += row.expectedCents;
+      attendances += row.weight;
+      total += row.expectedCents;
+    } else if (row.bucket === 'cancelado') {
+      cancelledCount += 1;
+      cancelledCents += row.value.cents;
+    } else if (row.bucket === 'falta') {
+      noShowCount += 1;
+      noShowCents += row.value.cents;
+    }
+  }
+
   return {
     totalCents: total,
-    realizedCents: sum(realized, row => row.value.cents),
-    pendingCents: sum(pending, row => row.expectedCents),
+    realizedCents,
+    pendingCents,
     attendances,
-    realizedCount: realized.length,
-    pendingCount: pending.length,
+    realizedCount,
+    pendingCount,
     averageTicketCents: attendances > 0 ? Math.round(total / attendances) : 0,
-    cancelledCents: sum(rows.filter(row => row.bucket === 'cancelado'), row => row.value.cents),
-    cancelledCount: rows.filter(row => row.bucket === 'cancelado').length,
-    noShowCents: sum(rows.filter(row => row.bucket === 'falta'), row => row.value.cents),
-    noShowCount: rows.filter(row => row.bucket === 'falta').length,
-    kind: pending.length || realized.some(row => row.kind === 'projetado') ? 'projetado' : 'estimado',
+    cancelledCents,
+    cancelledCount,
+    noShowCents,
+    noShowCount,
+    kind: pendingCount || hasProjectedRealized ? 'projetado' : 'estimado',
   };
 }
 
@@ -195,6 +253,57 @@ function serviceShares(row) {
   });
 }
 
+function buildSeries(inPeriod, from, to, timeZone, granularity) {
+  const series = new Map(periodKeys(from, to, timeZone, granularity).map(key => [key, { key, realizedCents: 0, pendingCents: 0, lostCents: 0 }]));
+  for (const row of inPeriod) {
+    const key = periodKey(row.starts_at, timeZone, granularity);
+    const point = series.get(key) || { key, realizedCents: 0, pendingCents: 0, lostCents: 0 };
+    if (row.bucket === 'realizado') point.realizedCents += row.value.cents;
+    else if (row.bucket === 'sem_desfecho') point.pendingCents += row.expectedCents;
+    else if (row.bucket === 'cancelado' || row.bucket === 'falta') point.lostCents += row.value.cents;
+    series.set(key, point);
+  }
+  return [...series.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function buildFunnelAndRates(inPeriod) {
+  const order = ['realizado', 'sem_desfecho', 'futuro', 'cancelado', 'falta'];
+  const byBucket = new Map(order.map(bucket => [bucket, { bucket, count: 0, cents: 0 }]));
+  for (const row of inPeriod) {
+    const step = byBucket.get(row.bucket);
+    if (!step) continue;
+    step.count += 1;
+    step.cents += row.value.cents;
+  }
+  const funnel = [...byBucket.values()];
+  const realized = byBucket.get('realizado').count;
+  const cancelled = byBucket.get('cancelado').count;
+  const noShow = byBucket.get('falta').count;
+  const decided = realized + cancelled + noShow;
+  return {
+    funnel,
+    rates: {
+      attendance: share(realized, decided),
+      cancellation: share(cancelled, decided),
+      noShow: share(noShow, decided),
+    },
+  };
+}
+
+function collectUnpricedServices(rows) {
+  const unpriced = new Map();
+  for (const row of rows) {
+    for (const item of row.items || []) {
+      if (!Number.isFinite(toNumber(item.price_cents))) {
+        const key = serviceKey(item.name);
+        const seen = unpriced.get(key);
+        unpriced.set(key, { key, name: seen?.name || item.name, count: (seen?.count || 0) + 1 });
+      }
+    }
+  }
+  return [...unpriced.values()].sort((a, b) => b.count - a.count);
+}
+
 export function buildFinanceAnalysis(current, previous, filters = {}, now = Date.now()) {
   const settings = normalizeSettings(current?.settings);
   const timeZone = current?.timezone || 'America/Sao_Paulo';
@@ -207,16 +316,6 @@ export function buildFinanceAnalysis(current, previous, filters = {}, now = Date
   const previousRevenue = previous ? revenueBlock(previousRows) : null;
   const granularity = filters.granularity || pickGranularity(from, to);
 
-  const series = new Map(periodKeys(from, to, timeZone, granularity).map(key => [key, { key, realizedCents: 0, pendingCents: 0, lostCents: 0 }]));
-  for (const row of inPeriod) {
-    const key = periodKey(row.starts_at, timeZone, granularity);
-    const point = series.get(key) || { key, realizedCents: 0, pendingCents: 0, lostCents: 0 };
-    if (row.bucket === 'realizado') point.realizedCents += row.value.cents;
-    else if (row.bucket === 'sem_desfecho') point.pendingCents += row.expectedCents;
-    else if (row.bucket === 'cancelado' || row.bucket === 'falta') point.lostCents += row.value.cents;
-    series.set(key, point);
-  }
-
   // Agenda: o que já está marcado para os próximos 60 dias, pela taxa de comparecimento.
   const upcoming = rows.filter(row => row.bucket === 'futuro');
   const forecast = {
@@ -226,26 +325,10 @@ export function buildFinanceAnalysis(current, previous, filters = {}, now = Date
     kind: 'projetado',
   };
 
-  const funnel = ['realizado', 'sem_desfecho', 'futuro', 'cancelado', 'falta'].map(bucket => {
-    const group = inPeriod.filter(row => row.bucket === bucket);
-    return { bucket, count: group.length, cents: sum(group, row => row.value.cents) };
-  });
-  const decided = sum(funnel.filter(step => ['realizado', 'falta', 'cancelado'].includes(step.bucket)), step => step.count);
-
+  const { funnel, rates } = buildFunnelAndRates(inPeriod);
   const days = (Date.parse(to) - Date.parse(from)) / 86400000;
   const goalCents = settings.monthlyGoalCents && Number.isFinite(days) && days > 0
     ? Math.round(settings.monthlyGoalCents * (days / DAYS_PER_MONTH)) : null;
-
-  const unpriced = new Map();
-  for (const row of rows) {
-    for (const item of row.items || []) {
-      if (!Number.isFinite(toNumber(item.price_cents))) {
-        const key = serviceKey(item.name);
-        const seen = unpriced.get(key);
-        unpriced.set(key, { key, name: seen?.name || item.name, count: (seen?.count || 0) + 1 });
-      }
-    }
-  }
 
   return {
     settings,
@@ -257,14 +340,10 @@ export function buildFinanceAnalysis(current, previous, filters = {}, now = Date
       delta: previousRevenue.totalCents > 0 ? (revenue.totalCents - previousRevenue.totalCents) / previousRevenue.totalCents : null,
     } : null,
     goal: goalCents ? { goalCents, progress: share(revenue.totalCents, goalCents), kind: 'projetado' } : null,
-    series: [...series.values()].sort((a, b) => a.key.localeCompare(b.key)),
+    series: buildSeries(inPeriod, from, to, timeZone, granularity),
     forecast,
     funnel,
-    rates: {
-      attendance: share(funnel.find(step => step.bucket === 'realizado').count, decided),
-      cancellation: share(funnel.find(step => step.bucket === 'cancelado').count, decided),
-      noShow: share(funnel.find(step => step.bucket === 'falta').count, decided),
-    },
+    rates,
     byService: breakdown(inPeriod, serviceShares),
     byCategory: breakdown(inPeriod, row => {
       const items = row.items || [];
@@ -275,7 +354,7 @@ export function buildFinanceAnalysis(current, previous, filters = {}, now = Date
     noria: noriaValue(current, inPeriod, settings),
     sales: salesAnalysis(current, settings),
     dataQuality: {
-      unpricedServices: [...unpriced.values()].sort((a, b) => b.count - a.count),
+      unpricedServices: collectUnpricedServices(rows),
       withoutValue: rows.filter(row => row.value.basis === 'sem_valor').length,
       appointments: inPeriod.length,
     },
@@ -342,24 +421,22 @@ export function salesAnalysis(report, settings) {
 
 export function formatMoney(cents, { compact = false } = {}) {
   const value = (Number(cents) || 0) / 100;
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency', currency: 'BRL', maximumFractionDigits: compact || Math.abs(value) >= 10000 ? 0 : 2,
-    ...(compact ? { notation: 'compact' } : {}),
-  }).format(value);
+  if (compact) return MONEY_BRL_COMPACT.format(value);
+  return (Math.abs(value) >= 10000 ? MONEY_BRL_INT : MONEY_BRL_DEC).format(value);
 }
 
 export function formatPercent(ratio, digits = 0) {
-  return new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: digits }).format(Number(ratio) || 0);
+  return percentFormatter(digits).format(Number(ratio) || 0);
 }
 
 export function formatPeriodLabel(key, granularity) {
   if (!key) return '';
   if (granularity === 'month') {
     const [y, m] = key.split('-').map(Number);
-    return new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
+    return MONTH_LABEL_FMT.format(new Date(Date.UTC(y, m - 1, 1)));
   }
   const [y, m, d] = key.split('-').map(Number);
-  const label = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+  const label = DAY_LABEL_FMT.format(new Date(Date.UTC(y, m - 1, d)));
   return granularity === 'week' ? 'sem. ' + label : label;
 }
 

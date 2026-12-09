@@ -6,8 +6,8 @@ import { KindBadge } from './FinanceParts.jsx';
 export function RevenueChart({ series = [], granularity = 'day' }) {
   const [hover, setHover] = useState(null);
   const width = 760;
-  const height = 220;
-  const padding = { top: 12, right: 8, bottom: 26, left: 8 };
+  const height = 190;
+  const padding = { top: 10, right: 8, bottom: 8, left: 8 };
   const max = useMemo(() => Math.max(1, ...series.map(point => point.realizedCents + point.pendingCents), ...series.map(point => point.lostCents)), [series]);
   if (!series.length) return null;
   const innerW = width - padding.left - padding.right;
@@ -15,7 +15,8 @@ export function RevenueChart({ series = [], granularity = 'day' }) {
   const slot = innerW / series.length;
   const barW = Math.max(3, Math.min(34, slot * 0.62));
   const y = cents => padding.top + innerH - (cents / max) * innerH;
-  const labelEvery = Math.max(1, Math.ceil(series.length / 10));
+  const labelEvery = Math.max(1, Math.ceil(series.length / 7));
+  const axisLabels = series.filter((_, index) => index % labelEvery === 0);
   const active = hover === null ? null : series[hover];
 
   return (
@@ -35,7 +36,9 @@ export function RevenueChart({ series = [], granularity = 'day' }) {
           const realizedTop = y(point.realizedCents);
           const pendingTop = y(point.realizedCents + point.pendingCents);
           return (
-            <g key={point.key} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(index)} onBlur={() => setHover(null)} tabIndex={0}>
+            <g key={point.key} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)}
+              onClick={() => setHover(current => (current === index ? null : index))}
+              onFocus={() => setHover(index)} onBlur={() => setHover(null)} tabIndex={0}>
               <rect x={padding.left + slot * index} y={padding.top} width={slot} height={innerH} fill="transparent" />
               {point.pendingCents > 0 && (
                 <rect x={x} y={pendingTop} width={barW} height={Math.max(0, realizedTop - pendingTop)} rx="3" className="finance-bar-pending" />
@@ -46,15 +49,13 @@ export function RevenueChart({ series = [], granularity = 'day' }) {
               {point.lostCents > 0 && (
                 <rect x={x + barW / 2 - 1} y={y(point.lostCents)} width="2" height={Math.max(0, padding.top + innerH - y(point.lostCents))} className="finance-bar-lost" />
               )}
-              {index % labelEvery === 0 && (
-                <text x={padding.left + slot * index + slot / 2} y={height - 8} className="finance-axis-label" textAnchor="middle">
-                  {formatPeriodLabel(point.key, granularity)}
-                </text>
-              )}
             </g>
           );
         })}
       </svg>
+      <div className="finance-chart-axis" aria-hidden="true">
+        {axisLabels.map(point => <span key={point.key}>{formatPeriodLabel(point.key, granularity)}</span>)}
+      </div>
       <div className="finance-chart-footer">
         <span><i className="finance-dot realized" /> Realizado <KindBadge kind="estimado" /></span>
         <span><i className="finance-dot pending" /> Sem desfecho × comparecimento <KindBadge kind="projetado" /></span>
