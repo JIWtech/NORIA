@@ -28,7 +28,8 @@ const open = {
 };
 
 async function run({ response = CREATE, request = mode, extra = {}, appointments = [], history = [], texts = ['Quero marcar'],
-  rpcError = null, suppression = {}, boundary = null, replaceBeforeWrite = null, oneOpenIndex = false, followUp } = {}) {
+  rpcError = null, suppression = {}, boundary = null, replaceBeforeWrite = null, oneOpenIndex = false, followUp,
+  contentTypes = [], phoneCandidates = [], knownContacts = [] } = {}) {
   const calls = [], events = [], rpc = [], posted = [], patched = [];
   let sent = 0, sentText = '', generations = 0;
   const input = {
@@ -59,9 +60,15 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
     if (table === 'magia_turn_suppression_status') return { contract: 'noria_turn_lifecycle_v1', evidence: suppression };
     if (table === 'magia_gemini_reserve') return { allowed: true };
     if (table === 'magia_gemini_release' || table === 'magia_gemini_commit') return {};
-    if (table === 'contacts' || table === 'conversation_turn_queue') return [];
+    if (table === 'contacts') {
+      if (u.searchParams.has('metadata->>known_client')) { rpc.push({ name: 'contacts_known_client', phone: u.searchParams.get('phone') }); return knownContacts; }
+      return [];
+    }
+    if (table === 'conversation_turn_queue') return [];
     if (table === 'magia_turn_lifecycle_status') return { ready: true, contract: 'noria_turn_lifecycle_v1' };
-    if (table === 'magia_claim_turn') return { claimed: true, contract: 'noria_turn_lifecycle_v1', token: 'claim-1', boundary_id: boundary?.id || 'initial', messages: texts.map((text, i) => ({ event_id: 'e' + i, id: 'm' + i, text, name: 'Maria', received_at: '2026-11-06T12:00:00Z' })) };
+    if (table === 'magia_claim_turn') return { claimed: true, contract: 'noria_turn_lifecycle_v1', token: 'claim-1', boundary_id: boundary?.id || 'initial', messages: texts.map((text, i) => ({ event_id: 'e' + i, id: 'm' + i, text, name: 'Maria', received_at: '2026-11-06T12:00:00Z',
+      ...(contentTypes[i] ? { raw: { content_type: contentTypes[i] } } : {}) })) };
+    if (table === 'magia_exclusion_phone_candidates') { rpc.push({ name: table, body }); return phoneCandidates; }
     if (table === 'magia_begin_turn_delivery') return { id: 'delivery-attempt-1', delivery_attempt_id: 'delivery-attempt-1', dispatch_allowed: true, contract: 'noria_turn_lifecycle_v1' };
     if (table === 'magia_confirm_turn_delivery') return { confirmed: true, contract: 'noria_turn_lifecycle_v1' };
     if (table === 'magia_merge_channel_event_raw') return { applied: true };
@@ -86,6 +93,12 @@ async function run({ response = CREATE, request = mode, extra = {}, appointments
       return [];
     }
     if (table === 'appointments') {
+      if (method === 'PATCH' && body.status === 'payment_reported') {
+        const target = appointments.find(a => u.searchParams.get('id') === 'eq.' + a.id && u.searchParams.get('status') === 'eq.' + a.status);
+        if (!target) return [];
+        patched.push(body);
+        return [{ ...target, ...body }];
+      }
       if (method === 'PATCH') {
         if (replaceBeforeWrite) appointments = replaceBeforeWrite;
         const target = appointments.find(a => a.status === 'pending_confirmation'
@@ -457,6 +470,62 @@ test('reescrita que terminou no texto de passar à equipe também não serve: di
 test('regras do motor: primeira vez, profissional e telefone são opcionais e nunca adiam o registro', async () => {
   const r = await run({ request: contextual, texts: ['Oi'], response: 'Oi!' });
   assert.match(r.prompt, /nunca adiam o registro/);
+});
+
+// Sinal em 3 etapas e cliente conhecida (Arte Bronze, 09/12/2026): ligados só pela configuração do tenant.
+const awaitingDeposit = { ...open, id: 'a-sinal', status: 'pending_payment', metadata: { ...open.metadata, deposit_requested_at: '2099-01-01T00:02:00Z' } };
+const depositMode = { ...mode, deposit_after_availability: true, deposit_request_template: 'Vaga disponível. Sinal: R$ 20,00.' };
+const geminiCalls = r => r.calls.filter(c => c.url.includes('generateContent')).length;
+
+test('sinal em 3 etapas: imagem com agendamento aguardando sinal vira comprovante, sem Gemini', async () => {
+  const r = await run({ request: depositMode, appointments: [awaitingDeposit], texts: ['[image]'], contentTypes: ['image'],
+    extra: { payment: { enabled: true, ack_message: 'Recebi seu comprovante! A equipe vai conferir.' } } });
+  assert.equal(r.result.ok, true, JSON.stringify(r.result));
+  assert.equal(geminiCalls(r), 0);
+  assert.equal(r.sentText, 'Recebi seu comprovante! A equipe vai conferir.');
+  assert.equal(r.patched[0].status, 'payment_reported');
+  const event = r.events.findLast(e => e.ai_provider === 'payment_signal_media' && e.direction === 'outbound');
+  assert.equal(event.raw_payload.payment_signal.trigger, 'media_receipt');
+  assert.equal(event.handoff, true);
+});
+
+test('imagem sem sinal em 3 etapas, ou sem agendamento aguardando sinal, segue para a conversa', async () => {
+  for (const [request, appointments] of [[mode, [awaitingDeposit]], [depositMode, []]]) {
+    const r = await run({ request, appointments, texts: ['[image]'], contentTypes: ['image'], response: 'Recebi a foto! Como posso ajudar?' });
+    assert.equal(r.patched.length, 0);
+    assert.equal(geminiCalls(r) > 0, true);
+  }
+});
+
+test('agendamento aguardando sinal: a IA sabe que falta o sinal e o card vai para "Aguardando sinal"', async () => {
+  const r = await run({ request: depositMode, appointments: [awaitingDeposit], texts: ['Tá confirmado?'], response: 'Falta só o comprovante do sinal.' });
+  assert.match(r.prompt, /pending_payment\): aguardando o pagamento ou o comprovante do sinal/);
+  assert.equal(r.events.at(-1).stage, 'Aguardando sinal');
+});
+
+test('cliente conhecida: com saudação de primeira vez configurada, contato marcado pelo telefone abre como cliente já conhecida', async () => {
+  const r = await run({ request: mode, texts: ['Oi'], response: 'Oi! Que bom te ver de novo.', extra: { first_contact_greeting: 'Olá! Eu me chamo Thaís.' },
+    phoneCandidates: ['5511111111111', '11111111111'], knownContacts: [{ id: 'c1' }] });
+  assert.match(r.prompt, /Cliente ja conhecida \(atendimento anterior, agendamento ou contato salvo da empresa\): SIM/);
+  assert.match(r.prompt, /a pessoa já é cliente: abra como as instruções do salão pedem para cliente já conhecida/);
+  assert.doesNotMatch(r.prompt, /SAUDACAO DE PRIMEIRA VEZ/);
+  assert.equal(r.rpc.find(c => c.name === 'magia_exclusion_phone_candidates').body.p_value, CHAT);
+  assert.equal(r.rpc.find(c => c.name === 'contacts_known_client').phone, 'in.(5511111111111,11111111111)');
+});
+
+test('cliente nova: recebe a saudação de primeira vez como base no estado operacional', async () => {
+  const r = await run({ request: mode, texts: ['Oi'], response: 'Olá! Eu me chamo Thaís.', extra: { first_contact_greeting: 'Olá! Eu me chamo Thaís.' },
+    phoneCandidates: ['5511111111111'] });
+  assert.match(r.prompt, /Cliente ja conhecida[^:]*: NAO/);
+  assert.match(r.prompt, /SAUDACAO DE PRIMEIRA VEZ[^\n]*\\nOlá! Eu me chamo Thaís\./);
+  assert.match(r.prompt, /a pessoa ainda não é cliente/);
+});
+
+test('sem saudação de primeira vez configurada nada muda: sem consulta de cliente conhecida nem linha no prompt', async () => {
+  const r = await run({ request: mode, texts: ['Oi'], response: 'Oi!' });
+  assert.doesNotMatch(r.prompt, /Cliente ja conhecida|SAUDACAO DE PRIMEIRA VEZ/);
+  assert.match(r.prompt, /Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta/);
+  assert.equal(r.rpc.some(c => ['magia_exclusion_phone_candidates', 'contacts_known_client'].includes(c.name)), false);
 });
 
 test('cancelamento sem o nome da pessoa na tag nunca cancela (regressão Gemini real: cancelou a namorada ao desistir da mãe)', async () => {

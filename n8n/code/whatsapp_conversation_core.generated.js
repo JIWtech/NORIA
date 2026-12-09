@@ -98,8 +98,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_09',
-  built_at: '2026-12-09T16:37:49.789Z',
-  core_sha256: 'bd52f216b6fcbadb19b6bbad3a4d119725a1f50665bf56caa66728f0876f31bd',
+  built_at: '2026-12-09T16:40:57.942Z',
+  core_sha256: '2c75fc4c4d22ad795f7284c7ecd885fb03b2cf3f4f7b0446a7affd55850aea44',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -2506,13 +2506,16 @@ async function createAppointmentFromTag(context, tagData, contactName) {
   return { created: true, appointment: row, startsAt, endsAt, status: appointmentStatus, tag: tagData };
 }
 
+// Agendamento que recebe o aviso de sinal pago: o único aguardando pagamento. Sem gravar, para o motor decidir antes.
+function paymentReportCandidate(rows = []) {
+  const candidates = rows.filter(row => ['pending_payment', 'reserved', 'payment_requested'].includes(row.status));
+  if (candidates.length > 1) return { target: null, reason: 'ambiguous_payment_appointment' };
+  return candidates[0] ? { target: candidates[0] } : { target: null, reason: 'appointment_not_found' };
+}
+
 async function markLatestAppointmentPaymentReported(context) {
-  const rows = (await loadAppointments(context.tenant.id)).rows;
-  const candidates = rows.filter(row => ['pending_payment', 'reserved', 'payment_requested'].includes(row.status))
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  if (candidates.length > 1) return { updated: false, reason: 'ambiguous_payment_appointment' };
-  const target = candidates[0];
-  if (!target) return { updated: false, reason: 'appointment_not_found' };
+  const { target, reason } = paymentReportCandidate((await loadAppointments(context.tenant.id)).rows);
+  if (!target) return { updated: false, reason };
   const payload = {
     status: 'payment_reported', metadata: {
       ...target.metadata,
