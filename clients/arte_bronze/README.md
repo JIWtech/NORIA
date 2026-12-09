@@ -24,7 +24,22 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`11_saudacao_e_sinal_v25.sql`](11_saudacao_e_sinal_v25.sql) | v2.5, aplicada em 09/12: saudação de primeira vez (`first_contact_greeting`), cliente conhecida, sinal em 3 etapas (`appointment_request.deposit_after_availability` e `deposit_request_template`). |
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
-| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.6. |
+| [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Não aplicada.** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Publicar antes o motor de salão com `send_before`; aplicar antes da 04. |
+| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.7. |
+
+### Pergunta de preço com flyer (v2.7, 09/12/2026)
+
+Às 16:31 de 09/12, já com o motor do repositório no ar, a Thaís mandou “Bom dia / Gostaria de saber o valor?” e recebeu diferenciais e valores em texto, sem cumprimento e sem flyer. As causas:
+
+- `tabela_precos` só vale a partir de 11/12 (mostra R$ 65 e R$ 130; a Black, R$ 60 e R$ 110, vai até 10/12), e o gatilho só pedia o envio quando a cliente falasse em “tabela”.
+- O prompt mandava citar diferenciais antes do preço.
+- O motor proibia cumprimentar em qualquer conversa com histórico, mesmo retomada dias depois.
+
+O que muda:
+
+- **Até 10/12:** valores no texto e o flyer `promocao_black` (a imagem do comparativo), que vence sozinho.
+- **A partir de 11/12:** comparativo e Tabela de Dezembro, com a pergunta na legenda da tabela.
+- A orientação de cada flyer fica no `trigger_hint`, que a IA só vê com o flyer válido. Com a condição escrita no prompt, o Gemini real pedia a tabela fora da validade e a cliente ficava sem valor.
 
 ## v2.5 e v2.6 (09/12/2026)
 

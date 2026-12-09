@@ -10,7 +10,7 @@
 -- Rodar em 11/12, entre 00h e 06h59, antes de o espaço abrir. Rollback: 04_fim_black_rollback.sql.
 -- 07/12/2026: aceita também o v2.4 (arte_bronze_recepcao_v2_4_combo, aplicado em produção em 06/12, fora do repositório),
 -- que tem as mesmas duas linhas da Black (conferido em produção, leitura, 07/12). A revisão anterior vai para o rollback.
--- 09/12/2026: Tabela de Dezembro (flyer tabela_precos) e horários extras. Aceita também o v2.5 (11) e o v2.6 (12).
+-- 09/12/2026: Tabela de Dezembro (flyer tabela_precos) e horários extras. Aceita também o v2.5 (11), o v2.6 (12) e o v2.7 (14).
 --   Express R$ 65, 360 R$ 130, Combo Express R$ 100, Combo 360 R$ 160, Amigas Express R$ 55, Amigas Combo Express R$ 90,
 --   manutenção da 360 ativa em R$ 90 e do Combo 360 em R$ 120 (supera o "a definir" de 06/12).
 --   Horários extras 05:00, 06:00, 20:00, 21:00 e 22:00 todos os dias em business_hours.extra_hours, com a taxa em
@@ -37,7 +37,8 @@ begin
   from public.tenant_settings
   where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c'
     and settings->>'prompt_revision' in ('arte_bronze_recepcao_v2_3_revisado', 'arte_bronze_recepcao_v2_4_combo',
-      'arte_bronze_recepcao_v2_5_saudacao_sinal', 'arte_bronze_recepcao_v2_6_flyers')
+      'arte_bronze_recepcao_v2_5_saudacao_sinal', 'arte_bronze_recepcao_v2_6_flyers',
+      'arte_bronze_recepcao_v2_7_promocao_com_flyer')
     and not (settings ? 'arte_bronze_v3_rollback')
   for update;
   if v_prompt is null then

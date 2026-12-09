@@ -1,5 +1,12 @@
 {
   "primeiro_contato_preco": ["Oii, quanto tá a 360?"],
+  "preco_retomada_outro_dia": {
+    "historico": [
+      ["cliente", "Quanto tempo é a máquina express?", 46.2],
+      ["empresa", "A Máquina Express tem 2h30 de duração no total, linda, sendo 1h30 de máquina. ☀️", 46.1]
+    ],
+    "turnos": [["Bom dia", "Gostaria de saber o valor?"]]
+  },
   "endereco_flyer": ["Oi! Onde fica o espaço? Tem ônibus que passa perto?"],
   "endereco_de_novo": ["Oi! Onde fica o espaço?", "Me manda a localização de novo? Apaguei sem querer"],
   "nome_e_diferenca_maquinas": ["Oi! Queria saber do bronze", "Me chamo Carla. Qual a diferença da 360 pra express?"],
