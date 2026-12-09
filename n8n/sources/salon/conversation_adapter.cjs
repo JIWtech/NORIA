@@ -111,6 +111,9 @@ function createSalonHelpers(helpers, input, env, profile) {
   let requestSettings = {};
   // Flyers do tenant com preços (settings.flyers[].shows_prices): não acompanham uma correção de preço não pedido.
   let priceFlyerIds = new Set();
+  // Título e legenda de cada flyer: o revisor só vê o texto e precisa saber o que a imagem responde.
+  let flyerFacts = new Map();
+  const flyerIdOf = text => (String(text || '').match(/\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/iu)?.[1] || '').toLowerCase();
   // Raciocínio do revisor por salão (settings.review_thinking_level), só em gemini-3.*. Sem valor, o revisor usa o padrão.
   let judgeThinking = '';
   let existingRead;
@@ -247,6 +250,13 @@ function createSalonHelpers(helpers, input, env, profile) {
   }
 
   function reviewRequest(options, draft, booking, current, rows, identity) {
+    const engineText = String(options.body.system_instruction?.parts?.[0]?.text || '');
+    // Só conta o flyer que o motor listou como ativo (validade e tenant já conferidos lá). Gemini real 09/12: com a tabela
+    // fora da validade, a IA prometia os valores, a imagem não saía e o revisor aprovava.
+    const flyerId = flyerIdOf(draft);
+    const draftFlyer = flyerId ? (engineText.includes('\n  - ' + flyerId + ': ') && flyerFacts.get(flyerId)) || { unavailable: true } : null;
+    // Linha do estado operacional escrita pelo motor (salon_engine.js, resumedAnotherDay).
+    const resumedAnotherDay = engineText.includes('- Conversa retomada em outro dia: SIM');
     return geminiExtra({
       ...judged(options, 5000),
       body: {
@@ -292,7 +302,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Se for, identifique em remove_suffix a pergunta ou convite de agendamento que o cliente não pediu. Copie exatamente',
           'o trecho final da resposta, a partir do convite, sem incluir o preço ou a explicação. Não use pedidos antigos',
           'como autorização para retomar agendamento. Se a mensagem atual pede para marcar, mudar ou cancelar, ou responde',
-          'claramente a um pedido em andamento, preserve a pergunta operacional necessária. Sem convite indevido, use texto vazio.',
+          'claramente a um pedido em andamento, preserve a pergunta operacional necessária. Uma pergunta que salon_rules mandam fazer nessa resposta nunca é convite indevido. Sem convite indevido, use texto vazio.',
           'Oferecer o catálogo, a lista de serviços ou mais detalhes sobre serviços não é convite de agendamento: nunca coloque essa oferta em remove_suffix.',
           'Em booking_in_progress use true quando, pelo significado e pelo recent_context deste atendimento, a pessoa está combinando um agendamento:',
           'pediu para marcar, escolheu ou confirmou serviço, pessoa, dia ou horário, ou a mensagem atual responde a uma pergunta do salão sobre isso',
@@ -318,6 +328,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em price_request_quote copie, literalmente e sem alterar nada, o trecho da mensagem atual do cliente que pede preço, valor ou orçamento (uma pergunta curta como "quanto custa?" vale para o serviço em discussão). Se a mensagem atual não pede preço, use texto vazio.',
           'Em remove_prefix, se recent_context mostra que a conversa já está em andamento e o rascunho abre repetindo saudação, cumprimento',
           'ou vocativo de abertura, copie exatamente esse trecho inicial, sem incluir o conteúdo útil que o segue. Sem repetição, use texto vazio.',
+          'Quando calendar.retomada_em_outro_dia é true, cumprimentar uma vez nesta resposta não é repetição; apresentar-se de novo é, e só a apresentação vai em remove_prefix, quando ela abrir o rascunho.',
+          'Quando draft_flyer existe, a imagem com esse título sai logo depois do texto, com a legenda em caption: o que ela mostra conta como respondido e não entra em unanswered_quotes, mesmo que o texto não repita os valores. Com draft_flyer.unavailable true, nenhuma imagem sai: confira o texto sozinho, e o que ele só promete enviar entra em unanswered_quotes; a correção responde em texto.',
           'contact_display_name é apenas uma pista do perfil; identity_evidence contém falas do contato. Leia o contexto para separar quem escreve de quem será atendido.',
           'appointment_recipients são beneficiários de pedidos anteriores, não o nome comprovado de quem escreve. Um nome dado após a pergunta pelo nome de um terceiro pertence a esse terceiro, não ao interlocutor.',
           'reschedule_invites contém convites da equipe para pessoas atendidas. Um convite, sozinho, não comprova consentimento, nome ou horário. Se a fala não identifica o convite nem a pessoa com segurança, use recipient_assumed=true para qualquer rascunho que tente registrar.',
@@ -332,14 +344,16 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Uma recusa sem base (unsupported_denial) ou uma passagem desnecessária (handoff_unneeded), sozinhas, não tornam allowed false: o sistema corrige esses trechos. Aponte-as nos campos próprios e decida allowed pelos demais critérios.',
           'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Use texto vazio quando o rascunho não tem frase de aviso (só a tag), quando mais de uma frase deixa algo para a equipe, ou quando handoff_unneeded for false.',
           'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
-          'Em unanswered_quotes liste cada pergunta ou pedido da mensagem atual do cliente (current) que o rascunho deixou sem resposta, copiando o trecho literalmente, sem alterar nada. Conta como sem resposta: não responder; responder só outra parte da mensagem; deixar para a equipe algo que o catálogo ou salon_rules respondem (preço cadastrado, sinal, pagamento, diferença entre serviços, regra de cancelamento); ignorar um pedido de marcar com dia ou horário. Não conta: cumprimento, agradecimento, comentário sem pergunta, o que o rascunho segue pedindo o dado que falta para marcar e o que o rascunho passa para a equipe por um dos casos em que salon_rules mandam passar. Sem rascunho e sem booking, ou sem nada assim, use lista vazia.',
+          'Em unanswered_quotes liste cada pergunta ou pedido da mensagem atual do cliente (current) que o rascunho deixou sem resposta, copiando o trecho literalmente, sem alterar nada. Conta como sem resposta: não responder; responder só outra parte da mensagem; só anunciar que vai passar ou mandar a informação (valores, lista, promoção, endereço) sem trazê-la no texto, sem draft_flyer que a mostre e sem tag de catálogo; deixar para a equipe algo que o catálogo ou salon_rules respondem (preço cadastrado, sinal, pagamento, diferença entre serviços, regra de cancelamento); ignorar um pedido de marcar com dia ou horário. Não conta: cumprimento, agradecimento, comentário sem pergunta, o que o rascunho segue pedindo o dado que falta para marcar e o que o rascunho passa para a equipe por um dos casos em que salon_rules mandam passar. Sem rascunho e sem booking, ou sem nada assim, use lista vazia.',
           'Na conferência de um registro (com booking), liste em unanswered_quotes os trechos da mensagem atual que pedem algo que o registro de booking não cobre, como serviço, dia ou horário para outra pessoa ou outra pergunta; o próprio registro (nome, serviço, dia e hora de booking) não entra.',
           'Em corrected_reply, quando o rascunho tem algum problema pelos critérios acima (allowed false ou qualquer campo que aponte problema), escreva a resposta completa corrigida para enviar à pessoa: mantenha o tom e o que estava certo, corrija só os problemas, siga salon_rules e calendar, não use marcação de ação e termine com [HUMANO_SOLICITADO] somente se a passagem para a equipe for necessária pelos critérios de handoff_unneeded e unsupported_denial. Essa resposta passa por conferência antes de sair. Sem problema, ou sem rascunho fora da conferência de registro descrita a seguir, use texto vazio.',
           'Na conferência de um registro (com booking) em que slot_stated é false, escreva em corrected_reply a mensagem à pessoa no lugar do registro, sem marcação de ação, sem [HUMANO_SOLICITADO] e sem dizer que registrou, anotou ou confirmou: responda o que a mensagem atual pergunta; se a pessoa já disse ou aceitou na conversa dia e horário exatos para esse serviço e essa pessoa, pergunte se pode registrar nesse dia e horário; um dia ou horário dito só como alternativa, para o caso de o primeiro não dar certo, não substitui o pedido; se ainda não disse, pergunte qual dia e horário ficam bons, sem sugerir.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
-          draft, booking, current, name_evidence: rows, ...identity, business_name: businessName, calendar: calendarFacts(), salon_rules: salonRules,
+          draft, booking, current, name_evidence: rows, ...identity, business_name: businessName,
+          calendar: { ...calendarFacts(), ...(resumedAnotherDay ? { retomada_em_outro_dia: true } : {}) }, salon_rules: salonRules,
+          ...(draftFlyer ? { draft_flyer: draftFlyer } : {}),
           // Também sem ação: sem o contexto, uma pergunta pelo dado que falta parecia fora de lugar e era reprovada.
           recent_context: (options.body.contents || []).slice(-12),
         }) }] }],
@@ -628,6 +642,9 @@ function createSalonHelpers(helpers, input, env, profile) {
       const flyers = result?.[0]?.settings?.flyers;
       priceFlyerIds = new Set((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.shows_prices === true)
         .map(flyer => String(flyer.id || '').trim().toLowerCase()));
+      flyerFacts = new Map((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.active === true && flyer.title)
+        .map(flyer => [String(flyer.id || '').trim().toLowerCase(), { title: String(flyer.title).trim().slice(0, 120),
+          ...(String(flyer.caption || '').trim() ? { caption: String(flyer.caption).trim().slice(0, 300) } : {}) }]));
       const reviewThinking = result?.[0]?.settings?.review_thinking_level;
       judgeThinking = /^(minimal|low|medium|high)$/.test(String(reviewThinking || '')) ? reviewThinking : '';
       return result;
@@ -783,7 +800,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     const draftHandoff = handoffTag.test(draft);
     // Flyer pedido no rascunho ([ENVIAR_FLYER:<id>], formato de n8n/sources/shared/flyers.js): o motor envia a imagem
     // depois do texto, então a reescrita o mantém. Flyer com preços (shows_prices) não acompanha correção de preço não pedido.
-    const draftFlyerId = (draft.match(/\[ENVIAR_FLYER\s*:\s*([a-z0-9_]{2,64})\s*\]/iu)?.[1] || '').toLowerCase();
+    const draftFlyerId = flyerIdOf(draft);
     // O rascunho decide o flyer: a tag que a correção trouxer sai e volta só a do rascunho, quando ela pode acompanhar o texto.
     const keepFlyerTag = (text, { withoutPriceFlyer = false } = {}) => {
       const plain = text.replace(/\s*\[ENVIAR_FLYER\s*:[^\]\r\n]*\]/giu, '').trimEnd();

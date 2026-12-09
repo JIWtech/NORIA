@@ -2592,6 +2592,38 @@ test('flyer: a reescrita depois de preço não pedido também sai sem o flyer de
   assert.equal(priceless.text, rewritten + ' [ENVIAR_FLYER:tabela_precos]');
 });
 
+// Conversa da Thaís em 09/12: pergunta de preço respondida só com a tabela. O texto não traz valor, então o revisor precisa
+// saber o que a imagem mostra.
+test('flyer: o revisor recebe o título e a legenda do flyer do rascunho; sem flyer no rascunho, nada', async () => {
+  const settings = flyerSettings(true);
+  Object.assign(settings.flyers[0], { title: 'Tabela de Dezembro', caption: 'Qual máquina você prefere?' });
+  const scope = structuredClone(input);
+  scope.modelRequest.body.system_instruction.parts[0].text += '\n- Flyers ativos agora:\n  - tabela_precos: quando pedirem preço';
+  const withFlyer = await run({ draft: flyerDraft, verdict: okVerdict, settings, scope });
+  assert.deepEqual(withFlyer.reviews[0].draft_flyer, { title: 'Tabela de Dezembro', caption: 'Qual máquina você prefere?' });
+  const without = await run({ draft: 'Que bom que gostou!', verdict: okVerdict, settings, scope });
+  assert.equal('draft_flyer' in without.reviews[0], false);
+  // Fora da lista de ativos do motor (validade vencida, por exemplo) ou desconhecido: a imagem não sai.
+  for (const [draft, where] of [[flyerDraft, input], ['Segue! [ENVIAR_FLYER:nao_existe]', scope]]) {
+    const unavailable = await run({ draft, verdict: okVerdict, settings, scope: where });
+    assert.deepEqual(unavailable.reviews[0].draft_flyer, { unavailable: true });
+  }
+});
+
+test('retomada em outro dia: o revisor sabe disso e não corta o cumprimento devolvido', async () => {
+  const scope = structuredClone(input);
+  scope.modelRequest.body.system_instruction.parts[0].text += '\n- Conversa retomada em outro dia: SIM';
+  const resumed = await run({ draft: 'Boa tarde! Como posso ajudar?', verdict: okVerdict, scope });
+  assert.equal(resumed.reviews[0].calendar.retomada_em_outro_dia, true);
+  const sameDay = await run({ draft: 'Como posso ajudar?', verdict: okVerdict });
+  assert.equal('retomada_em_outro_dia' in sameDay.reviews[0].calendar, false);
+  const rules = resumed.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))
+    .body.system_instruction.parts[0].text;
+  assert.match(rules, /calendar\.retomada_em_outro_dia/);
+  // Gemini real 09/12: "Vou te passar a nossa promoção" sem valor nem imagem foi aprovado.
+  assert.match(rules, /só anunciar que vai passar ou mandar a informação .* sem draft_flyer que a mostre/);
+});
+
 test('o revisor sabe que a tag de flyer não é problema de estilo', async () => {
   const result = await run({ draft: flyerDraft, verdict: okVerdict, settings: flyerSettings(true) });
   assert.match(result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))

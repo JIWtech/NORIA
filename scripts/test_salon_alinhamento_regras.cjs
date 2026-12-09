@@ -115,7 +115,9 @@ test('primeira resposta se apresenta mesmo com assunto; o aviso de passagem não
 test('motor marca a primeira resposta da conversa e remete à abertura do prompt; com histórico, sem saudação', () => {
   // Desde 09/12 a regra fica em openingRule: com saudação de primeira vez configurada, a primeira resposta distingue cliente
   // já conhecida de cliente nova; sem ela (knownClient null) sai a mesma frase de antes.
-  assert.match(engine, /const openingRule = hasHistory\s*\?\s*'- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto\.'/);
+  // Desde 09/12 (conversa da Thaís), a primeira resposta do dia numa conversa antiga pode devolver o cumprimento.
+  assert.match(engine, /const openingRule = resumedAnotherDay\s*\?\s*'- Conversa em andamento, retomada em outro dia:/);
+  assert.match(engine, /:\s*hasHistory\s*\?\s*'- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto\.'/);
   assert.match(engine, /:\s*'- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto\.';/);
   assert.match(engine, /^\$\{openingRule\}$/m);
   assert.doesNotMatch(engine, /Se a conversa já possui histórico, não abra/);

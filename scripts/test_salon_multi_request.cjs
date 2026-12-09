@@ -619,6 +619,51 @@ test('o prompt diz quando repetir um flyer só se houver flyer já enviado na co
   assert.doesNotMatch(fresh.prompt, /Não envie de novo por conta própria/);
 });
 
+// Flyers que vão juntos (settings.flyers[].send_before; pedido da Thaís em 09/12: comparativo e tabela, com a pergunta na
+// legenda da última imagem).
+const withCompanion = (ids, extra = []) => [{ ...flyers[0], send_before: ids },
+  { id: 'comparativo', active: true, title: 'Comparativo', storage_bucket: 'product-catalog', storage_path: 'salon/flyers/comparativo.jpg' },
+  ...flyers.slice(1), ...extra];
+
+test('send_before: o flyer acompanhante sai antes do pedido, cada um com o próprio evento', async () => {
+  const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers: withCompanion(['comparativo']) } });
+  assert.deepEqual(r.media.map(item => item.media.split('/').at(-1)), ['comparativo.jpg', 'tabela.jpg']);
+  assert.deepEqual(r.media.map(item => item.caption), ['', 'Tabela de dezembro']);
+  assert.deepEqual(r.events.filter(e => e.service === 'assistant_flyer').map(e => e.raw_payload.flyer_id), ['comparativo', 'tabela_precos']);
+  assert.equal(r.result.flyer_delivery.flyer_id, 'tabela_precos');
+  assert.deepEqual(r.result.flyer_delivery.before.map(item => [item.flyer_id, item.sent]), [['comparativo', true]]);
+});
+
+test('send_before: acompanhante já enviado na sessão não se repete; inativo, desconhecido ou o próprio flyer é ignorado', async () => {
+  const again = await run({ request: mode, texts: ['Manda a tabela de novo?'], response: PRICE_REPLY, flyerSentBefore: 1,
+    extra: { flyers: withCompanion(['comparativo']) } });
+  assert.deepEqual(again.media.map(item => item.media.split('/').at(-1)), ['tabela.jpg']);
+  assert.equal(again.result.flyer_delivery.before[0].skipped, 'already_sent');
+  const ignored = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY,
+    extra: { flyers: withCompanion(['antigo', 'nao_existe', 'outro_tenant', 'tabela_precos']) } });
+  assert.deepEqual(ignored.media.map(item => item.media.split('/').at(-1)), ['tabela.jpg']);
+  assert.equal(ignored.result.flyer_delivery.before, undefined);
+});
+
+// Conversa da Thaís em 09/12: "Bom dia" dois dias depois da última resposta ficou sem cumprimento, porque qualquer histórico
+// proibia a saudação.
+test('retomada em outro dia: a primeira resposta do dia pode devolver o cumprimento; no mesmo dia continua sem saudação', async () => {
+  const reply = hoursAgo => ({ id: 'ev-1', direction: 'outbound', sender_type: 'assistant', message_text: 'A sessão dura 1h30.', service: 'geral',
+    raw_payload: {}, created_at: new Date(Date.now() - hoursAgo * 3600000).toISOString() });
+  const otherDay = await run({ request: mode, texts: ['Bom dia', 'Qual o valor?'], response: 'Oi!', history: [reply(26)] });
+  assert.match(otherDay.prompt, /- Conversa retomada em outro dia: SIM/);
+  assert.match(otherDay.prompt, /Se a mensagem atual trouxer um cumprimento, devolva-o/);
+  assert.match(otherDay.prompt, /não se apresente nem repita a abertura de primeiro contato/);
+  assert.doesNotMatch(otherDay.prompt, /não abra a resposta com saudação/);
+  for (const history of [[reply(0)], [{ ...reply(0), created_at: undefined }], [reply(0), reply(26)]]) {
+    const sameDay = await run({ request: mode, texts: ['Qual o valor?'], response: 'Oi!', history });
+    assert.match(sameDay.prompt, /não abra a resposta com saudação/);
+    assert.doesNotMatch(sameDay.prompt, /retomada em outro dia/);
+  }
+  const first = await run({ request: mode, texts: ['Bom dia'], response: 'Oi!' });
+  assert.doesNotMatch(first.prompt, /retomada em outro dia/);
+});
+
 test('falha no envio do flyer não desfaz a resposta já entregue', async () => {
   const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers }, mediaFails: true });
   assert.equal(r.result.ok, true);

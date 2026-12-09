@@ -1491,6 +1491,17 @@ function conversationHasReply(history = []) {
   return history.some(item => Boolean(item?.response_text) || (item?.direction === 'outbound' && Boolean(item?.message_text)));
 }
 
+// Conversa retomada em outro dia: já houve resposta nesta sessão, mas nenhuma hoje (dia local do tenant). Resposta sem data
+// conta como de hoje, para nunca cumprimentar duas vezes por falta de dado.
+function conversationResumedAnotherDay(history = [], timeZone, now = new Date()) {
+  const dayOf = date => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const replies = history.filter(item => conversationHasReply([item]));
+  return replies.length > 0 && replies.every(item => {
+    const at = new Date(item.created_at || NaN);
+    return !Number.isNaN(at.getTime()) && dayOf(at) !== dayOf(now);
+  });
+}
+
 // >>> shared_appointment_state
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Agendamentos da conversa: leitura, estado (próximo confirmado e último
@@ -2400,6 +2411,7 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
     || `Você faz parte da equipe de atendimento da empresa ${context.tenant.name}. Responda com naturalidade, contexto e objetividade.`;
 
   const hasHistory = conversationHasReply(history);
+  const resumedAnotherDay = conversationResumedAnotherDay(history, dateContext.timeZone);
 
   // Instrução de agendamento conforme o modo do tenant: pedido confirmado pelo dono (appointment_request) ou o fluxo
   // com sinal que já existia. Só muda o protocolo da tag e quando encaminhar; nenhum texto comercial.
@@ -2491,6 +2503,8 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
   const knownClient = typeof context.isKnownClient === 'boolean' ? context.isKnownClient : null;
   const firstContactGreeting = knownClient === false && !hasHistory ? String(settings.first_contact_greeting || '').trim() : '';
   const operationalExtras = [
+    // Lida também pelo revisor (conversation_adapter.cjs): devolver o cumprimento nesta resposta não é saudação repetida.
+    ...(resumedAnotherDay ? ['- Conversa retomada em outro dia: SIM'] : []),
     ...(knownClient === null ? [] : ['- Cliente ja conhecida (atendimento anterior, agendamento ou contato salvo da empresa): ' + (knownClient ? 'SIM' : 'NAO')]),
     ...(depositStatus ? ['- Status do agendamento confirmado acima (' + appointments.futureConfirmed.status + '): ' + depositStatus + '.'] : []),
     ...(firstContactGreeting ? ['\nSAUDACAO DE PRIMEIRA VEZ (base da primeira resposta a quem ainda não é cliente, só quando a mensagem for uma abertura genérica ou um pedido para conhecer o negócio; se já trouxer um assunto, responda ao assunto)\n' + firstContactGreeting] : []),
@@ -2510,7 +2524,9 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
       + ' se a pessoa pedir para receber a imagem de novo (porque apagou, não chegou ou não abriu), use a tag dele outra vez. Sem esse'
       + ' pedido, responda com a informação em texto.' : '')
     : '';
-  const openingRule = hasHistory
+  const openingRule = resumedAnotherDay
+    ? '- Conversa em andamento, retomada em outro dia: a pessoa já conhece você, então não se apresente nem repita a abertura de primeiro contato. Se a mensagem atual trouxer um cumprimento, devolva-o em poucas palavras e siga para o assunto; sem cumprimento, vá direto ao assunto, salvo quando as instruções do salão pedirem para cumprimentar nesse assunto.'
+    : hasHistory
     ? '- A conversa já tem histórico: não abra a resposta com saudação, cumprimento ou vocativo de abertura; vá direto ao assunto.'
     : knownClient === true
       ? '- Esta é a primeira resposta desta conversa e a pessoa já é cliente: abra como as instruções do salão pedem para cliente já conhecida.'
@@ -3094,7 +3110,8 @@ const FLYER_SESSION_MAX_SENDS = 3;
 
 // Flyer pedido pela IA ([ENVIAR_FLYER:<id>]): enviado depois do texto já entregue, até o teto da sessão da conversa.
 // Efeito opcional: uma falha aqui nunca desfaz nem repete a resposta.
-async function sendFlyerMedia(context, flyerId, event, textDelivery) {
+// companion: flyer que acompanha outro (send_before); sai uma vez por sessão.
+async function sendFlyerMedia(context, flyerId, event, textDelivery, { companion = false } = {}) {
   const flyer = findActiveFlyer(settingsFor(context), tenantSlug, flyerId);
   if (!flyer) return { sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) };
   try {
@@ -3103,6 +3120,7 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery) {
       + '&raw_payload->>flyer_id=eq.' + encodeFilter(flyer.id)
       + '&raw_payload->>conversation_session_id=eq.' + encodeFilter(turn.boundary_id) + '&limit=' + FLYER_SESSION_MAX_SENDS);
     const sentBefore = Array.isArray(previous) ? previous.length : 0;
+    if (companion && sentBefore > 0) return { sent: false, skipped: 'already_sent', flyer_id: flyer.id };
     if (sentBefore >= FLYER_SESSION_MAX_SENDS) return { sent: false, skipped: 'session_limit', flyer_id: flyer.id };
     const resend = sentBefore > 0;
     const evolution = tenantEvolutionCredentials();
@@ -3127,6 +3145,19 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery) {
   } catch (error) {
     return { sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) };
   }
+}
+
+// Flyer pedido com os que o tenant manda antes dele (settings.flyers[].send_before, lista de ids). O pedido é sempre o
+// último: a legenda dele fecha a mensagem.
+async function sendFlyerSequence(context, flyerId, event, textDelivery) {
+  const settings = settingsFor(context);
+  const flyer = findActiveFlyer(settings, tenantSlug, flyerId);
+  const companions = [...new Set((Array.isArray(flyer?.send_before) ? flyer.send_before : []).map(normalizeFlyerId))]
+    .filter(id => id !== flyer.id && findActiveFlyer(settings, tenantSlug, id));
+  const before = [];
+  for (const id of companions) before.push(await sendFlyerMedia(context, id, event, textDelivery, { companion: true }));
+  const result = await sendFlyerMedia(context, flyerId, event, textDelivery);
+  return before.length ? { ...result, before } : result;
 }
 
 async function sendChannelMessage(context, text, event, catalogPhoto = null, mediaOnly = false) {
@@ -4097,7 +4128,7 @@ async function runTurn() {
   event.raw_payload.catalog_lookup = { count: catalog.matches.length, mode: catalog.mode };
   await saveEvent(event);
   const sent = await sendChannelMessage(context, clean, event);
-  const flyerResult = sent?.sent === true && requestedFlyerId ? await sendFlyerMedia(context, requestedFlyerId, event, sent) : null;
+  const flyerResult = sent?.sent === true && requestedFlyerId ? await sendFlyerSequence(context, requestedFlyerId, event, sent) : null;
   await complete('done');
   return { ok: true, ...sent, ...(flyerResult ? { flyer_delivery: flyerResult } : {}),
     appointment_id: creation?.appointment?.id || null, grouped: turn.messages.length };
