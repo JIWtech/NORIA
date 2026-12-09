@@ -19,7 +19,8 @@ function loadSalon(names, globals) {
 }
 
 const hours = { start: '09:00', end: '19:00', days: ['terca', 'quarta', 'quinta', 'sexta', 'sabado'], timezone: 'America/Sao_Paulo' };
-const salon = loadSalon(['tenantBusinessHoursStatus', 'appointmentOutsideBusinessHours', 'resolveTenantDayHours', 'normalizeText', 'tenantTimeZone'],
+const salon = loadSalon(['tenantBusinessHoursStatus', 'appointmentOutsideBusinessHours', 'resolveTenantDayHours', 'normalizeText', 'tenantTimeZone',
+  'businessExtraTimes'],
   { settingsFor: (context) => context.settings?.settings || {} });
 
 test('Salon: em data de feriado vale o horário do feriado', () => {
@@ -137,4 +138,47 @@ test('Salon: abertura excepcional prevalece sobre MM-DD na consulta e na guarda 
     assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-11-20T18:00:00Z'), true);
   }
   assert.equal(salon.appointmentOutsideBusinessHours({ settings: { business_hours: { ...hours, holidays: ['11-20'] } } }, starts), true);
+});
+
+// Horários extras da Arte Bronze (04_fim_black.sql, a partir de 11/12/2026): 05h, 06h, 20h, 21h e 22h com taxa.
+const arteBronze = { schedule: { segunda: { start: '07:00', end: '20:00' }, terca: { start: '07:00', end: '20:00' },
+  quarta: { start: '07:00', end: '20:00' }, quinta: { start: '07:00', end: '20:00' }, sexta: { start: '07:00', end: '20:00' },
+  sabado: { start: '07:00', end: '20:00' }, domingo: { start: '07:00', end: '12:00' } },
+extra_hours: { times: ['05:00', '06:00', '20:00', '21:00', '22:00'], surcharge_brl: 10, valid_from: '2026-12-11' } };
+
+test('Salon: horário extra aceita o pedido fora do expediente a partir de valid_from', () => {
+  const context = { settings: { business_hours: arteBronze } };
+  // 11/12/2026 é sexta. Em São Paulo (UTC-3): 05:00 = 08:00Z, 21:00 = 00:00Z do dia 12.
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-11T08:00:00Z'), false, '05:00 extra');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-12T00:00:00Z'), false, '21:00 extra');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-11T08:30:00Z'), true, '05:30 não é extra');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-11T02:00:00Z'), true, '23:00 do dia 10, antes de valid_from');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-10T08:00:00Z'), true, '05:00 do dia 10, antes de valid_from');
+  assert.equal(salon.appointmentOutsideBusinessHours(context, '2026-12-11T13:00:00Z'), false, '10:00 dentro do expediente');
+  // O extra não abre o expediente da equipe.
+  assert.equal(salon.tenantBusinessHoursStatus(context, new Date('2026-12-11T08:00:00Z')).is_open, false);
+});
+
+test('Salon: horário extra respeita valid_until, dia fechado e validade inválida', () => {
+  const withUntil = { settings: { business_hours: { ...arteBronze, extra_hours: { ...arteBronze.extra_hours, valid_until: '2026-12-31' } } } };
+  assert.equal(salon.appointmentOutsideBusinessHours(withUntil, '2026-12-31T08:00:00Z'), false, 'último dia');
+  assert.equal(salon.appointmentOutsideBusinessHours(withUntil, '2027-01-01T08:00:00Z'), true, 'depois de valid_until');
+  const closedDay = { settings: { business_hours: { ...arteBronze, date_hours: { '2026-12-25': { closed: true } } } } };
+  assert.equal(salon.appointmentOutsideBusinessHours(closedDay, '2026-12-25T08:00:00Z'), true, 'Natal fechado, mesmo no horário extra');
+  const invalid = { settings: { business_hours: { ...arteBronze, extra_hours: { ...arteBronze.extra_hours, valid_from: 'amanhã' } } } };
+  assert.equal(salon.appointmentOutsideBusinessHours(invalid, '2026-12-11T08:00:00Z'), true, 'validade inválida desliga');
+  const timestamp = { settings: { business_hours: { ...arteBronze, extra_hours: { ...arteBronze.extra_hours, valid_from: '2026-12-11T00:00:00-03:00' } } } };
+  assert.equal(salon.appointmentOutsideBusinessHours(timestamp, '2026-12-11T08:00:00Z'), false, 'valid_from com hora vale pela data');
+  assert.deepEqual(salon.businessExtraTimes({ extra_hours: { times: ['05:00', '5h', '24:00', ' 21:00 '] } }, '2026-12-11'), ['05:00', '21:00']);
+});
+
+test('Salon: revisor recebe os horários extras, com a data de início quando ainda não valem', async () => {
+  const future = await reviewerCalendar({ ...arteBronze, extra_hours: { ...arteBronze.extra_hours, valid_from: '2099-12-11' } });
+  assert.deepEqual(future.funcionamento['horarios_extras_de_agendamento_todos_os_dias (com taxa adicional) a partir de 11/12/2099'],
+    ['05:00', '06:00', '20:00', '21:00', '22:00']);
+  const current = await reviewerCalendar({ ...arteBronze, extra_hours: { times: ['21:00'], valid_from: '2020-01-01' } });
+  assert.deepEqual(current.funcionamento.horarios_extras_de_agendamento_todos_os_dias, ['21:00']);
+  const expired = await reviewerCalendar({ ...arteBronze, extra_hours: { ...arteBronze.extra_hours, valid_until: '2020-01-01' } });
+  assert.ok(!Object.keys(expired.funcionamento).some(key => key.startsWith('horarios_extras')));
+  assert.doesNotMatch(JSON.stringify(future.funcionamento), /R\$|surcharge/, 'o valor da taxa não vai ao revisor');
 });

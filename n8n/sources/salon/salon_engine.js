@@ -390,13 +390,29 @@ function resolveTenantDayHours(bh = {}, dayKey = '') {
   return null;
 }
 
+// Horários extras (business_hours.extra_hours, 09/12/2026): horários de agendamento fora do expediente, com taxa
+// (surcharge_brl), de valid_from a valid_until (AAAA-MM-DD no fuso do tenant). Não abrem o expediente da equipe: só
+// aceitam pedido nesses horários. Devolve os HH:MM válidos na data; validade com data inválida desliga os extras.
+function businessExtraTimes(bh, isoDate) {
+  const extra = bh && bh.extra_hours && typeof bh.extra_hours === 'object' && !Array.isArray(bh.extra_hours) ? bh.extra_hours : null;
+  if (!extra || !Array.isArray(extra.times)) return [];
+  const limit = value => (value === undefined || value === null || value === '' ? ''
+    : /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? String(value).slice(0, 10) : null);
+  const from = limit(extra.valid_from), until = limit(extra.valid_until);
+  if (from === null || until === null || (from && isoDate < from) || (until && isoDate > until)) return [];
+  return extra.times.map(time => String(time).trim()).filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time));
+}
+
 // Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente).
+// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente). Horário extra da data (extra_times do
+// status) aceita o pedido fora do expediente, mas não em dia fechado.
 function appointmentOutsideBusinessHours(context, startsAt) {
   const status = tenantBusinessHoursStatus(context, new Date(startsAt));
   const day = status?.configured ? status.day_hours : null;
   if (!day || day.is_24h) return false;
-  return day.closed === true || status.is_open === false;
+  if (day.closed === true) return true;
+  if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
+  return status.is_open === false;
 }
 // <<< shared_business_hours
 
@@ -536,7 +552,8 @@ function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
     current_day: dayKey,
     time_zone: timeZone,
     next_opening: nextOpening,
-    day_hours: todayHours || null
+    day_hours: todayHours || null,
+    extra_times: businessExtraTimes(rawBh, localDate)
   };
 }
 

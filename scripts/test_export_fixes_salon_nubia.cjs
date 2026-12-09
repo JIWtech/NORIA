@@ -82,7 +82,7 @@ for (const [label, file] of Object.entries(ENGINES)) {
   });
 
   test(`[${label}] pedido fora do horário de funcionamento configurado é barrado`, () => {
-    const names = ['resolveTenantDayHours', 'tenantBusinessHoursStatus', 'appointmentOutsideBusinessHours'];
+    const names = ['resolveTenantDayHours', 'tenantBusinessHoursStatus', 'appointmentOutsideBusinessHours', 'businessExtraTimes'];
     const outside = new Function('settingsFor', 'tenantTimeZone', 'normalizeText',
       names.map(name => topFunction(code, name)).join('\n') + ';return appointmentOutsideBusinessHours')(
       context => context.settings || {}, () => 'America/Sao_Paulo',

@@ -12,7 +12,7 @@ const core = functions('n8n/sources/noria_core.js', ['resolveTenantDayHours', 't
   normalizeText: s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   tenantTimeZone: c => c.settings.timezone, settingsFor: c => c.settings.settings || {},
 });
-const salon = functions('n8n/sources/salon/salon_engine.js', ['resolveTenantDayHours', 'tenantBusinessHoursStatus'], {
+const salon = functions('n8n/sources/salon/salon_engine.js', ['resolveTenantDayHours', 'tenantBusinessHoursStatus', 'businessExtraTimes'], {
   normalizeText: s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   tenantTimeZone: c => c.settings.timezone, settingsFor: c => c.settings.settings || {},
 });

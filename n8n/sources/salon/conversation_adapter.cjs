@@ -599,10 +599,20 @@ function createSalonHelpers(helpers, input, env, profile) {
           const hours = day.closed === true ? 'fechado' : day.start && day.end ? String(day.start).trim() + ' às ' + String(day.end).trim() : null;
           return hours ? [date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4), hours] : null;
         }).filter(Boolean);
+      // Horários extras de agendamento (business_hours.extra_hours, como businessExtraTimes no motor): o revisor não pode
+      // tratar como fora do horário um pedido nesses horários. A taxa não vai em valor: o preço segue o catálogo e o prompt.
+      const extra = configuredHours?.extra_hours && typeof configuredHours.extra_hours === 'object' ? configuredHours.extra_hours : null;
+      const extraDay = value => (/^\d{4}-\d{2}-\d{2}/.test(String(value || '')) ? String(value).slice(0, 10) : '');
+      const extraFrom = extraDay(extra?.valid_from);
+      const extraTimes = Array.isArray(extra?.times) && (!extra.valid_until || extraDay(extra.valid_until) >= today) && (!extra.valid_from || extraFrom)
+        ? extra.times.map(time => String(time).trim()).filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) : [];
+      const extraLabel = 'horarios_extras_de_agendamento_todos_os_dias' + (Number(extra?.surcharge_brl) > 0 ? ' (com taxa adicional)' : '')
+        + (extraFrom > today ? ' a partir de ' + extraFrom.slice(8, 10) + '/' + extraFrom.slice(5, 7) + '/' + extraFrom.slice(0, 4) : '');
       businessHours = configuredHours && typeof configuredHours === 'object'
         ? { ...(configuredHours.schedule || {}), ...(Array.isArray(configuredHours.holidays) ? { feriados_fechado_mes_dia: configuredHours.holidays } : {}),
           ...(holidayDates.length ? { feriados_horario: holidayHours, feriados_datas: holidayDates } : {}),
-          ...(specialDates.length ? { 'horarios_especiais_por_data (prevalecem sobre o dia da semana)': Object.fromEntries(specialDates) } : {}) }
+          ...(specialDates.length ? { 'horarios_especiais_por_data (prevalecem sobre o dia da semana)': Object.fromEntries(specialDates) } : {}),
+          ...(extraTimes.length ? { [extraLabel]: extraTimes } : {}) }
         : null;
       salonRules = [result?.[0]?.settings?.system_prompt, result?.[0]?.settings?.custom_rules]
         .filter(text => typeof text === 'string' && text.trim()).map(text => text.trim()).join('\n\n').slice(0, 16000);
