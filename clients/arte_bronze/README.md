@@ -198,6 +198,26 @@ O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro proble
 
 **Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador). O workflow da Arte Bronze foi republicado na versão `e8c9e26f` em 05/12/2026; a anterior era `2df3eae4`.
 
+[`08_combo_e_coleta.sql`](08_combo_e_coleta.sql) levou o prompt para a v2.4 (`arte_bronze_recepcao_v2_4_combo`), aplicada em produção em 06/12. O rollback está em [`08_combo_e_coleta_rollback.sql`](08_combo_e_coleta_rollback.sql). Os ajustes vêm do teste de 05/12 às 01h21 (Maggie), em pontos que a v2.3 ainda não cobria:
+
+- **Combo Chora Boy:** a IA inventava o que é o combo, e a cliente não entendeu se era outra coisa ou a própria Máquina 360.
+  - Agora o prompt diz que o combo é um serviço próprio, em duas versões (360 e Express), e que a IA fala só de nome, máquina, duração e preço.
+  - Se perguntarem o que vem no combo, a IA passa para a equipe.
+- **“Ok, no aguardo” com dado faltando:** a IA repetia a pergunta. Agora explica que o pedido ainda não foi registrado e pede só o que falta. Dias ou turno em aberto viram um pedido de dia e hora exatos.
+- **Nota sobre a duração:** “as durações incluem a montagem” só aparece se perguntarem sobre o tempo.
+
+**Turno com duas mensagens (teste de 06/12, já com a v2.4):** a cliente mandou “amanhã umas 9 ta bom” e, dois segundos depois, “demora muito?”. As duas foram agrupadas num turno só, como devem. A conversa caiu em “Vou pedir para a equipe continuar” por uma sequência de falhas internas:
+- O revisor aprovou o registro, mas o `evidence_id` dele não conferiu com o id da evidência do nome.
+- A reescrita citava “Máquina 360” e “9h”. Esses números chamaram o auditor de preço, que devolveu um relatório inválido.
+- O rascunho levou 27 s no Gemini, e não sobrou tempo para outra reescrita.
+
+Correção no motor (commit `4320bc3`):
+- O auditor de preço só é chamado quando há número que pode ser valor. Números do nome de um serviço do catálogo, hora, data, duração, porcentagem, parcelas e idade não contam. Cifra com R$ ou “reais” sempre conta.
+- O revisor recebe ids curtos (`n1`, `n2`) para a evidência do nome.
+- Apresentar-se como Thaís deixou de ser lido como “citar profissional sem a pessoa pedir”. A correção trocava por “Sou a nova assistente”.
+
+Só o workflow da Arte Bronze foi republicado: versão `3ebf8f04` em 07/12/2026; a anterior era `e8c9e26f`. O ponto que ficou aberto aqui, a pergunta feita junto com o horário e deixada sem resposta pelo recibo, foi resolvido em 07/12 com o seguimento depois do recibo (`2fcd360`).
+
 O fim da Black está em [`04_fim_black.sql`](04_fim_black.sql), descrito em “Tabela de Dezembro (v3)”.
 
 ## Mensagens automáticas de agendamento (08, desligadas)
