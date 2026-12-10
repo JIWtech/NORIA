@@ -553,8 +553,19 @@ function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
     time_zone: timeZone,
     next_opening: nextOpening,
     day_hours: todayHours || null,
-    extra_times: businessExtraTimes(rawBh, localDate)
+    extra_times: businessExtraTimes(rawBh, localDate),
+    extra_hours: rawBh.extra_hours || null
   };
+}
+
+// Aviso do acréscimo no recibo de um pedido em horário extra (business_hours.extra_hours.notice_template, com {taxa} no
+// lugar de surcharge_brl). Texto e valor são do tenant; sem um deles, ou fora dos horários extras da data, não há aviso.
+function extraTimeNotice(context, startsAt) {
+  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
+  const template = status?.extra_hours?.notice_template;
+  const fee = Number(status?.extra_hours?.surcharge_brl);
+  if (typeof template !== 'string' || !(fee > 0) || !status.extra_times.includes(status.current_time)) return '';
+  return template.replace('{taxa}', () => formatCatalogPrice({ price: fee })).trim();
 }
 
 function detectActions(text) {
@@ -3968,7 +3979,8 @@ async function runTurn() {
         const template = (requestAction.kind === 'update' || request.name_completed === true) && requestConfig.reply_mode === 'contextual'
           && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
           ? requestConfig.updated_template : requestConfig.received_template;
-        const received = renderAppointmentRequest(template, request, context);
+        const received = [renderAppointmentRequest(template, request, context), extraTimeNotice(context, request.starts_at)]
+          .filter(Boolean).join('\n\n');
         // Seguimento escrito pelo Gemini e revisado no adaptador (ex.: o pedido também era para outra pessoa): vem depois do
         // recibo, só com o pedido gravado. O texto que o modelo pôs ao lado da tag continua fora.
         const rawFollowUp = requestAction.kind === 'create' && typeof helpers.salonCreationFollowUp === 'function'

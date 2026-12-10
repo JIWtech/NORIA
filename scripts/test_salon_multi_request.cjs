@@ -224,6 +224,30 @@ test('gravação que falha: o seguimento do adaptador não sai', async () => {
   assert.equal(r.sentText, reply);
 });
 
+// Pedido da Thaís (Arte Bronze, 10/12): quem agenda num horário extra precisa ler o acréscimo. O texto é do tenant e o valor
+// vem de surcharge_brl; o recibo é literal, então não depende da trava de preço nem da IA lembrar.
+test('pedido em horário extra: o recibo leva o aviso do acréscimo configurado, antes do seguimento', async () => {
+  const extraHours = { times: ['21:00'], surcharge_brl: 10, notice_template: 'Esse é um horário extra, com acréscimo de {taxa} no valor do serviço.' };
+  const businessHours = { start: '07:00', end: '20:00', extra_hours: extraHours };
+  const at = hora => `Certo [ACAO: CRIAR_AGENDAMENTO|nome=Maria Silva|servico=Corte|data=2099-09-29|hora=${hora}|status=pending_confirmation]`;
+  const receipt = hora => `Anotei, Maria Silva: Corte, terça-feira, 29 de setembro, às ${hora}. A equipe vai confirmar.`;
+  const notice = 'Esse é um horário extra, com acréscimo de R$ 10,00 no valor do serviço.';
+  const texts = ['Pode ser às 21h, Maria Silva'];
+
+  const extra = await run({ extra: { business_hours: businessHours }, response: at('21:00'), texts });
+  assert.equal(extra.sentText, receipt('21:00') + '\n\n' + notice);
+  const followUp = 'E a sua mãe, qual é o nome completo dela?';
+  const followed = await run({ extra: { business_hours: businessHours }, response: at('21:00'), texts, followUp });
+  assert.equal(followed.sentText, receipt('21:00') + '\n\n' + notice + '\n\n' + followUp);
+
+  const normal = await run({ extra: { business_hours: businessHours }, response: at('10:00'), texts: ['Pode ser às 10h, Maria Silva'] });
+  assert.equal(normal.sentText, receipt('10:00'), 'horário normal não leva aviso');
+  for (const incomplete of [{ notice_template: undefined }, { surcharge_brl: undefined }]) {
+    const r = await run({ extra: { business_hours: { ...businessHours, extra_hours: { ...extraHours, ...incomplete } } }, response: at('21:00'), texts });
+    assert.equal(r.sentText, receipt('21:00'), 'sem texto ou sem valor, só o recibo');
+  }
+});
+
 // Revisão do branch (07/12): seguimento que deixa algo para a equipe não pode sair sem a equipe ser avisada.
 test('seguimento com marcação de transferência: recibo e texto sem a marcação, e a equipe é avisada sem tirar a conversa da IA', async () => {
   const followUp = 'Sobre o desconto da sua mãe, a equipe responde por aqui.';
