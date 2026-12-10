@@ -582,10 +582,21 @@ test('flyer desconhecido, vencido ou de outro tenant não sai', async () => {
 test('flyer já enviado nesta conversa (pela IA ou pelo painel) aparece no prompt como já enviado', async () => {
   const sentFlyer = (id, service, minutes) => ({ id: 'ev-' + id, direction: 'outbound', sender_type: 'assistant', message_text: '',
     service, ai_provider: service, raw_payload: { flyer_id: id }, created_at: new Date(Date.UTC(2026, 10, 6, 11, minutes)).toISOString() });
-  const r = await run({ request: mode, texts: ['Me manda a tabela de novo?'], response: 'Está logo acima!', extra: { flyers },
-    // Na ordem do banco (created_at.desc), como a consulta do histórico pede.
-    history: [sentFlyer('aviso_sem_remarcacao', 'operator_flyer', 2), sentFlyer('tabela_precos', 'assistant_flyer', 1)] });
-  assert.match(r.prompt, /Já enviados nesta conversa[^\\]*: tabela_precos, aviso_sem_remarcacao/);
+  const extra = { flyers: [...flyers, { id: 'aviso_sem_remarcacao', active: true, title: 'Aviso de data', trigger_hint: 'quando pedirem outra data',
+    storage_bucket: 'product-catalog', storage_path: 'salon/flyers/aviso.jpg' },
+  { id: 'endereco', active: true, title: 'Endereço', trigger_hint: 'quando perguntarem o endereço', storage_bucket: 'product-catalog',
+    storage_path: 'salon/flyers/endereco.jpg' }] };
+  const r = await run({ request: mode, texts: ['Me manda a tabela de novo?'], response: 'Está logo acima!', extra,
+    // Na ordem do banco (created_at.desc), como a consulta do histórico pede. O vencido ("antigo") não pode sair de novo.
+    history: [sentFlyer('antigo', 'assistant_flyer', 3), sentFlyer('aviso_sem_remarcacao', 'operator_flyer', 2),
+      sentFlyer('tabela_precos', 'assistant_flyer', 1)] });
+  const block = r.prompt.slice(r.prompt.indexOf('FLYERS DISPONIVEIS'));
+  const [active, sent] = block.split('Já enviados nesta conversa');
+  assert.match(sent, /  - tabela_precos: Tabela/);
+  assert.match(sent, /  - aviso_sem_remarcacao: Aviso de data/);
+  assert.match(active, /  - endereco: quando perguntarem o endereço/);
+  // Gemini real 09/12: com a orientação do flyer ainda na lista de ativos, a segunda pergunta de preço repetia a tabela.
+  assert.doesNotMatch(block, /quando pedirem preços|quando pedirem outra data|antigo/);
   const fresh = await run({ request: mode, texts: ['Oi'], response: 'Oi!', extra: { flyers } });
   assert.doesNotMatch(fresh.prompt, /Já enviados nesta conversa/);
 });

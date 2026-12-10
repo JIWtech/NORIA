@@ -2615,6 +2615,11 @@ test('flyer: o revisor recebe o título e a legenda do flyer do rascunho; sem fl
     const unavailable = await run({ draft, verdict: okVerdict, settings, scope: where });
     assert.deepEqual(unavailable.reviews[0].draft_flyer, { unavailable: true });
   }
+  // Sem título, o motor lista e envia o flyer do mesmo jeito: o revisor o recebe pelo id, não como indisponível.
+  const untitled = structuredClone(settings);
+  delete untitled.flyers[0].title;
+  const sent = await run({ draft: flyerDraft, verdict: okVerdict, settings: untitled, scope });
+  assert.deepEqual(sent.reviews[0].draft_flyer, { title: 'tabela_precos', caption: 'Qual máquina você prefere?' });
 });
 
 test('retomada em outro dia: o revisor sabe disso e não corta o cumprimento devolvido', async () => {

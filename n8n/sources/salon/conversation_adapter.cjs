@@ -642,8 +642,8 @@ function createSalonHelpers(helpers, input, env, profile) {
       const flyers = result?.[0]?.settings?.flyers;
       priceFlyerIds = new Set((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.shows_prices === true)
         .map(flyer => String(flyer.id || '').trim().toLowerCase()));
-      flyerFacts = new Map((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.active === true && flyer.title)
-        .map(flyer => [String(flyer.id || '').trim().toLowerCase(), { title: String(flyer.title).trim().slice(0, 120),
+      flyerFacts = new Map((Array.isArray(flyers) ? flyers : []).filter(flyer => flyer?.active === true)
+        .map(flyer => [String(flyer.id || '').trim().toLowerCase(), { title: String(flyer.title || flyer.id).trim().slice(0, 120),
           ...(String(flyer.caption || '').trim() ? { caption: String(flyer.caption).trim().slice(0, 300) } : {}) }]));
       const reviewThinking = result?.[0]?.settings?.review_thinking_level;
       judgeThinking = /^(minimal|low|medium|high)$/.test(String(reviewThinking || '')) ? reviewThinking : '';

@@ -2512,17 +2512,22 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
   // Flyers do tenant (settings.flyers): a IA pede o envio com a tag; o texto de quando enviar vem de cada flyer.
   const activeFlyers = activeTenantFlyers(settings, tenantSlug);
   // O evento da imagem enviada (pela IA ou pelo painel) não tem texto e não entra no histórico do modelo: sem esta linha a
-  // IA prometia de novo um flyer que a trava de uma vez por sessão não deixa sair.
-  const sentFlyerIds = [...new Set((history || []).filter(item => item?.direction === 'outbound' && item.raw_payload?.flyer_id)
-    .map(item => normalizeFlyerId(item.raw_payload.flyer_id)).filter(Boolean))];
+  // IA prometia de novo um flyer que a trava de uma vez por sessão não deixa sair. Um flyer já enviado entra só com o
+  // título: com a orientação de quando enviar, a segunda pergunta de preço repetia a tabela (Gemini real 09/12).
+  const sentFlyerIds = new Set((history || []).filter(item => item?.direction === 'outbound' && item.raw_payload?.flyer_id)
+    .map(item => normalizeFlyerId(item.raw_payload.flyer_id)));
+  const unsentFlyers = activeFlyers.filter(flyer => !sentFlyerIds.has(flyer.id));
+  const sentFlyers = activeFlyers.filter(flyer => sentFlyerIds.has(flyer.id));
+  // Formato "  - <id>: " lido também pelo revisor (conversation_adapter.cjs, draftFlyer).
+  const flyerLines = (list, describe) => list.map(flyer => '  - ' + flyer.id + ': ' + String(describe(flyer) || flyer.id)).join('\n');
   const flyersBlock = activeFlyers.length ? '\n\nFLYERS DISPONIVEIS PARA ENVIO SOB DEMANDA\n'
     + '- Envie no máximo 1 flyer por resposta e só quando a pessoa pedir a informação que ele mostra; nunca em saudação simples.\n'
     + '- Para enviar, coloque a tag [ENVIAR_FLYER:<id>] no fim da resposta: o sistema tira a tag e envia a imagem logo depois do texto.\n'
-    + '- Com flyer, mantenha o texto curto e não repita o que a imagem já mostra.\n'
-    + '- Flyers ativos agora:\n' + activeFlyers.map(flyer => '  - ' + flyer.id + ': ' + String(flyer.trigger_hint || flyer.title || flyer.id)).join('\n')
-    + (sentFlyerIds.length ? '\n- Já enviados nesta conversa: ' + sentFlyerIds.join(', ') + '. Não envie de novo por conta própria; só'
-      + ' se a pessoa pedir para receber a imagem de novo (porque apagou, não chegou ou não abriu), use a tag dele outra vez. Sem esse'
-      + ' pedido, responda com a informação em texto.' : '')
+    + '- Com flyer, mantenha o texto curto e não repita o que a imagem já mostra.'
+    + (unsentFlyers.length ? '\n- Flyers ativos agora:\n' + flyerLines(unsentFlyers, flyer => flyer.trigger_hint || flyer.title) : '')
+    + (sentFlyers.length ? '\n- Já enviados nesta conversa:\n' + flyerLines(sentFlyers, flyer => flyer.title)
+      + '\n- Os já enviados não contam como ativos. Não envie de novo por conta própria; só se a pessoa pedir para receber a imagem'
+      + ' de novo (porque apagou, não chegou ou não abriu), use a tag dele outra vez. Sem esse pedido, responda com a informação em texto.' : '')
     : '';
   const openingRule = resumedAnotherDay
     ? '- Conversa em andamento, retomada em outro dia: a pessoa já conhece você, então não se apresente nem repita a abertura de primeiro contato. Se a mensagem atual trouxer um cumprimento, devolva-o em poucas palavras e siga para o assunto; sem cumprimento, vá direto ao assunto, salvo quando as instruções do salão pedirem para cumprimentar nesse assunto.'
