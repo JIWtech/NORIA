@@ -30,7 +30,7 @@ declare
     E'\n- Horários da semana da Black, no lugar do horário normal: sábado 05/12, 7h às 19h; domingo 06/12, 7h às 12h; segunda 07/12, 7h às 19h; terça 08/12, 7h às 13h; quarta 09/12, 7h às 14h; quinta 10/12, 7h às 20h.'
   ];
   v_old_hours text := 'Atendimento só com horário agendado: segunda a sábado, 7h às 20h; domingo, 7h às 12h.';
-  v_new_hours text := 'Atendimento só com horário agendado: horário normal de segunda a sábado, 7h às 20h, e domingo, 7h às 12h. Horários extras disponíveis todos os dias às 05:00, 06:00, 20:00, 21:00 e 22:00, com taxa adicional informada na tabela e confirmada pela equipe.';
+  v_new_hours text := 'Atendimento só com horário agendado: horário normal de segunda a sábado, 7h às 20h, e domingo, 7h às 12h. Horários extras disponíveis todos os dias às 05:00, 06:00, 20:00, 21:00 e 22:00, com a taxa adicional da tabela, que a equipe confirma.';
   i int;
 begin
   select settings->>'system_prompt', settings->>'prompt_revision', business_hours into v_prompt, v_revision, v_old_bh
@@ -75,8 +75,8 @@ set price = v.price, notes = v.notes, active = true, updated_at = now()
 from (values
   ('maquina_express', 65.00, 'Valor fixo. Exige sinal por vaga para reservar; a equipe informa o valor do sinal.'),
   ('maquina_360', 130.00, 'Valor fixo. Exige sinal para reservar; a equipe informa o valor do sinal.'),
-  ('combo_chora_boy_express', 100.00, 'Valor fixo. Sinal de 30% do valor. Pode ser parcelado em até 2x.'),
-  ('combo_chora_boy_360', 160.00, 'Valor fixo. Sinal de 30% do valor. Pode ser parcelado em até 2x.'),
+  ('combo_chora_boy_express', 100.00, 'Valor fixo, que pode ser parcelado em até 2x. Sinal de 30% do valor.'),
+  ('combo_chora_boy_360', 160.00, 'Valor fixo, que pode ser parcelado em até 2x. Sinal de 30% do valor.'),
   ('promocao_amigas_maquina_express', 55.00, 'Valor por pessoa.'),
   ('promocao_amigas_combo_chora_boy_express', 90.00, 'Valor por pessoa.'),
   ('manutencao_maquina_360', 90.00, 'Valor fixo de R$ 90,00 para retorno de 3 a 15 dias.'),

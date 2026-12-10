@@ -31,9 +31,17 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 ### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
 
 - O link usado é `https://www.instagram.com/reel/DX9hJyTB5aY/`. A forma `/reels/` abre o mesmo vídeo para quem está logado, mas, sem login, mostrou vídeos de outros perfis.
-- “O que vem no combo” continua indo para a equipe, agora com o vídeo na mesma mensagem. A IA não descreve o conteúdo.
+- “Como é” e “como funciona” o combo: o vídeo basta, e a IA continua atendendo. “O que vem no combo” continua indo para a equipe, agora com o vídeo na mesma mensagem. A IA não descreve o conteúdo.
 - O código do link tem algarismos, e o auditor de preço os lia como valor: uma resposta certa de “30% de sinal” com o link virou “A equipe confirma o valor certinho”. `hasPriceCandidate` ([`price_guard.cjs`](../../n8n/sources/salon/price_guard.cjs)) agora ignora links; valor fora do link continua conferido.
-- Gemini real, texto final: o link foi em 14 de 14 perguntas de preço, “como funciona” e “o que vem”, e em 5 de 12 perguntas só sobre o sinal.
+- Revisão do motor e do prompt (09/12), cada ponto reproduzido no Gemini real antes da correção:
+  - **Tabela repetida:** na segunda pergunta de preço, a IA mandava a tabela de novo. O motor listava o flyer com a orientação de envio e, abaixo, dizia para não reenviar. Agora o flyer já enviado sai da lista de ativos e fica só com o título; pedido de reenvio continua funcionando.
+  - **Flyer sem título:** o revisor o tratava como indisponível, mas o motor o enviava. Agora o revisor o recebe pelo id. Nenhum flyer da Arte Bronze estava nesse caso.
+  - **Sinal “parcelado em 2x”:** a nota dos combos dizia “Sinal de 30% do valor. Pode ser parcelado em até 2x.”. O prompt agora separa os dois; a 04 grava a nota corrigida.
+  - **`promocao_black` sem o combo:** a orientação citava só as máquinas, e o preço do combo saía sem a imagem.
+  - **“Quanto é?” depois do combo** trazia só o preço das máquinas. Agora traz os combos.
+  - “Outro tipo de bronze” estava em duas seções e ficou em uma.
+- Gemini real, três últimas rodadas (hoje e dezembro): o link foi em 34 de 34 primeiras perguntas sobre o combo.
+- Limitação conhecida: às vezes o auditor de preço junta dois valores em um trecho e reprova uma resposta certa. A proteção reescreve com os valores do catálogo, e a resposta pode sair mais curta.
 
 ### Pergunta de preço com flyer (v2.7, 09/12/2026)
 

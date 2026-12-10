@@ -24,7 +24,7 @@ async function setup() {
 }
 const settingsOf = async db => (await db.query('select settings from tenant_settings where tenant_id = $1', [tenant])).rows[0].settings;
 
-test('15: resposta sobre o combo leva o link direto do vídeo; só mudam o prompt e a orientação da tabela', async () => {
+test('15: resposta sobre o combo leva o link direto do vídeo; só mudam o prompt e a orientação dos flyers de preço', async () => {
   const db = await setup();
   const before = await settingsOf(db);
   await db.exec(read('15_video_combo_chora_boy.sql'));
@@ -35,12 +35,22 @@ test('15: resposta sobre o combo leva o link direto do vídeo; só mudam o promp
   assert.doesNotMatch(after.system_prompt, /instagram\.com\/reels\//);
   // O que vem no combo continua sem descrição e com a equipe.
   assert.match(after.system_prompt, /Não descreva o que vem nele/);
-  assert.match(after.system_prompt, /o que vem no Combo Chora Boy ou o que muda nele além de duração e preço/);
+  assert.match(after.system_prompt, /o que vem no Combo Chora Boy \(mande o vídeo\) ou o que muda nele além de duração e preço/);
+  // Revisão de 09/12: o parcelamento é do serviço, não do sinal, e a regra de outro tipo de bronze aparece uma vez.
+  assert.match(after.system_prompt, /Se perguntarem, só o valor dos Combos Chora Boy parcela, em até 2x, não o sinal\./);
+  assert.equal((after.system_prompt.match(/outro tipo de bronze/gi) || []).length, 1);
+  assert.match(after.system_prompt, /outro tipo de bronze \(não confirme nem negue\)/);
+  // "Como funciona" não é "o que vem": o vídeo responde (Gemini real 09/12: ia para a equipe e a IA parava de atender).
+  assert.match(after.system_prompt, /Para “como é” ou “como funciona”, basta o vídeo; para “o que vem”, o vídeo e a equipe\./);
+  assert.match(after.system_prompt, /o valor do serviço em conversa \(sem nenhum, da Máquina Express e da Máquina 360\)/);
   // Com o link, a tabela continua indo junto: é a legenda dela que pergunta a máquina, o dia e o horário.
   const tabela = after.flyers.find(flyer => flyer.id === 'tabela_precos');
-  assert.match(tabela.trigger_hint, /no Combo Chora Boy, também o link do vídeo\); termine aí, sem nenhuma pergunta, sempre com a tag desta imagem\./);
+  assert.match(tabela.trigger_hint, /no Combo Chora Boy, os dois valores e o link do vídeo, se ainda não mandou\); termine aí, sem nenhuma pergunta, sempre com a tag desta imagem\./);
+  // A imagem da Black também acompanha o preço do combo (a orientação citava só a máquina).
+  assert.match(after.flyers.find(flyer => flyer.id === 'promocao_black').trigger_hint, /em geral, de uma máquina ou de um combo\. Orientação:/);
+  const priced = ['tabela_precos', 'promocao_black'];
   const unchanged = ({ system_prompt: _a, prompt_revision: _b, arte_bronze_v28_rollback: _c, flyers, ...rest }) => ({ ...rest,
-    flyers: flyers.map(({ trigger_hint: hint, ...flyer }) => (flyer.id === 'tabela_precos' ? flyer : { ...flyer, hint })) });
+    flyers: flyers.map(({ trigger_hint: hint, ...flyer }) => (priced.includes(flyer.id) ? flyer : { ...flyer, hint })) });
   assert.deepEqual(unchanged(after), unchanged(before));
 });
 
