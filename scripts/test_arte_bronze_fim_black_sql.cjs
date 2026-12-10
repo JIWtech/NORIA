@@ -1,19 +1,20 @@
-// Arte Bronze: fim da Black em 10/12 (plano de 06/12/2026, tarefas A1 e A3).
-// Contrato: depois do 04_fim_black.sql, nada que a IA lê fala da Black (prompt, notas e preços do catálogo), e o
-// rollback do 04 volta exatamente o estado da Black. O 09 marca a Manutenção Máquina 360 como preço da Black.
+// Arte Bronze: fim da Black e entrada da Tabela de Dezembro (04), sobre a v2.8 que está em produção.
+// Contrato: depois do 04, nada que a IA lê fala da Black; preços, horários extras, acréscimo e imagem são os da tabela que a
+// Thaís mandou em 10/12/2026; e o rollback volta exatamente o estado anterior. O 09 marca a Manutenção Máquina 360 como Black.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
-const root = path.join(__dirname, '..');
-const read = file => fs.readFileSync(path.join(root, 'clients/arte_bronze', file), 'utf8').replace(/\r\n/g, '\n');
+const read = file => fs.readFileSync(path.join(__dirname, '../clients/arte_bronze', file), 'utf8').replace(/\r\n/g, '\n');
 const tenant = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
 const outro = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
-const promptV23 = read('07_prompt_revisado.sql').match(/\$prompt\$([\s\S]*?)\$prompt\$/)[1];
+const promptV25 = read('11_saudacao_e_sinal_v25.sql').match(/\$prompt\$([\s\S]*?)\$prompt\$/)[1];
+const IMAGEM = 'arte_bronze/flyers/tabela_dezembro_v2.jpg';
+const LIMITE = 10000;
 
-// Catálogo como estava em produção em 06/12/2026, depois do 07.
+// Catálogo como em produção em 10/12/2026 (leitura), antes do 09 na manutenção da 360.
 const CATALOGO_BLACK = [
   ['clareamento_pelos', 'Clareamento dos pelos', 25, 'Valor fixo de R$ 25,00.'],
   ['combo_chora_boy_360', 'Combo Chora Boy 360', 150, 'Valor da promoção Black, válido até 10/12. Sinal de 30% do valor. Pode ser parcelado em até 2x.'],
@@ -29,22 +30,36 @@ const CATALOGO_BLACK = [
   ['promocao_amigas_maquina_express', 'Promoção das amigas: Máquina Express', 50, 'Valor por pessoa da promoção Black, válido até 10/12.'],
 ];
 const NOTA_360_BLACK = 'Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.';
+// Imagem "Tabela de Dezembro" da Thaís (10/12). "Intensificação de máquina" (R$ 20) fica de fora até ela explicar o serviço.
+const TABELA_DEZEMBRO = {
+  maquina_express: '65.00', maquina_360: '130.00', combo_chora_boy_express: '100.00', combo_chora_boy_360: '160.00',
+  promocao_amigas_maquina_express: '55.00', promocao_amigas_combo_chora_boy_express: '90.00',
+  clareamento_pelos: '25.00', intensificacao: '30.00',
+  manutencao: '50.00', manutencao_maquina_360: '90.00', manutencao_combo_chora_boy_express: '80.00', manutencao_combo_chora_boy_360: '120.00',
+  acrescimo_horario_extra: '10.00',
+};
 
-// Horário como em produção em 09/12/2026 (leitura): semana normal mais as exceções da Black.
+// Horário como em produção em 10/12/2026 (leitura): semana normal mais as exceções da Black.
 const HORARIO = { holidays: [], schedule: { segunda: { start: '07:00', end: '20:00' }, domingo: { start: '07:00', end: '12:00' } },
   date_hours: { '2026-12-10': { start: '07:00', end: '20:00' } } };
-const EXTRAS = { times: ['05:00', '06:00', '20:00', '21:00', '22:00'], surcharge_brl: 10, valid_from: '2026-12-11' };
+const EXTRAS = { times: ['05:00', '06:00', '20:30', '21:00', '22:00'], surcharge_brl: 10,
+  notice_template: 'Só lembrando: esse é um horário extra, com acréscimo de {taxa} no valor do serviço.' };
 
-async function setup({ prompt = promptV23, revision = 'arte_bronze_recepcao_v2_3_revisado' } = {}) {
+async function setup({ imagem = true, v28 = true } = {}) {
   const db = new PGlite();
-  await db.exec(`create table tenants(id uuid primary key, slug text);
+  await db.exec(`create schema storage;
+    create table storage.objects(bucket_id text, name text);
+    create table tenants(id uuid primary key, slug text);
     create table tenant_settings(tenant_id uuid primary key references tenants(id), settings jsonb default '{}',
       business_hours jsonb default '{}', updated_at timestamptz);
     create table tenant_service_catalog(id uuid primary key default gen_random_uuid(), tenant_id uuid references tenants(id),
-      external_id text, name text, price numeric(10,2), notes text, active boolean default true, updated_at timestamptz);
+      external_source text default 'arte_bronze', external_id text, category text, name text, description text, billing_unit text,
+      price numeric(10,2), estimated_hours numeric, notes text, metadata jsonb default '{}', active boolean default true, updated_at timestamptz);
     insert into tenants values ('${tenant}', 'arte_bronze'), ('${outro}', 'rharo');`);
+  if (imagem) await db.query('insert into storage.objects values ($1, $2)', ['product-catalog', IMAGEM]);
   await db.query('insert into tenant_settings(tenant_id, settings, business_hours) values ($1, $2, $3), ($4, $5, $6)', [tenant,
-    { system_prompt: prompt, prompt_revision: revision }, HORARIO, outro, { system_prompt: 'Black do Rharo' }, HORARIO]);
+    { system_prompt: promptV25, prompt_revision: 'arte_bronze_recepcao_v2_5_saudacao_sinal', payment: { enabled: true } }, HORARIO,
+    outro, { system_prompt: 'Black do Rharo' }, HORARIO]);
   for (const [externalId, name, price, notes] of CATALOGO_BLACK) {
     await db.query('insert into tenant_service_catalog(tenant_id, external_id, name, price, notes) values ($1, $2, $3, $4, $5)',
       [tenant, externalId, name, price, notes]);
@@ -52,130 +67,100 @@ async function setup({ prompt = promptV23, revision = 'arte_bronze_recepcao_v2_3
   // Outro tenant com nota de Black: o 04 não pode mexer nele.
   await db.query('insert into tenant_service_catalog(tenant_id, external_id, name, price, notes) values ($1, $2, $3, $4, $5)',
     [outro, 'maquina_360', 'Máquina 360', 110, 'Black do Rharo']);
+  for (const file of ['09_manutencao_360_black.sql', '12_flyers_arte_bronze.sql', '13_flyer_precos_arte_bronze.sql',
+    '14_promocao_do_mes_com_flyer.sql', ...(v28 ? ['15_video_combo_chora_boy.sql'] : [])]) await db.exec(read(file));
   return db;
 }
 
 async function estado(db, tenantId = tenant) {
   const { settings, business_hours: businessHours } = (await db.query('select settings, business_hours from tenant_settings where tenant_id = $1',
     [tenantId])).rows[0];
-  const catalogo = (await db.query('select external_id, price::text as price, notes, active from tenant_service_catalog where tenant_id = $1 order by external_id',
-    [tenantId])).rows;
+  const catalogo = (await db.query(`select external_id, category, name, description, billing_unit, price::text as price, estimated_hours, notes, metadata, active
+    from tenant_service_catalog where tenant_id = $1 order by external_id`, [tenantId])).rows;
   return { settings, businessHours, catalogo };
 }
 const item = (s, externalId) => s.catalogo.find(row => row.external_id === externalId);
 
-test('09 marca a manutenção 360 como Black até 10/12, sem mudar o preço nem os outros itens', async () => {
+test('09 marca a manutenção 360 como Black, recusa rodar de novo e o rollback volta a nota antiga', async () => {
   const db = await setup();
-  const antes = await estado(db);
-  await db.exec(read('09_manutencao_360_black.sql'));
-  const depois = await estado(db);
-  assert.equal(item(depois, 'manutencao_maquina_360').notes, NOTA_360_BLACK);
-  assert.equal(item(depois, 'manutencao_maquina_360').price, '90.00');
-  assert.deepEqual(depois.catalogo.filter(row => row.external_id !== 'manutencao_maquina_360'),
-    antes.catalogo.filter(row => row.external_id !== 'manutencao_maquina_360'));
-  assert.doesNotMatch(item(depois, 'manutencao_maquina_360').notes, /R\$/);
-});
-
-test('09 rodado duas vezes falha com ARTE_BRONZE_09_PRECONDITION', async () => {
-  const db = await setup();
-  await db.exec(read('09_manutencao_360_black.sql'));
+  assert.equal(item(await estado(db), 'manutencao_maquina_360').notes, NOTA_360_BLACK);
   await assert.rejects(db.exec(read('09_manutencao_360_black.sql')), /ARTE_BRONZE_09_PRECONDITION/);
-});
-
-test('rollback do 09 volta a nota antiga', async () => {
-  const db = await setup();
-  const antes = await estado(db);
-  await db.exec(read('09_manutencao_360_black.sql'));
+  await db.exec('rollback');
   await db.exec(read('09_manutencao_360_black_rollback.sql'));
-  assert.deepEqual((await estado(db)).catalogo, antes.catalogo);
+  assert.equal(item(await estado(db), 'manutencao_maquina_360').notes, 'Valor fixo de R$ 90,00 para retorno de 3 a 15 dias.');
 });
 
-test('04 tira toda a Black do que a IA lê: prompt, notas e preços', async () => {
+test('04 deixa o catálogo igual à Tabela de Dezembro e tira a Black de tudo que a IA lê', async () => {
   const db = await setup();
-  await db.exec(read('09_manutencao_360_black.sql'));
   await db.exec(read('04_fim_black.sql'));
   const s = await estado(db);
   assert.equal(s.settings.prompt_revision, 'arte_bronze_recepcao_v3_pos_black');
-  assert.doesNotMatch(s.settings.system_prompt, /Black|10\/12/);
-  for (const row of s.catalogo) assert.doesNotMatch(row.notes, /Black|10\/12/, row.external_id);
-  const precos = Object.fromEntries(s.catalogo.map(row => [row.external_id, row.price]));
-  assert.deepEqual({ maquina_express: precos.maquina_express, maquina_360: precos.maquina_360,
-    combo_chora_boy_express: precos.combo_chora_boy_express, combo_chora_boy_360: precos.combo_chora_boy_360,
-    promocao_amigas_maquina_express: precos.promocao_amigas_maquina_express,
-    promocao_amigas_combo_chora_boy_express: precos.promocao_amigas_combo_chora_boy_express },
-  { maquina_express: '65.00', maquina_360: '130.00', combo_chora_boy_express: '100.00', combo_chora_boy_360: '160.00',
-    promocao_amigas_maquina_express: '55.00', promocao_amigas_combo_chora_boy_express: '90.00' });
-  // Tabela de Dezembro (09/12): manutenção da 360 ativa em R$ 90 e do Combo 360 em R$ 120.
-  assert.deepEqual([item(s, 'manutencao_maquina_360').active, item(s, 'manutencao_maquina_360').price], [true, '90.00']);
-  assert.equal(item(s, 'manutencao_combo_chora_boy_360').price, '120.00');
-  // Horários extras estruturados; o horário anterior continua e o prompt não cita a taxa em reais.
-  assert.deepEqual(s.businessHours, { ...HORARIO, extra_hours: EXTRAS });
-  assert.match(s.settings.system_prompt, /Horários extras disponíveis todos os dias .* 05:00, 06:00, 20:00, 21:00 e 22:00/);
-  assert.doesNotMatch(s.settings.system_prompt, /segunda a sábado, 7h às 20h; domingo/);
-  assert.doesNotMatch(s.settings.system_prompt, /R\$ ?10/);
-  // O resto do prompt v2.3 fica igual: só as duas linhas da Black saem e a do horário muda.
-  assert.equal(s.settings.system_prompt.length < promptV23.length, true);
-  assert.match(s.settings.system_prompt, /O QUE O ESPAÇO FAZ E O QUE NÃO FAZ/);
+  assert.deepEqual(Object.fromEntries(s.catalogo.map(row => [row.external_id, row.price])),
+    Object.fromEntries(Object.entries(TABELA_DEZEMBRO).sort(([a], [b]) => a.localeCompare(b))));
+  assert.ok(s.catalogo.every(row => row.active));
+  const { arte_bronze_v3_rollback: _backup, arte_bronze_v28_rollback: _v28, arte_bronze_v27_rollback: _v27, ...live } = s.settings;
+  assert.doesNotMatch(JSON.stringify([live.system_prompt, live.flyers, s.catalogo]), /Black|10\/12|promocao_black/);
   // Outro tenant não muda.
   const rharo = await estado(db, outro);
-  assert.equal(rharo.settings.system_prompt, 'Black do Rharo');
-  assert.equal(rharo.catalogo[0].notes, 'Black do Rharo');
-  assert.deepEqual(rharo.businessHours, HORARIO);
+  assert.deepEqual([rharo.settings.system_prompt, rharo.catalogo[0].notes, rharo.businessHours], ['Black do Rharo', 'Black do Rharo', HORARIO]);
 });
 
-test('04 também tira a Black sem o 09 aplicado', async () => {
+test('04 cadastra os horários extras da tabela (20:30, não 20:00) e o acréscimo de R$ 10 num valor só', async () => {
   const db = await setup();
-  await db.exec(read('04_fim_black.sql'));
-  const s = await estado(db);
-  for (const row of s.catalogo) assert.doesNotMatch(row.notes, /Black|10\/12/, row.external_id);
-  assert.equal(item(s, 'manutencao_maquina_360').active, true);
-});
-
-test('04 roda sobre o v2.6 aplicado em produção (11 e 12) e o rollback volta ao v2.6', async () => {
-  const prompt = (file, tag) => read(file).match(new RegExp('\\$' + tag + '\\$([\\s\\S]*?)\\$' + tag + '\\$'))[1];
-  const v26 = prompt('11_saudacao_e_sinal_v25.sql', 'prompt').replace(
-    '- avisarem que vão atrasar ou faltar, quiserem mudar um pedido já enviado, ou remarcar ou cancelar um horário confirmado;',
-    '- avisarem que vão atrasar ou faltar, quiserem mudar um pedido já enviado, ou remarcar ou cancelar um horário confirmado (se a cliente já tiver horário agendado e pedir alteração de data, envie também [ENVIAR_FLYER:aviso_sem_remarcacao] junto com [HUMANO_SOLICITADO]);');
-  const db = await setup({ prompt: v26, revision: 'arte_bronze_recepcao_v2_6_flyers' });
-  await db.exec(read('09_manutencao_360_black.sql'));
   const antes = await estado(db);
   await db.exec(read('04_fim_black.sql'));
   const s = await estado(db);
-  assert.equal(s.settings.prompt_revision, 'arte_bronze_recepcao_v3_pos_black');
-  assert.doesNotMatch(s.settings.system_prompt, /Black|10\/12/);
-  assert.match(s.settings.system_prompt, /ENVIAR_FLYER:aviso_sem_remarcacao/);
-  assert.deepEqual(s.businessHours.extra_hours, EXTRAS);
+  assert.deepEqual(s.businessHours, { ...HORARIO, extra_hours: EXTRAS });
+  // O recibo usa surcharge_brl e a resposta da IA usa o catálogo: os dois precisam dizer o mesmo valor.
+  const acrescimo = item(s, 'acrescimo_horario_extra');
+  assert.equal(Number(acrescimo.price), s.businessHours.extra_hours.surcharge_brl);
+  assert.equal(acrescimo.metadata.price_type, 'fixed');
+  assert.match(acrescimo.description, /Não é um serviço e não se agenda sozinho/);
+  assert.match(s.settings.system_prompt, /Horários extras todos os dias: 05:00, 06:00, 20:30, 21:00 e 22:00, com acréscimo/);
+  assert.doesNotMatch(s.settings.system_prompt, /20:00|R\$ ?10/);
+  assert.ok(s.settings.system_prompt.length < LIMITE, String(s.settings.system_prompt.length));
+  // Só a linha do horário muda no prompt.
+  const linhas = texto => texto.split('\n');
+  const mudou = linhas(s.settings.system_prompt).filter((linha, i) => linha !== linhas(antes.settings.system_prompt)[i]);
+  assert.equal(mudou.length, 1);
+  assert.match(mudou[0], /^Atendimento só com horário agendado/);
+});
+
+test('04 põe a tabela nova no ar na hora, até 31/12, e tira o flyer da Black; os outros flyers não mudam', async () => {
+  const db = await setup();
+  const antes = (await estado(db)).settings.flyers;
+  await db.exec(read('04_fim_black.sql'));
+  const depois = (await estado(db)).settings.flyers;
+  const { valid_from: _de, ...tabela } = antes.find(flyer => flyer.id === 'tabela_precos');
+  // Gemini real 10/12 (conversa da Thaís): com dia e hora já ditos, a tabela saía e a legenda perguntava tudo de novo.
+  const hint = tabela.trigger_hint.replace('ou pedir a tabela. Orientação:',
+    'ou pedir a tabela, mas não se ela já deu dia ou hora para marcar (aí só o preço no texto, e siga o pedido). Orientação:');
+  assert.notEqual(hint, tabela.trigger_hint);
+  assert.deepEqual(depois, antes.filter(flyer => flyer.id !== 'promocao_black').map(flyer => (flyer.id === 'tabela_precos'
+    ? { ...tabela, trigger_hint: hint, storage_path: IMAGEM, valid_until: '2026-12-31T23:59:59-03:00' } : flyer)));
+});
+
+test('rollback do 04 volta prompt, flyers, horário, preços e notas, sem deixar o acréscimo', async () => {
+  const db = await setup();
+  const antes = await estado(db);
+  await db.exec(read('04_fim_black.sql'));
   await db.exec(read('04_fim_black_rollback.sql'));
-  const depois = await estado(db);
-  assert.deepEqual(depois, antes);
-});
-
-test('04 aborta com ARTE_BRONZE_FIM_BLACK_DRIFT se uma linha da Black não estiver no prompt, sem mudar nada', async () => {
-  const db = await setup({ prompt: promptV23.replace('prorrogada até 10/12', 'até 10/12') });
-  await db.exec(read('09_manutencao_360_black.sql'));
-  const antes = await estado(db);
-  await assert.rejects(db.exec(read('04_fim_black.sql')), /ARTE_BRONZE_FIM_BLACK_DRIFT/);
-  await db.exec('rollback');
   assert.deepEqual(await estado(db), antes);
 });
 
-test('04 rodado duas vezes falha com ARTE_BRONZE_FIM_BLACK_PRECONDITION', async () => {
-  const db = await setup();
-  await db.exec(read('09_manutencao_360_black.sql'));
-  await db.exec(read('04_fim_black.sql'));
-  await assert.rejects(db.exec(read('04_fim_black.sql')), /ARTE_BRONZE_FIM_BLACK_PRECONDITION/);
-});
-
-test('rollback do 04 volta preços, notas, prompt e manutenção 360 ativa como na Black', async () => {
-  const db = await setup();
-  await db.exec(read('09_manutencao_360_black.sql'));
-  const antes = await estado(db);
-  await db.exec(read('04_fim_black.sql'));
-  await db.exec(read('04_fim_black_rollback.sql'));
-  const depois = await estado(db);
-  assert.deepEqual(depois.catalogo, antes.catalogo);
-  assert.deepEqual(depois.businessHours, HORARIO);
-  assert.equal(depois.settings.system_prompt, promptV23);
-  assert.equal(depois.settings.prompt_revision, 'arte_bronze_recepcao_v2_3_revisado');
-  assert.equal('arte_bronze_v3_rollback' in depois.settings, false);
+test('04 recusa, sem mudar nada: imagem não enviada, versão anterior à v2.8, prompt diferente e segunda vez', async () => {
+  const recusa = async (db, erro) => {
+    const antes = await estado(db);
+    await assert.rejects(db.exec(read('04_fim_black.sql')), erro);
+    await db.exec('rollback');
+    assert.deepEqual(await estado(db), antes);
+  };
+  await recusa(await setup({ imagem: false }), /ARTE_BRONZE_FIM_BLACK_IMAGEM_AUSENTE/);
+  await recusa(await setup({ v28: false }), /ARTE_BRONZE_FIM_BLACK_PRECONDITION/);
+  const diferente = await setup();
+  await diferente.exec(`update tenant_settings set settings = jsonb_set(settings, '{system_prompt}', to_jsonb(replace(settings->>'system_prompt', 'domingo, 7h às 12h', 'domingo, 8h às 12h')))`);
+  await recusa(diferente, /ARTE_BRONZE_FIM_BLACK_HOURS_DRIFT/);
+  const aplicado = await setup();
+  await aplicado.exec(read('04_fim_black.sql'));
+  await recusa(aplicado, /ARTE_BRONZE_FIM_BLACK_PRECONDITION/);
 });

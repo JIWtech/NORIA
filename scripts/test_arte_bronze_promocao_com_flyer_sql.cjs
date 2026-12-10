@@ -77,28 +77,15 @@ test('14: a tabela leva o comparativo antes e a pergunta na legenda, e continua 
   assert.deepEqual(after.flyers.map(flyer => flyer.id), [...before.flyers.map(flyer => flyer.id), 'promocao_black']);
 });
 
-test('14: depois da 04, o prompt segue abaixo de 10 mil caracteres, sem Black e com os horários extras', async () => {
-  const db = await setup();
-  await db.exec(read('14_promocao_do_mes_com_flyer.sql'));
-  await db.exec(read('04_fim_black.sql'));
-  const after = await settingsOf(db);
-  assert.ok(after.system_prompt.length < LIMITE, String(after.system_prompt.length));
-  assert.match(after.system_prompt, /Horários extras disponíveis todos os dias/);
-  assert.equal(after.prompt_revision, 'arte_bronze_recepcao_v3_pos_black');
-  assert.doesNotMatch(after.system_prompt, /Black|10\/12/);
-  assert.match(after.system_prompt, /VALORES E PROMOÇÃO DO MÊS/);
-});
-
-test('rollbacks: o da 04 volta a v2.7 e o da 14 volta a v2.6; fora de ordem o da 14 recusa', async () => {
+// A 04 parte da v2.8 (15): a sequência 14, 15 e 04 é conferida nos testes da 04 e da 15.
+test('rollback da 14 volta a v2.6; com a 15 aplicada por cima ele recusa', async () => {
   const db = await setup();
   const v26 = await settingsOf(db);
   await db.exec(read('14_promocao_do_mes_com_flyer.sql'));
-  const v27 = await settingsOf(db);
-  await db.exec(read('04_fim_black.sql'));
+  await db.exec(read('15_video_combo_chora_boy.sql'));
   await assert.rejects(db.exec(read('14_promocao_do_mes_com_flyer_rollback.sql')), /ARTE_BRONZE_V27_ROLLBACK_PRECONDITION/);
   await db.exec('rollback');
-  await db.exec(read('04_fim_black_rollback.sql'));
-  assert.deepEqual(await settingsOf(db), v27);
+  await db.exec(read('15_video_combo_chora_boy_rollback.sql'));
   await db.exec(read('14_promocao_do_mes_com_flyer_rollback.sql'));
   assert.deepEqual(await settingsOf(db), v26);
 });

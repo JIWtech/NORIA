@@ -25,8 +25,21 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
-| [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.8. |
+| [`04_fim_black.sql`](04_fim_black.sql) | **Não aplicada.** v3: fim da Black, preços da Tabela de Dezembro, horários extras e acréscimo de R$ 10. Roda depois da 15, do motor novo e do envio da imagem; vale na hora em que roda. |
 | [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Aplicada em 10/12/2026 (00:47 UTC).** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Depende do motor que não lê o código do link como preço. |
+
+### Tabela de Dezembro (v3, 10/12/2026)
+
+A Thaís testou em 09/12 um pedido para sábado, 12/12, e a IA passou R$ 110,00 (Black). Ela pediu, por áudio, os valores da tabela nova para quem marca depois de 10/12 e um aviso do acréscimo de R$ 10 às 5h, 6h, 20h30, 21h e 22h.
+
+- **Preços:** os 12 valores da imagem que já têm serviço no catálogo batem com a 04.
+- **Horário extra:** a imagem que estava no Storage dizia 20:00. A nova diz 20:30, igual ao áudio. O pedido para as 20h é recusado, porque o expediente termina às 20h.
+- **Aviso do acréscimo:** a trava de preço não deixa a IA escrever um valor que a cliente não perguntou. Por isso o aviso sai no recibo do pedido (`business_hours.extra_hours.notice_template`, com o valor de `surcharge_brl`), como texto fixo. Se a cliente perguntar quanto é, a IA responde pelo item `acrescimo_horario_extra` do catálogo. A IA não soma o acréscimo ao preço.
+- **Tabela no meio do pedido:** com dia e hora já ditos, a tabela saía e a legenda perguntava tudo de novo. A orientação do flyer agora dispensa a tabela nesse caso.
+- **Validade:** o flyer sai em 31/12. Os preços do catálogo e os horários extras continuam até uma nova SQL.
+- **Intensificação de máquina (R$ 20):** está na tabela, mas não no catálogo. Falta a Thaís explicar a diferença para a Intensificação de R$ 30, a única liberada para gestante.
+- **Ordem:** motor (`extraTimeNotice` em [`salon_engine.js`](../../n8n/sources/salon/salon_engine.js)), imagem em `product-catalog/arte_bronze/flyers/tabela_dezembro_v2.jpg` e a 04, que recusa rodar sem a imagem.
+- **Gemini real (10/12):** 16 conversas com a configuração de dezembro, todas com os valores certos. O aviso saiu nos 2 pedidos em horário extra feitos com o motor novo. Em 1 de 4 perguntas gerais de preço, a pergunta saiu no texto e na legenda.
 
 ### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
 
@@ -171,7 +184,7 @@ Já feito em 04/12/2026:
   - a nota é a do arquivo, o preço continua 90,00 e o item segue ativo;
   - as outras 11 linhas do catálogo do tenant têm a mesma impressão de antes;
   - as pré-condições do `04` seguem valendo: o prompt está na v2.3, ainda não existe `arte_bronze_v3_rollback` e as duas linhas da Black aparecem uma vez cada.
-- **Depois do `04`, em 11/12:** a nota vira “Valor de manutenção a definir.” e o item é desativado.
+- **Depois do `04`:** o item continua ativo em R$ 90,00, como na Tabela de Dezembro, e a nota deixa de citar a Black.
 
 O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro problemas:
 
@@ -185,19 +198,7 @@ O teste das 01h de 05/12 (“Quero fazer a unha do pé”) mostrou quatro proble
 
 **Cumprimento de madrugada:** o motor dizia “bom dia” à 1h. Agora o bom dia vai das 5h às 12h, e antes das 5h é boa noite (`salon_engine.js` e o revisor no adaptador). O workflow da Arte Bronze foi republicado na versão `e8c9e26f` em 05/12/2026; a anterior era `2df3eae4`.
 
-Em **11/12/2026**, depois do fim da promoção (confirmado pelo Ian em 05/12), rodar [`04_fim_black.sql`](04_fim_black.sql), que exige o `07` aplicado. Ele faz três coisas:
-- volta os preços regulares, com notas sem valor de sinal em reais;
-- tira do prompt os preços e os horários da Black;
-- desativa a manutenção da Máquina 360, que não tem valor fora da Black.
-
-**Atualizado em 07/12:** desde 06/12, às 17h34, o prompt no ar é a v2.4 (`arte_bronze_recepcao_v2_4_combo`), aplicada fora do repositório.
-- O `04` passou a aceitar a v2.3 ou a v2.4. Ele guarda a revisão anterior em `arte_bronze_v3_rollback.prompt_revision`, e o rollback volta a ela.
-- Conferido em produção, só com leitura, em 07/12:
-  - as duas linhas da Black aparecem uma vez cada no prompt;
-  - sem elas, não sobra “Black” no prompt;
-  - ainda não existe `arte_bronze_v3_rollback`;
-  - as notas do catálogo com “Black” ou “10/12” são exatamente os sete itens que o `04` atualiza.
-- Continua para rodar em 11/12, entre 00h e 06h59, com autorização.
+O fim da Black está em [`04_fim_black.sql`](04_fim_black.sql), descrito em “Tabela de Dezembro (v3)”.
 
 ## Mensagens automáticas de agendamento (08, desligadas)
 
@@ -231,7 +232,7 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 - **Lembrete de 24 horas e pós-atendimento:** implementados de forma genérica na plataforma e configurados desligados pelo `08` (05/12). Ligar só com a migração aplicada, o roteador republicado, o aval da Thaís ou do Ian e autorização para enviar mensagens reais.
 - **Pós-atendimento só com "Compareceu":** a mensagem só sai se a Thaís marcar "Compareceu" no painel. Sem a marcação, não sai. O Ian aceitou esse limite em 05/12: "Se ela esquecer de clicar, a IA vai 'falhar' nessa parte. Inevitável."
 - **Prazo da manutenção:** de 3 a 15 dias, decidido pelo João em 06/12. É o prazo do prompt v2.3, do catálogo e do `08`. O questionário fala em 5 a 15 no item 65 e em 3 a 15 no item 11, e vale o item 11.
-- **Preço da Black para atendimento depois de 10/12:** fica como está, sem regra nova no prompt (João, 06/12). O `04` tira a Black do ar em 11/12.
+- **Preço da Black para atendimento depois de 10/12:** em 10/12 a Thaís pediu a tabela nova para essas datas. A `04` troca todos os preços de uma vez, sem regra por data no prompt.
 - **Pedido de confirmação no lembrete:** o “Você confirma a presença?” fica (João, 06/12). Nenhum fluxo registra a resposta. A conversa trata o “sim” como mensagem comum, e quem não puder ir é passada para a equipe.
 - **Manutenção só para máquina e combo:** o catálogo não tem manutenção para Intensificação nem para Clareamento dos pelos feitos sozinhos. Falta confirmar com a Thaís.
 - **Pergunta de feedback:** o pós-atendimento pergunta como ficou o bronze, com uma pergunta só (questionário, item 63). A resposta cai na conversa normal. O prompt v2.3 já passa elogio, ardência e desconforto para a equipe, e não há fluxo novo.

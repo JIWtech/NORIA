@@ -16,7 +16,11 @@ const LIMITE = 10000;
 async function setup() {
   const db = new PGlite();
   await db.exec(`create table tenant_settings(tenant_id uuid primary key, settings jsonb default '{}', business_hours jsonb default '{}', updated_at timestamptz);
-    create table tenant_service_catalog(tenant_id uuid, external_id text, price numeric(10,2), notes text, active boolean, updated_at timestamptz);`);
+    create table tenant_service_catalog(tenant_id uuid, external_source text, external_id text, category text, name text, description text,
+      billing_unit text, price numeric(10,2), notes text, metadata jsonb, active boolean, updated_at timestamptz);
+    create schema storage;
+    create table storage.objects(bucket_id text, name text);
+    insert into storage.objects values ('product-catalog', 'arte_bronze/flyers/tabela_dezembro_v2.jpg');`);
   await db.query('insert into tenant_settings(tenant_id, settings) values ($1, $2)', [tenant,
     { system_prompt: promptV25, prompt_revision: 'arte_bronze_recepcao_v2_5_saudacao_sinal', payment: { enabled: true } }]);
   for (const file of ['12_flyers_arte_bronze.sql', '13_flyer_precos_arte_bronze.sql', '14_promocao_do_mes_com_flyer.sql']) await db.exec(read(file));
