@@ -1,4 +1,4 @@
--- NÃO APLICADA. ARTE BRONZE: fim da promoção Black e entrada da Tabela de Dezembro (v2.8 -> v3).
+-- APLICADA em 10/12/2026 (11:13 UTC). ARTE BRONZE: fim da promoção Black e entrada da Tabela de Dezembro (v2.8 -> v3).
 -- Pedido da Thaís (áudios e tabela de 09 e 10/12/2026): quem marca para depois de 10/12 já recebe os valores de dezembro.
 -- Ordem: 1) publicar o motor com o aviso de horário extra no recibo; 2) enviar a imagem nova para
 --   product-catalog/arte_bronze/flyers/tabela_dezembro_v2.jpg (sem ela este arquivo recusa rodar); 3) este arquivo.

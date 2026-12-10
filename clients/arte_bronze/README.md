@@ -25,7 +25,7 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`12_flyers_arte_bronze.sql`](12_flyers_arte_bronze.sql) | v2.6, aplicada em 09/12: 4 flyers em `settings.flyers` e `payment.confirmation_flyer_id`. |
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
-| [`04_fim_black.sql`](04_fim_black.sql) | **Não aplicada.** v3: fim da Black, preços da Tabela de Dezembro, horários extras e acréscimo de R$ 10. Roda depois da 15, do motor novo e do envio da imagem; vale na hora em que roda. |
+| [`04_fim_black.sql`](04_fim_black.sql) | **Aplicada em 10/12/2026 (11:13 UTC).** v3: fim da Black, preços da Tabela de Dezembro, horários extras e acréscimo de R$ 10. Depende da 15, do motor com o aviso de horário extra e da imagem no Storage. |
 | [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Aplicada em 10/12/2026 (00:47 UTC).** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Depende do motor que não lê o código do link como preço. |
 
 ### Tabela de Dezembro (v3, 10/12/2026)
@@ -40,6 +40,13 @@ A Thaís testou em 09/12 um pedido para sábado, 12/12, e a IA passou R$ 110,00 
 - **Intensificação de máquina (R$ 20):** a 04 cria o item. Sem ele, a IA respondia os R$ 30 da Intensificação (Gemini real, 10/12). Falta a Thaís explicar a diferença entre as duas: perguntada, a IA comparou a Intensificação com a sessão de máquina. Para gestante, a IA disse que não pode e ofereceu a Intensificação, como manda o prompt.
 - **Ordem:** motor (`extraTimeNotice` em [`salon_engine.js`](../../n8n/sources/salon/salon_engine.js)), imagem em `product-catalog/arte_bronze/flyers/tabela_dezembro_v2.jpg` e a 04, que recusa rodar sem a imagem.
 - **Gemini real (10/12):** 24 conversas com a configuração de dezembro. Todos os preços da tabela foram perguntados e saíram certos; o único erro foi o da Intensificação de máquina, corrigido e retestado. O aviso saiu nos 2 pedidos em horário extra feitos com o motor novo. Em 1 de 4 perguntas gerais de preço, a pergunta saiu no texto e na legenda.
+
+**Publicação (10/12/2026, 11:12–11:13 UTC; 08:13 em Brasília).** Motor, imagem e SQL 04, nessa ordem:
+
+- Workflow `s8PSiFqzw3mMfrjG`: `92224f0b` → `ce9d2ec3`, só o nó `CORE | Motor conversacional`. I&C Salon e Rharo continuam na versão anterior do mesmo motor.
+- Prompt no banco igual ao testado (md5 `2f90f06ef5c24a51c40fa7ff67e33468`); flyers, horários e catálogo também. A configuração e o catálogo dos outros tenants não mudaram.
+- Gemini real com a configuração de produção: 4 conversas, com os preços da tabela, a Intensificação de máquina por R$ 20 e o aviso de R$ 10 no pedido das 20h30.
+- Rollback, nesta ordem: `04_fim_black_rollback.sql` e, se preciso, o backup do workflow em `.local/deploy_backups/2026-12-10T11-12-33-284Z` (pasta da worktree `arte-flyer-preco`). O rollback devolve os preços da Black.
 
 ### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
 
