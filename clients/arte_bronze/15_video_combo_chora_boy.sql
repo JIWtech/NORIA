@@ -1,4 +1,4 @@
--- NÃO APLICADA. ARTE BRONZE: v2.7 -> v2.8 (pedido do João, 09/12/2026): pergunta sobre o Combo Chora Boy leva o vídeo do combo.
+-- APLICADA em 10/12/2026 (00:47 UTC). ARTE BRONZE: v2.7 -> v2.8 (pedido do João, 09/12/2026): pergunta sobre o Combo Chora Boy leva o vídeo do combo.
 --   - O link pedido foi https://www.instagram.com/reels/DX9hJyTB5aY/. Aqui vai a forma direta do mesmo vídeo, /reel/: sem login, a
 --     forma /reels/ abriu vídeos de outros perfis (conferido em 09/12); a direta só pede login. Logado, o vídeo abre (João, 09/12).
 --   - "O que vem no combo" continua indo para a equipe, agora junto do vídeo: a IA segue sem descrever o que ele inclui.

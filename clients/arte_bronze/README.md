@@ -26,7 +26,7 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`13_flyer_precos_arte_bronze.sql`](13_flyer_precos_arte_bronze.sql) | **Aplicada em 09/12/2026 (17:28 UTC).** Marca `shows_prices` no flyer `tabela_precos`: o revisor do repositório não manda essa tabela junto da correção de um preço não pedido. Não mudou `prompt_revision` (continua `arte_bronze_recepcao_v2_6_flyers`). |
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
 | [`04_fim_black.sql`](04_fim_black.sql) | Rodar em 11/12, entre 00h e 06h59: Tabela de Dezembro e `business_hours.extra_hours`. Aceita do v2.3 ao v2.8. |
-| [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Não aplicada.** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Publicar antes o motor que não lê o código do link como preço; aplicar depois da 14 e antes da 04. |
+| [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Aplicada em 10/12/2026 (00:47 UTC).** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Depende do motor que não lê o código do link como preço. |
 
 ### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
 
@@ -42,6 +42,12 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
   - “Outro tipo de bronze” estava em duas seções e ficou em uma.
 - Gemini real, três últimas rodadas (hoje e dezembro): o link foi em 34 de 34 primeiras perguntas sobre o combo.
 - Limitação conhecida: às vezes o auditor de preço junta dois valores em um trecho e reprova uma resposta certa. A proteção reescreve com os valores do catálogo, e a resposta pode sair mais curta.
+
+**Publicação (10/12/2026, 00:47 UTC; 09/12, 21:47 em Brasília).** Primeiro o motor, depois a SQL 15:
+
+- Workflow `s8PSiFqzw3mMfrjG`: `1bd6b967` → `92224f0b`, só o nó `CORE | Motor conversacional`. I&C Salon e Rharo continuam na versão anterior do mesmo motor.
+- Prompt e orientações dos flyers no banco iguais aos testados (prompt md5 `aa9140af2298b90dbcf643023343aa78`); os anteriores estão em `settings.arte_bronze_v28_rollback`.
+- Rollback, nesta ordem: `15_video_combo_chora_boy_rollback.sql` e, se preciso, o backup do workflow em `.local/deploy_backups/2026-12-10T00-47-04-567Z` (pasta da worktree `arte-flyer-preco`). Depois da 04, rode antes `04_fim_black_rollback.sql`.
 
 ### Pergunta de preço com flyer (v2.7, 09/12/2026)
 
