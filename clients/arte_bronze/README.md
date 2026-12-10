@@ -32,14 +32,14 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 
 A Thaís testou em 09/12 um pedido para sábado, 12/12, e a IA passou R$ 110,00 (Black). Ela pediu, por áudio, os valores da tabela nova para quem marca depois de 10/12 e um aviso do acréscimo de R$ 10 às 5h, 6h, 20h30, 21h e 22h.
 
-- **Preços:** os 12 valores da imagem que já têm serviço no catálogo batem com a 04.
+- **Preços:** os 13 valores de serviço da imagem batem com a 04, e o teste da 04 compara a tabela inteira. Os valores de sinal (R$ 20 e R$ 50) não são ditos pela IA: a equipe informa.
 - **Horário extra:** a imagem que estava no Storage dizia 20:00. A nova diz 20:30, igual ao áudio. O pedido para as 20h é recusado, porque o expediente termina às 20h.
 - **Aviso do acréscimo:** a trava de preço não deixa a IA escrever um valor que a cliente não perguntou. Por isso o aviso sai no recibo do pedido (`business_hours.extra_hours.notice_template`, com o valor de `surcharge_brl`), como texto fixo. Se a cliente perguntar quanto é, a IA responde pelo item `acrescimo_horario_extra` do catálogo. A IA não soma o acréscimo ao preço.
 - **Tabela no meio do pedido:** com dia e hora já ditos, a tabela saía e a legenda perguntava tudo de novo. A orientação do flyer agora dispensa a tabela nesse caso.
 - **Validade:** o flyer sai em 31/12. Os preços do catálogo e os horários extras continuam até uma nova SQL.
-- **Intensificação de máquina (R$ 20):** está na tabela, mas não no catálogo. Falta a Thaís explicar a diferença para a Intensificação de R$ 30, a única liberada para gestante.
+- **Intensificação de máquina (R$ 20):** a 04 cria o item. Sem ele, a IA respondia os R$ 30 da Intensificação (Gemini real, 10/12). Falta a Thaís explicar a diferença entre as duas: perguntada, a IA comparou a Intensificação com a sessão de máquina. Para gestante, a IA disse que não pode e ofereceu a Intensificação, como manda o prompt.
 - **Ordem:** motor (`extraTimeNotice` em [`salon_engine.js`](../../n8n/sources/salon/salon_engine.js)), imagem em `product-catalog/arte_bronze/flyers/tabela_dezembro_v2.jpg` e a 04, que recusa rodar sem a imagem.
-- **Gemini real (10/12):** 16 conversas com a configuração de dezembro, todas com os valores certos. O aviso saiu nos 2 pedidos em horário extra feitos com o motor novo. Em 1 de 4 perguntas gerais de preço, a pergunta saiu no texto e na legenda.
+- **Gemini real (10/12):** 24 conversas com a configuração de dezembro. Todos os preços da tabela foram perguntados e saíram certos; o único erro foi o da Intensificação de máquina, corrigido e retestado. O aviso saiu nos 2 pedidos em horário extra feitos com o motor novo. Em 1 de 4 perguntas gerais de preço, a pergunta saiu no texto e na legenda.
 
 ### Vídeo do Combo Chora Boy (v2.8, 09/12/2026)
 

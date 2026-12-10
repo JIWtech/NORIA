@@ -12,8 +12,8 @@
 --   Acréscimo de R$ 10: o recibo do pedido leva notice_template com surcharge_brl (texto literal, fora da trava de preço) e o
 --     catálogo ganha o item, para a IA responder o valor quando perguntarem. Os dois valores precisam ser iguais.
 --   Flyers: a tabela nova entra na hora e sai em 31/12 ("vai durar o mês de dezembro todo"); o flyer da Black sai.
--- Pendente com a Thaís: o que é a "Intensificação de máquina" (R$ 20). Fica fora do catálogo porque a gestante só pode fazer a
---   Intensificação, e a IA não sabe a diferença entre as duas; se perguntarem, a equipe confirma.
+--   Intensificação de máquina (R$ 20) entra no catálogo: sem o item, a IA respondia os R$ 30 da Intensificação (Gemini real
+--     10/12). Falta a Thaís explicar a diferença entre as duas. Para gestante, a IA segue a regra atual: só a Intensificação.
 -- Rollback: 04_fim_black_rollback.sql (prompt, flyers e horário vêm de settings.arte_bronze_v3_rollback).
 
 begin;
@@ -97,9 +97,15 @@ where c.tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and c.external_id = v
 
 insert into public.tenant_service_catalog (
   tenant_id, external_source, external_id, category, name, description, billing_unit, price, notes, metadata, active, updated_at)
-values ('a2defb01-44f8-4eb4-ac28-2b420c995a4c', 'arte_bronze', 'acrescimo_horario_extra', 'Horários extras', 'Acréscimo de horário extra',
-  'Somado ao valor do serviço nos horários extras. Não é um serviço e não se agenda sozinho.', 'servico', 10.00, 'Valor fixo.',
-  jsonb_build_object('evaluation', 'none', 'price_type', 'fixed'), true, now());
+values
+  ('a2defb01-44f8-4eb4-ac28-2b420c995a4c', 'arte_bronze', 'acrescimo_horario_extra', 'Horários extras', 'Acréscimo de horário extra',
+   'Somado ao valor do serviço nos horários extras. Não é um serviço e não se agenda sozinho.', 'servico', 10.00, 'Valor fixo.',
+   jsonb_build_object('evaluation', 'none', 'price_type', 'fixed'), true, now()),
+  ('a2defb01-44f8-4eb4-ac28-2b420c995a4c', 'arte_bronze', 'intensificacao_maquina', 'Complementos', 'Intensificação de máquina',
+   'Serviço diferente da Intensificação. O que ela é e a diferença entre as duas, a equipe explica.', 'servico', 20.00,
+   'Valor fixo. Para gestante, a equipe confirma.',
+   jsonb_build_object('evaluation', 'none', 'price_type', 'fixed', 'booking_mode', 'ai_prebook_team_confirms',
+     'professionals', jsonb_build_array('Thaís')), true, now());
 
 -- Conferência: nada que a IA lê fala da Black (prompt, flyers e notas do catálogo do tenant).
 do $$

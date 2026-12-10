@@ -30,8 +30,9 @@ const CATALOGO_BLACK = [
   ['promocao_amigas_maquina_express', 'Promoção das amigas: Máquina Express', 50, 'Valor por pessoa da promoção Black, válido até 10/12.'],
 ];
 const NOTA_360_BLACK = 'Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.';
-// Imagem "Tabela de Dezembro" da Thaís (10/12). "Intensificação de máquina" (R$ 20) fica de fora até ela explicar o serviço.
+// Imagem "Tabela de Dezembro" da Thaís (10/12), inteira.
 const TABELA_DEZEMBRO = {
+  intensificacao_maquina: '20.00',
   maquina_express: '65.00', maquina_360: '130.00', combo_chora_boy_express: '100.00', combo_chora_boy_360: '160.00',
   promocao_amigas_maquina_express: '55.00', promocao_amigas_combo_chora_boy_express: '90.00',
   clareamento_pelos: '25.00', intensificacao: '30.00',
@@ -124,6 +125,18 @@ test('04 cadastra os horários extras da tabela (20:30, não 20:00) e o acrésci
   const mudou = linhas(s.settings.system_prompt).filter((linha, i) => linha !== linhas(antes.settings.system_prompt)[i]);
   assert.equal(mudou.length, 1);
   assert.match(mudou[0], /^Atendimento só com horário agendado/);
+});
+
+// Gemini real 10/12: sem o item, "quanto é a intensificação de máquina?" recebia os R$ 30,00 da Intensificação.
+test('04 cadastra a Intensificação de máquina com o valor da tabela e deixa a diferença e a gestante com a equipe', async () => {
+  const db = await setup();
+  await db.exec(read('04_fim_black.sql'));
+  const s = await estado(db);
+  const maquina = item(s, 'intensificacao_maquina');
+  assert.deepEqual([maquina.name, maquina.price, maquina.metadata.price_type], ['Intensificação de máquina', '20.00', 'fixed']);
+  assert.match(maquina.description, /a equipe explica/);
+  assert.match(maquina.notes, /gestante, a equipe confirma/);
+  assert.equal(item(s, 'intensificacao').price, '30.00');
 });
 
 test('04 põe a tabela nova no ar na hora, até 31/12, e tira o flyer da Black; os outros flyers não mudam', async () => {

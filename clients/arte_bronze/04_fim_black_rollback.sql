@@ -37,7 +37,7 @@ from (values
 where c.tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and c.external_id = v.external_id;
 
 delete from public.tenant_service_catalog
-where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and external_id = 'acrescimo_horario_extra';
+where tenant_id = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c' and external_id in ('acrescimo_horario_extra', 'intensificacao_maquina');
 
 notify pgrst, 'reload schema';
 
