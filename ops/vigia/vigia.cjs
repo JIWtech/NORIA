@@ -1,0 +1,456 @@
+'use strict';
+// Entrada CLI do vigia: monta dependências reais a partir do ambiente e roda uma checagem.
+
+const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  executarChecagem,
+  TETO_EXECUCAO_PADRAO_USD,
+  TETO_DIA_PADRAO_USD,
+} = require('./lib/checagem.cjs');
+const { criarClienteSupabase, criarClienteN8n } = require('./lib/coleta.cjs');
+const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
+const { montarChamada, investigar } = require('./lib/investigador.cjs');
+const { prepararWorktree: prepararWorktreeBuild } = require('./lib/worktree.cjs');
+const { resolverCaminhos } = require('./lib/caminhos.cjs');
+const { comTravaGitSync } = require('./lib/trava_git.cjs');
+const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
+
+const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
+const REGEX_REF_GIT = /^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/;
+
+function lerEnvObrigatoria(env, nome) {
+  const valor = env[nome];
+  if (typeof valor !== 'string' || !valor.trim()) {
+    throw new Error(`Variável de ambiente obrigatória ausente: ${nome}`);
+  }
+  return valor.trim();
+}
+
+function lerNumeroPositivo(env, nome, padrao) {
+  const bruto = env[nome];
+  if (bruto === undefined || bruto === null || String(bruto).trim() === '') {
+    return padrao;
+  }
+  const numero = Number(bruto);
+  if (!Number.isFinite(numero) || numero <= 0) {
+    throw new Error(`Variável de ambiente inválida (esperado número positivo): ${nome}`);
+  }
+  return numero;
+}
+
+function validarRefGit(ref, rotulo) {
+  if (typeof ref !== 'string' || !REGEX_REF_GIT.test(ref.trim())) {
+    throw new Error(`Referência git inválida para ${rotulo}`);
+  }
+  return ref.trim();
+}
+
+// Cada comando git passa pela trava compartilhada com o publicador (mesmo clone, mesmas worktrees e tags).
+function criarExecutorGit(repoDir, travaGitArquivo, { execFileSyncImpl = execFileSync } = {}) {
+  return function executarGit(args, opcoes = {}) {
+    const rodar = () => execFileSyncImpl('git', args, {
+      cwd: opcoes.cwd || repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return travaGitArquivo ? comTravaGitSync(travaGitArquivo, rodar) : rodar();
+  };
+}
+
+// Estado com a mesma trava curta que o publicador usa (resolverCaminhos.travaEstadoArquivo).
+function criarEstadoComTrava(travaEstadoArquivo, estadoMod = require('./lib/estado.cjs')) {
+  return {
+    ...estadoMod,
+    atualizarEstado: (arquivo, fn, opcoes = {}) =>
+      estadoMod.atualizarEstado(arquivo, fn, { travaArquivo: travaEstadoArquivo, ...opcoes }),
+  };
+}
+
+// Compara mapas { workflowId -> conteúdo } entre base e branch e devolve IDs alterados.
+function compararWorkflowsBuild(mapaBase, mapaBranch) {
+  const todosIds = new Set([
+    ...Object.keys(mapaBase || {}),
+    ...Object.keys(mapaBranch || {}),
+  ]);
+  const afetados = [];
+  for (const id of todosIds) {
+    if ((mapaBase || {})[id] !== (mapaBranch || {})[id]) {
+      afetados.push(id);
+    }
+  }
+  return afetados.sort();
+}
+
+function lerMapaWorkflowsGerados(worktreeDir, fsImpl = fs) {
+  const dirWorkflows = path.join(worktreeDir, 'n8n', 'workflows');
+  if (!fsImpl.existsSync(dirWorkflows)) return {};
+
+  const mapa = {};
+  for (const entrada of fsImpl.readdirSync(dirWorkflows)) {
+    const match = REGEX_ARQUIVO_WORKFLOW.exec(entrada);
+    if (!match) continue;
+    const workflowId = match[1];
+    const caminho = path.join(dirWorkflows, entrada);
+    mapa[workflowId] = fsImpl.readFileSync(caminho, 'utf8');
+  }
+  return mapa;
+}
+
+// Sanitiza recursivamente strings do pacote para nunca vazar segredos do ambiente.
+function sanitizarValorPacote(valor, segredos) {
+  if (valor === null || valor === undefined) return valor;
+  if (valor instanceof Date) {
+    return Number.isNaN(valor.getTime()) ? null : valor.toISOString();
+  }
+  if (typeof valor === 'string') {
+    return ocultarSegredos(valor, segredos);
+  }
+  if (Array.isArray(valor)) {
+    return valor.map((item) => sanitizarValorPacote(item, segredos));
+  }
+  if (typeof valor === 'object') {
+    const copia = {};
+    for (const [chave, item] of Object.entries(valor)) {
+      copia[chave] = sanitizarValorPacote(item, segredos);
+    }
+    return copia;
+  }
+  return valor;
+}
+
+function criarWorktreeTemporaria(
+  git,
+  worktreesBaseDir,
+  ref,
+  prefixo,
+  { repoDir, fsImpl = fs, prepararWorktreeImpl = prepararWorktreeBuild } = {},
+) {
+  fsImpl.mkdirSync(worktreesBaseDir, { recursive: true });
+  const id = crypto.randomBytes(6).toString('hex');
+  const dir = path.join(worktreesBaseDir, `${prefixo}-${id}`);
+  git(['worktree', 'add', '--detach', dir, ref]);
+
+  const limpar = () => {
+    try {
+      git(['worktree', 'remove', '--force', dir]);
+    } finally {
+      fsImpl.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  let envBuild = {};
+  if (repoDir) {
+    try {
+      const prep = prepararWorktreeImpl({ repoDir, worktreeDir: dir, fsImpl });
+      envBuild = prep?.env || {};
+    } catch (erro) {
+      limpar();
+      throw erro;
+    }
+  }
+
+  return { dir, env: envBuild, limpar };
+}
+
+function criarCalculadorWorkflowsAfetados({
+  git,
+  worktreesBaseDir,
+  repoDir,
+  executarBuild,
+  fsImpl = fs,
+  prepararWorktreeImpl = prepararWorktreeBuild,
+}) {
+  const rodarBuild =
+    executarBuild ||
+    ((cwd, envExtra = {}) => {
+      execFileSync(process.execPath, ['scripts/build_noria_workflows.cjs'], {
+        cwd,
+        env: { ...process.env, ...envExtra },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    });
+
+  return async function calcularWorkflowsAfetados(base, branch) {
+    const refBase = validarRefGit(base, 'base');
+    const refBranch = validarRefGit(branch, 'branch');
+
+    let wtBase = null;
+    let wtBranch = null;
+    try {
+      wtBase = criarWorktreeTemporaria(git, worktreesBaseDir, refBase, 'diff-base', {
+        repoDir,
+        fsImpl,
+        prepararWorktreeImpl,
+      });
+      wtBranch = criarWorktreeTemporaria(git, worktreesBaseDir, refBranch, 'diff-branch', {
+        repoDir,
+        fsImpl,
+        prepararWorktreeImpl,
+      });
+
+      rodarBuild(wtBase.dir, wtBase.env);
+      rodarBuild(wtBranch.dir, wtBranch.env);
+
+      const mapaBase = lerMapaWorkflowsGerados(wtBase.dir, fsImpl);
+      const mapaBranch = lerMapaWorkflowsGerados(wtBranch.dir, fsImpl);
+      return compararWorkflowsBuild(mapaBase, mapaBranch);
+    } finally {
+      if (wtBranch) wtBranch.limpar();
+      if (wtBase) wtBase.limpar();
+    }
+  };
+}
+
+function carregarMontarFicha() {
+  try {
+    const mod = require('./lib/ficha_tenant.cjs');
+    return typeof mod.montarFicha === 'function' ? mod.montarFicha : null;
+  } catch {
+    return null;
+  }
+}
+
+function carregarFonteDadosSimulador() {
+  return require('../../scripts/simulador/lib/fonte_dados.cjs');
+}
+
+function montarFichaComSeguranca(montarFicha, repoDir, slug, marcas, aoLog, segredos) {
+  if (!montarFicha || !slug) return null;
+  try {
+    return montarFicha({ raiz: repoDir, slug, marcas });
+  } catch (erro) {
+    const msg = ocultarSegredos(erro instanceof Error ? erro.message : String(erro), segredos);
+    aoLog(`[vigia] aviso: não foi possível montar ficha para ${slug}: ${msg}`);
+    return null;
+  }
+}
+
+// Monta as dependências reais da checagem a partir das variáveis de ambiente.
+function montarDependencias(env = process.env, opcoes = {}) {
+  const fsImpl = opcoes.fsImpl || fs;
+  const aoLog = typeof opcoes.aoLog === 'function' ? opcoes.aoLog : (msg) => console.warn(msg);
+  const montarChamadaImpl = opcoes.montarChamadaImpl || montarChamada;
+  const investigarImpl = opcoes.investigarImpl || investigar;
+  const prepararWorktreeImpl = opcoes.prepararWorktreeImpl || prepararWorktreeBuild;
+
+  const supabaseUrl = lerEnvObrigatoria(env, 'SUPABASE_URL');
+  const supabaseKey = lerEnvObrigatoria(env, 'SUPABASE_SERVICE_ROLE_KEY');
+  const n8nBaseUrl = lerEnvObrigatoria(env, 'N8N_BASE_URL');
+  const n8nApiKey = lerEnvObrigatoria(env, 'N8N_API_KEY');
+  const evoBaseUrl = lerEnvObrigatoria(env, 'EVOLUTION_BASE_URL');
+  const evoApiKey = lerEnvObrigatoria(env, 'EVOLUTION_API_KEY');
+  const evoInstancia = lerEnvObrigatoria(env, 'EVOLUTION_INSTANCE');
+  const grupoJid = (env.NORIA_VIGIA_GRUPO_JID || env.VIGIA_GRUPO_JID || '').trim();
+  if (!grupoJid) {
+    throw new Error('Variável de ambiente obrigatória ausente: NORIA_VIGIA_GRUPO_JID');
+  }
+
+  const caminhos = resolverCaminhos(env);
+  const {
+    vigiaHome,
+    estadoArquivo,
+    travaArquivo,
+    travaEstadoArquivo,
+    travaGitArquivo,
+    pacotesDir,
+    worktreesDir,
+    repoDir,
+  } = caminhos;
+  const segredos = coletarSegredos(env);
+
+  const fonteDados = carregarFonteDadosSimulador();
+  const simuladorDir = (
+    env.NORIA_SIMULADOR_DIR || fonteDados.diretorioPadrao({ env })
+  ).trim();
+
+  const tetoExecucaoUsd = lerNumeroPositivo(
+    env,
+    'NORIA_VIGIA_TETO_EXECUCAO_USD',
+    TETO_EXECUCAO_PADRAO_USD,
+  );
+  const tetoDiaUsd = lerNumeroPositivo(
+    env,
+    'NORIA_VIGIA_TETO_DIA_USD',
+    TETO_DIA_PADRAO_USD,
+  );
+  const timeoutMs = lerNumeroPositivo(env, 'NORIA_VIGIA_TIMEOUT_MS', 50 * 60 * 1000);
+
+  const git = opcoes.git || criarExecutorGit(repoDir, travaGitArquivo);
+  const montarFicha = opcoes.montarFicha !== undefined ? opcoes.montarFicha : carregarMontarFicha();
+
+  return {
+    estadoArquivo,
+    travaArquivo,
+    estado: opcoes.estado || criarEstadoComTrava(travaEstadoArquivo),
+    repoDir,
+    env,
+    segredos,
+    aoLog,
+    fsImpl,
+    montarFicha,
+    supabase: criarClienteSupabase({ url: supabaseUrl, chave: supabaseKey }),
+    n8n: criarClienteN8n({ baseUrl: n8nBaseUrl, chave: n8nApiKey }),
+    whatsapp: criarClienteEvolution({
+      baseUrl: evoBaseUrl,
+      chave: evoApiKey,
+      instancia: evoInstancia,
+    }),
+    grupoJid,
+    git,
+    simuladorDir,
+    tetoExecucaoUsd,
+    tetoDiaUsd,
+    atualizarCopiaSimulador: async (tenant) => {
+      if (typeof fonteDados.atualizarCopiaDoTenant !== 'function') {
+        throw new Error('atualizarCopiaDoTenant indisponível em fonte_dados.cjs');
+      }
+      await fonteDados.atualizarCopiaDoTenant({
+        slug: tenant,
+        supabaseUrl,
+        chaveServico: supabaseKey,
+        dir: simuladorDir,
+      });
+    },
+    prepararWorktree: async ({ base, branch }) => {
+      const refBase = validarRefGit(base, 'base');
+      const refBranch = validarRefGit(branch, 'branch');
+      const commitBase = git(['rev-parse', `${refBase}^{commit}`]).trim();
+      const pastaSegura = refBranch.replace(/[^A-Za-z0-9._-]/g, '_');
+      const worktree = path.join(worktreesDir, pastaSegura);
+
+      fsImpl.mkdirSync(worktreesDir, { recursive: true });
+      git(['worktree', 'add', '-b', refBranch, worktree, commitBase]);
+
+      const limpar = () => {
+        try {
+          git(['worktree', 'remove', '--force', worktree]);
+        } finally {
+          fsImpl.rmSync(worktree, { recursive: true, force: true });
+        }
+      };
+
+      let prep;
+      try {
+        prep = prepararWorktreeImpl({ repoDir, worktreeDir: worktree, fsImpl });
+      } catch (erro) {
+        limpar();
+        throw erro;
+      }
+
+      return {
+        worktree,
+        branch: refBranch,
+        base: commitBase,
+        env: prep?.env || {},
+        limpar,
+      };
+    },
+    prepararPacote: async ({
+      grupo,
+      tenant,
+      infraestrutura,
+      branch,
+      base,
+      marcas,
+      ficha: fichaRecebida,
+      desatualizada,
+    }) => {
+      fsImpl.mkdirSync(pacotesDir, { recursive: true });
+      const id = crypto.randomBytes(6).toString('hex');
+      const arquivo = path.join(pacotesDir, `caso-${id}.json`);
+      const ficha =
+        fichaRecebida !== undefined
+          ? fichaRecebida
+          : !infraestrutura
+            ? montarFichaComSeguranca(montarFicha, repoDir, tenant, marcas, aoLog, segredos)
+            : null;
+
+      const pacote = {
+        tenant,
+        infraestrutura: Boolean(infraestrutura),
+        assinatura: ocultarSegredos(grupo.assinatura, segredos),
+        ocorrencias: grupo.ocorrencias,
+        ultimo: grupo.ultimo instanceof Date ? grupo.ultimo.toISOString() : grupo.ultimo,
+        exemplos: sanitizarValorPacote(grupo.exemplos || [], segredos),
+        branch,
+        base,
+        marcas: marcas || {},
+        ficha,
+        desatualizada: desatualizada
+          ? {
+              codigo: desatualizada.codigo,
+              branch: desatualizada.branch,
+              base: desatualizada.base,
+              workflows: desatualizada.workflows,
+            }
+          : null,
+      };
+
+      fsImpl.writeFileSync(arquivo, JSON.stringify(pacote, null, 2), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      return arquivo;
+    },
+    investigador: async ({ worktree, pacoteArquivo, tetoUsd, simuladorDir: dirSim }) => {
+      const chamada = montarChamadaImpl({
+        worktree,
+        pacoteArquivo,
+        tetoUsd,
+        simuladorDir: dirSim || simuladorDir,
+        vigiaHome,
+        env,
+      });
+      return investigarImpl({ chamada, timeoutMs });
+    },
+    calcularWorkflowsAfetados: criarCalculadorWorkflowsAfetados({
+      git,
+      repoDir,
+      worktreesBaseDir: worktreesDir,
+      fsImpl,
+      prepararWorktreeImpl,
+    }),
+  };
+}
+
+async function executarCli(env = process.env, opcoes = {}) {
+  const fsImpl = opcoes.fsImpl || fs;
+  const aoLog = typeof opcoes.aoLog === 'function' ? opcoes.aoLog : (msg) => console.warn(msg);
+  const { repoDir } = resolverCaminhos(env);
+
+  if (!fsImpl.existsSync(path.join(repoDir, '.git'))) {
+    aoLog(`[vigia] repositório git ausente em ${repoDir}; rodada pulada.`);
+    return { investigados: 0, novos: 0, avisos: 0 };
+  }
+
+  const deps = montarDependencias(env, { ...opcoes, fsImpl, aoLog });
+  return executarChecagem(deps);
+}
+
+if (require.main === module) {
+  executarCli()
+    .then((resumo) => {
+      console.log(JSON.stringify(resumo));
+    })
+    .catch((erro) => {
+      const segredos = coletarSegredos(process.env);
+      const mensagem = erro instanceof Error ? erro.message : String(erro);
+      console.error(ocultarSegredos(mensagem, segredos));
+      process.exitCode = 1;
+    });
+}
+
+module.exports = {
+  criarExecutorGit,
+  criarEstadoComTrava,
+  montarDependencias,
+  executarCli,
+  compararWorkflowsBuild,
+  lerMapaWorkflowsGerados,
+  criarCalculadorWorkflowsAfetados,
+};

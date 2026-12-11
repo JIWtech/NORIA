@@ -21,13 +21,20 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { lerChaveGemini, criarOrcamento, criarClienteGemini, adquirirTrava, lerArgumentos, SimulacaoInterrompida } = require('./lib/nucleo.cjs');
-const { atualizarCopia, carregarCopia, diretorioPadrao } = require('./lib/fonte_dados.cjs');
+const { atualizarCopiaDoTenant, carregarCopia, diretorioPadrao } = require('./lib/fonte_dados.cjs');
 const { criarSessao } = require('./lib/sessao.cjs');
 const TENANTS = require('./tenants.cjs');
 
 const raiz = path.join(__dirname, '../..');
-// O Salon fica por último: a cópia junta o select de cada adaptador e o dele (tenant_settings com todas as colunas) prevalece.
 const ADAPTADORES = [require('./adaptadores/servicos.cjs'), require('./adaptadores/varejo.cjs'), require('./adaptadores/salon.cjs')];
+
+// Permite apontar a pasta do .env nos testes (NORIA_SIMULADOR_RAIZ) sem alterar a raiz do código.
+function resolverArquivoEnv({ env = process.env, raizPadrao = raiz } = {}) {
+  const raizEnv = typeof env?.NORIA_SIMULADOR_RAIZ === 'string' && env.NORIA_SIMULADOR_RAIZ.trim()
+    ? env.NORIA_SIMULADOR_RAIZ.trim()
+    : raizPadrao;
+  return path.join(raizEnv, '.env');
+}
 
 function valorDoEnv(conteudo, nome) {
   return (new RegExp('^' + nome + '=(.+)$', 'm').exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '');
@@ -129,14 +136,14 @@ async function principal() {
   const orcamento = criarOrcamento();
   let sessao = null;
   try {
-    const arquivoEnv = path.join(raiz, '.env');
-    const conteudoEnv = fs.readFileSync(arquivoEnv, 'utf8');
+    const arquivoEnv = resolverArquivoEnv();
     if (!args.semAtualizar) {
+      // Sem --sem-atualizar, o .env continua obrigatório para ler as credenciais do Supabase.
+      const conteudoEnv = fs.existsSync(arquivoEnv) ? fs.readFileSync(arquivoEnv, 'utf8') : '';
       const supabaseUrl = valorDoEnv(conteudoEnv, 'SUPABASE_URL');
       const chaveServico = valorDoEnv(conteudoEnv, 'SUPABASE_SERVICE_ROLE_KEY');
       if (!supabaseUrl || !chaveServico) throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente no .env (ou use --sem-atualizar)');
-      const tabelas = Object.assign({}, ...ADAPTADORES.map((a) => a.TABELAS_DA_COPIA));
-      await atualizarCopia({ slug: args.tenant, supabaseUrl, chaveServico, tabelas, dir });
+      await atualizarCopiaDoTenant({ slug: args.tenant, supabaseUrl, chaveServico, dir });
     }
     const copia = carregarCopia({ slug: args.tenant, dir });
     // --prompt: testa um system_prompt candidato só em memória, sem mudar a cópia nem produção.
@@ -215,4 +222,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { lerCenarios, aplicarReviewModel, aplicarAjustes, aplicarConfiguracao, lerPromptCandidato, principal };
+module.exports = { lerCenarios, aplicarReviewModel, aplicarAjustes, aplicarConfiguracao, lerPromptCandidato, resolverArquivoEnv, principal };

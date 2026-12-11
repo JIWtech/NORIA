@@ -25,6 +25,25 @@ test('lê a chave do .env sem aspas e falha sem ela', () => {
   assert.throws(() => lerChaveGemini({ arquivoEnv: path.join(dir, '.env') }), /GEMINI_API_KEY ausente/);
 });
 
+test('lerChaveGemini sem .env usa GEMINI_API_KEY do ambiente', () => {
+  const dir = tmp();
+  assert.equal(lerChaveGemini({ arquivoEnv: path.join(dir, '.env'), env: { GEMINI_API_KEY: 'k' } }), 'k');
+});
+
+test('lerChaveGemini com .env ignora o ambiente', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, '.env'), 'GEMINI_API_KEY=a\n');
+  assert.equal(lerChaveGemini({ arquivoEnv: path.join(dir, '.env'), env: { GEMINI_API_KEY: 'b' } }), 'a');
+});
+
+test('lerChaveGemini sem .env e sem ambiente lança sem expor valor', () => {
+  const dir = tmp();
+  assert.throws(
+    () => lerChaveGemini({ arquivoEnv: path.join(dir, '.env'), env: {} }),
+    { message: 'GEMINI_API_KEY ausente no .env e no ambiente' },
+  );
+});
+
 test('orçamento usa os tetos padrão e só sobe por variável explícita', () => {
   const padrao = criarOrcamento({ env: {} });
   assert.deepEqual(padrao.tetos, { chamadas: 5, mensagens: 15, tokens: 80000 });

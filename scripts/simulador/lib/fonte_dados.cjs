@@ -14,12 +14,24 @@ const TABELAS_PERMITIDAS = new Set([
   'tenant_settings', 'channels', 'tenant_service_catalog', 'follow_up_policies',
   'product_catalog_items', 'product_catalog_item_images', 'product_catalog_assets', 'kanban_boards', 'kanban_columns',
 ]);
+// União das tabelas e selects exigidos pelos adaptadores (serviços, varejo e salon).
+// Mantida num só lugar para o CLI e o vigia atualizarem a cópia com o mesmo contrato.
+const TABELAS_COPIA_PADRAO = Object.freeze({
+  tenant_settings: '*',
+  channels: 'tenant_id,type,status,external_id,config',
+  tenant_service_catalog: '*',
+  follow_up_policies: '*',
+  product_catalog_items: '*',
+  product_catalog_item_images: '*',
+  product_catalog_assets: '*',
+});
 // "token" só conta como credencial quando é o nome do campo ou o seu final (access_token, token): limite de tokens
 // (max_tokens, maxOutputTokens) e nome de variável de ambiente (token_env) continuam na cópia.
 const CAMPO_DE_CREDENCIAL = /(secret|segredo|password|senha|api[_-]?key|service[_-]?role|authorization|bearer|credential)|(^|[_-])token$/i;
 
-function diretorioPadrao() {
-  return path.join(os.homedir(), '.noria-simulador');
+function diretorioPadrao({ env = process.env } = {}) {
+  const configurado = typeof env?.NORIA_SIMULADOR_DIR === 'string' ? env.NORIA_SIMULADOR_DIR.trim() : '';
+  return configurado || path.join(os.homedir(), '.noria-simulador');
 }
 
 function limparCredenciais(valor) {
@@ -51,6 +63,11 @@ async function lerProducao({ supabaseUrl, chaveServico, fetchImpl, tabela, param
 
 // tabelas: { nome: select } — o adaptador pede só o que o motor e a EXT do tenant leem.
 async function atualizarCopia({ slug, supabaseUrl, chaveServico, tabelas, dir = diretorioPadrao(), fetchImpl = fetch, agora = () => new Date() }) {
+  if (typeof slug !== 'string' || !slug.trim()) throw new Error('SIM_SLUG_AUSENTE');
+  if (typeof supabaseUrl !== 'string' || !supabaseUrl.trim() || typeof chaveServico !== 'string' || !chaveServico.trim()) {
+    throw new Error('SIM_CREDENCIAIS_SUPABASE_AUSENTES');
+  }
+  const dirBase = typeof dir === 'string' && dir.trim() ? dir.trim() : diretorioPadrao();
   for (const tabela of Object.keys(tabelas)) {
     if (!TABELAS_PERMITIDAS.has(tabela)) throw new Error('SIM_TABELA_NAO_PERMITIDA:' + tabela);
   }
@@ -74,13 +91,26 @@ async function atualizarCopia({ slug, supabaseUrl, chaveServico, tabelas, dir = 
     contrato: 'noria_simulador_copia_v1', slug, tenant_id: tenant.id, tenant: { id: tenant.id, slug: tenant.slug, status: tenant.status, name: tenant.name ?? null },
     atualizado_em: agora().toISOString(), tabelas: copiadas,
   };
-  const destino = path.join(dir, slug);
+  const destino = path.join(dirBase, slug);
   fs.mkdirSync(destino, { recursive: true });
   // Grava num arquivo temporário e troca no fim: uma falha no meio não deixa cópia pela metade.
   const arquivo = path.join(destino, 'copia.json');
   fs.writeFileSync(arquivo + '.tmp', JSON.stringify(copia, null, 2));
   fs.renameSync(arquivo + '.tmp', arquivo);
   return copia;
+}
+
+// Atualiza a cópia local de um tenant com o conjunto canônico de tabelas dos adaptadores.
+async function atualizarCopiaDoTenant({ slug, supabaseUrl, chaveServico, dir = diretorioPadrao(), fetchImpl = fetch, agora = () => new Date() } = {}) {
+  return atualizarCopia({
+    slug,
+    supabaseUrl,
+    chaveServico,
+    tabelas: TABELAS_COPIA_PADRAO,
+    dir,
+    fetchImpl,
+    agora,
+  });
 }
 
 function carregarCopia({ slug, dir = diretorioPadrao(), agora = () => new Date() }) {
@@ -110,4 +140,13 @@ function criarFonteDaCopia(copia) {
   };
 }
 
-module.exports = { TABELAS_PERMITIDAS, diretorioPadrao, limparCredenciais, atualizarCopia, carregarCopia, criarFonteDaCopia };
+module.exports = {
+  TABELAS_PERMITIDAS,
+  TABELAS_COPIA_PADRAO,
+  diretorioPadrao,
+  limparCredenciais,
+  atualizarCopia,
+  atualizarCopiaDoTenant,
+  carregarCopia,
+  criarFonteDaCopia,
+};

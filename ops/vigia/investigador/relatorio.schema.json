@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RelatorioInvestigadorVigia",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenant",
+    "sintoma",
+    "causa",
+    "tipo",
+    "correcao_resumo",
+    "pergunta",
+    "arquivos",
+    "testes",
+    "gemini_real",
+    "workflows",
+    "branch",
+    "precisa_humano"
+  ],
+  "properties": {
+    "tenant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sintoma": {
+      "type": "string",
+      "minLength": 1
+    },
+    "causa": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tipo": {
+      "type": "string",
+      "enum": ["correcao", "decisao_negocio", "sem_acao"]
+    },
+    "correcao_resumo": {
+      "type": ["string", "null"]
+    },
+    "pergunta": {
+      "type": ["string", "null"]
+    },
+    "arquivos": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "testes": {
+      "type": "string"
+    },
+    "gemini_real": {
+      "type": "string",
+      "enum": ["aprovado", "reprovado", "nao_rodado"]
+    },
+    "workflows": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "branch": {
+      "type": ["string", "null"]
+    },
+    "precisa_humano": {
+      "type": "boolean"
+    }
+  }
+}

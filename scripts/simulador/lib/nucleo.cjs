@@ -19,12 +19,17 @@ class SimulacaoInterrompida extends Error {
   }
 }
 
-// Lê GEMINI_API_KEY do .env da raiz. O valor nunca é impresso nem devolvido em mensagem de erro.
-function lerChaveGemini({ arquivoEnv } = {}) {
-  const conteudo = fs.readFileSync(arquivoEnv, 'utf8');
-  const valor = (/^GEMINI_API_KEY=(.+)$/m.exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '');
-  if (!valor) throw new Error('GEMINI_API_KEY ausente no .env');
-  return valor;
+// Lê GEMINI_API_KEY do .env se existir; senão usa o ambiente. O valor nunca é impresso nem devolvido em mensagem de erro.
+function lerChaveGemini({ arquivoEnv, env = process.env } = {}) {
+  if (arquivoEnv && fs.existsSync(arquivoEnv)) {
+    const conteudo = fs.readFileSync(arquivoEnv, 'utf8');
+    const valor = (/^GEMINI_API_KEY=(.+)$/m.exec(conteudo) || [])[1]?.trim().replace(/^["']|["']$/g, '');
+    if (!valor) throw new Error('GEMINI_API_KEY ausente no .env');
+    return valor;
+  }
+  const doAmbiente = typeof env?.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+  if (!doAmbiente) throw new Error('GEMINI_API_KEY ausente no .env e no ambiente');
+  return doAmbiente;
 }
 
 function tetoPositivo(valor, padrao) {
