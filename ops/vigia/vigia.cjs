@@ -16,6 +16,7 @@ const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
 const { montarChamada, investigar } = require('./lib/investigador.cjs');
 const { prepararWorktree: prepararWorktreeBuild } = require('./lib/worktree.cjs');
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
+const { comTravaGitSync } = require('./lib/trava_git.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
@@ -48,13 +49,24 @@ function validarRefGit(ref, rotulo) {
   return ref.trim();
 }
 
-function criarExecutorGit(repoDir) {
+// Cada comando git passa pela trava compartilhada com o publicador (mesmo clone, mesmas worktrees e tags).
+function criarExecutorGit(repoDir, travaGitArquivo, { execFileSyncImpl = execFileSync } = {}) {
   return function executarGit(args, opcoes = {}) {
-    return execFileSync('git', args, {
+    const rodar = () => execFileSyncImpl('git', args, {
       cwd: opcoes.cwd || repoDir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    return travaGitArquivo ? comTravaGitSync(travaGitArquivo, rodar) : rodar();
+  };
+}
+
+// Estado com a mesma trava curta que o publicador usa (resolverCaminhos.travaEstadoArquivo).
+function criarEstadoComTrava(travaEstadoArquivo, estadoMod = require('./lib/estado.cjs')) {
+  return {
+    ...estadoMod,
+    atualizarEstado: (arquivo, fn, opcoes = {}) =>
+      estadoMod.atualizarEstado(arquivo, fn, { travaArquivo: travaEstadoArquivo, ...opcoes }),
   };
 }
 
@@ -239,7 +251,16 @@ function montarDependencias(env = process.env, opcoes = {}) {
   }
 
   const caminhos = resolverCaminhos(env);
-  const { vigiaHome, estadoArquivo, travaArquivo, pacotesDir, worktreesDir, repoDir } = caminhos;
+  const {
+    vigiaHome,
+    estadoArquivo,
+    travaArquivo,
+    travaEstadoArquivo,
+    travaGitArquivo,
+    pacotesDir,
+    worktreesDir,
+    repoDir,
+  } = caminhos;
   const segredos = coletarSegredos(env);
 
   const fonteDados = carregarFonteDadosSimulador();
@@ -259,12 +280,13 @@ function montarDependencias(env = process.env, opcoes = {}) {
   );
   const timeoutMs = lerNumeroPositivo(env, 'NORIA_VIGIA_TIMEOUT_MS', 50 * 60 * 1000);
 
-  const git = opcoes.git || criarExecutorGit(repoDir);
+  const git = opcoes.git || criarExecutorGit(repoDir, travaGitArquivo);
   const montarFicha = opcoes.montarFicha !== undefined ? opcoes.montarFicha : carregarMontarFicha();
 
   return {
     estadoArquivo,
     travaArquivo,
+    estado: opcoes.estado || criarEstadoComTrava(travaEstadoArquivo),
     repoDir,
     env,
     segredos,
@@ -424,6 +446,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  criarExecutorGit,
+  criarEstadoComTrava,
   montarDependencias,
   executarCli,
   compararWorkflowsBuild,

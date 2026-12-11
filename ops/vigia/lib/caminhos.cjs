@@ -34,8 +34,17 @@ function resolverCaminhos(
   const estadoArquivo = path.resolve(
     lerTextoEnv(origem, 'NORIA_VIGIA_ESTADO_ARQUIVO') || path.join(vigiaHome, 'estado.json'),
   );
+  // Trava da rodada: uma checagem por vez.
   const travaArquivo = path.resolve(
     lerTextoEnv(origem, 'NORIA_VIGIA_TRAVA_ARQUIVO') || path.join(vigiaHome, 'vigia.lock'),
+  );
+  // Trava curta de leitura e gravação do estado; o padrão é o mesmo de atualizarEstado.
+  const travaEstadoArquivo = path.resolve(
+    lerTextoEnv(origem, 'NORIA_VIGIA_TRAVA_ESTADO') || `${estadoArquivo}.lock`,
+  );
+  // Trava de cada comando git no clone compartilhado entre vigia e publicador.
+  const travaGitArquivo = path.resolve(
+    lerTextoEnv(origem, 'NORIA_VIGIA_TRAVA_GIT') || path.join(vigiaHome, 'git.trava'),
   );
   // Pacotes e worktrees ficam fora de vigiaHome, cuja leitura é bloqueada no sandbox do investigador.
   const pacotesDir = path.resolve(
@@ -49,6 +58,8 @@ function resolverCaminhos(
     vigiaHome,
     estadoArquivo,
     travaArquivo,
+    travaEstadoArquivo,
+    travaGitArquivo,
     pacotesDir,
     worktreesDir,
     repoDir,
