@@ -35,8 +35,7 @@ As linhas indicam o início de cada mudança principal na versão local final.
 | `supabase/migrations_pending_review/fase2_boundary.PROPOSAL.sql:1` | Somente proposta: conhecimento fail-closed e appointment outcomes controlados por booleano JSON `appointment_outcome_tracking`; habilita Salon via configuração preservando outras chaves. Não muda fórmulas de boundary/session. |
 | `supabase/migrations_pending_review/fase2_boundary.ROLLBACK.PROPOSAL.sql:1` | Rollback proposto, com pré-condições, restaura funções/configuração do baseline. Não executado. |
 | `scripts/test_fase2_boundary_proposal.cjs:1` | PGlite executa funções, proposta/rollback e consultas de fronteira extraídas das fontes reais. |
-| `docs/operations/fase2_boundary_analysis.md:1` | Evidências, exemplos de fronteira, pré-condições e limites da proposta SQL. |
-| `docs/operations/fase2_isolamento_relatorio_2026-11-21.md:1` | Este relatório de entrega e validação local. |
+| Este relatório | Entrega, validação local e, na seção [Proposta SQL e fronteira de sessão](#proposta-sql-e-fronteira-de-sessão), as evidências, pré-condições e limites da proposta SQL (antes em `fase2_boundary_analysis.md`). |
 
 ## Validação executada
 
@@ -56,7 +55,25 @@ Os testes novos reproduziram a assinatura sem tenant, a ausência de filtros em 
 
 As fórmulas coincidem com eventos consistentes e no fallback `initial`. A consulta de `magia_claim_turn` filtra por `tenant_slug` (`turn_queue_closure_recovery_v1.sql:189`), enquanto `magia_sales_move` filtra por `tenant_id` (`025_sales_capability.sql:124`).
 
-No mesmo chat, o evento A (`aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) pertence ao tenant A e o evento B mais recente (`bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`) tem ID do tenant B mas slug do A. Claim escolhe B; sales escolhe A. Com slug renomeado, claim pode retornar `initial`, enquanto sales conserva A. Isso pode causar fronteiras distintas, rejeição `SALES_SESSION_CLOSED` ou uso de fronteira de outro tenant. É demonstração sintética da divergência, sem evidência de incidente ou dado inconsistente em produção. As funções existentes não foram alteradas. Detalhes no documento de análise.
+No mesmo chat, o evento A (`aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) pertence ao tenant A e o evento B mais recente (`bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`) tem ID do tenant B mas slug do A. Claim escolhe B; sales escolhe A. Com slug renomeado, claim pode retornar `initial`, enquanto sales conserva A. Isso pode causar fronteiras distintas, rejeição `SALES_SESSION_CLOSED` ou uso de fronteira de outro tenant. É demonstração sintética da divergência, sem evidência de incidente ou dado inconsistente em produção. As funções existentes não foram alteradas. Detalhes na seção seguinte.
+
+## Proposta SQL e fronteira de sessão
+
+Proposta local para revisão; não é migração aplicada. O SQL parte das definições em `011_ai_knowledge_pgvector.sql` e `migrations_pending_review/20261113000100_salon_appointment_outcomes.sql`. Confira `pg_get_functiondef`, privilégios, configuração e histórico no ambiente alvo antes de qualquer aplicação. A proposta aborta se os trechos esperados ou a configuração do Salon divergirem. Não altera os contratos ou privilégios existentes. A configuração exige que a chave ainda esteja ausente; com outro baseline, reavaliar em vez de forçar a execução.
+
+`match_ai_knowledge` deixaria de retornar documentos quando o filtro não fornece `tenant_slug`; os filtros existentes e a comparação exata com a coluna canônica continuam. A função é `SECURITY DEFINER` e seu escopo de execução deve continuar restrito ao serviço; o predicado não autentica o slug informado. A mudança exige verificar todos os chamadores e a identidade do tenant antes de liberar seu uso.
+
+O comportamento especial de desfechos e a lista de pessoas com sinal passam a depender de `settings.appointment_outcome_tracking` ser o booleano JSON `true`. A proposta acrescenta esse valor ao Salon e preserva as outras chaves; ausente, falso ou valor de outro tipo mantém o comportamento padrão. Ativar em outro tenant também impede o fechamento automático no no-show e habilita a lista por destinatário, portanto requer decisão comercial. O rollback remove a chave do Salon e restaura os trechos anteriores somente se suas pré-condições forem atendidas; qualquer alteração concorrente de significado ou adoção posterior por outros tenants exige revisão manual. O rollback de conhecimento restaura o comportamento fail-open e deve ser avaliado como risco de isolamento.
+
+### Comparação de fronteiras
+
+`magia_claim_turn` e `magia_sales_move` usam os mesmos marcadores e desempate por `created_at desc, id desc`, com fallback `initial`; a diferença é o filtro por `tenant_slug` ou por `tenant_id`, descrita acima. O trigger de controle humano em `supabase/migrations/20261109163222_genesis_preserve_sales_stage_on_conversation_close.sql:22` também usa `tenant_id`, mas exclui o próprio evento, por propósito ligado ao evento em processamento. A implementação vigente no banco não foi consultada.
+
+O teste extrai as consultas das funções indicadas e adapta somente as variáveis PL/pgSQL para parâmetros. Sem eventos, ambas retornam `initial`; com o evento A do tenant A e slug `salon`, ambas escolhem A. Os casos de slug renomeado (`novo_slug`) e do evento B do tenant B com slug `salon` produzem a divergência descrita acima. Escolher a autoridade canônica e o plano para os dados históricos é decisão arquitetural.
+
+### Validação da proposta
+
+`node --test scripts/test_fase2_boundary_proposal.cjs` executa funções e transações em PGlite, reproduz o fail-open anterior, valida isolamento por filtro, configuração por tenant, fechamento e rollback, aborta a proposta com baseline incompatível e demonstra a divergência de fronteira. Antes de eventual implantação, testar em PostgreSQL/Supabase equivalente com pgvector, auditoria de privilégios e dados e plano de reversão aprovado.
 
 ## Limites, riscos e reversão
 

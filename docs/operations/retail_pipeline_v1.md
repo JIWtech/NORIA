@@ -33,7 +33,33 @@ conversa cita (nome, modelo, linha, categoria e largura, com tolerância a erro 
 sessão e envia cada item com um código curto (`c1`, `c2`…) no lugar do id; `retailResolveProducts` traduz de volta e
 descarta código desconhecido. Sem nenhum acerto discriminante, vai o catálogo inteiro. Tamanho em
 `settings.retail_policy.prefilter_limit` (padrão 30, máximo 40; `0` desliga). O resultado fica em `semantic_catalog`
-(`mode`, `sent`, `total`). Plano e motivação: [retail_catalog_prefilter_plan.md](retail_catalog_prefilter_plan.md).
+(`mode`, `sent`, `total`). Motivação e detalhes na seção seguinte.
+
+### Pré-filtro do catálogo (implementado em 20/11/2026)
+
+Funções `retailCatalogShortlist`, `retailCatalogForModel` e `retailResolveProducts` em `n8n/sources/noria_retail.js`,
+ligadas no prepare do CORE. Antes, cada mensagem levava ao Gemini todos os candidatos do tenant (até `candidate_limit`,
+250). Com os ~190 produtos da JOYERÍA, a interpretação usava ~16 mil tokens de entrada por mensagem, e a lista fechada de
+`item_id` no esquema estourava o limite do Gemini ("too many states"). Com o recorte, vão até ~30 itens, ~3 a 5 mil tokens,
+e a lista fechada volta a valer.
+
+O recorte fica no **motor**, não na EXT: escolher o que o Gemini enxerga acontece antes da interpretação e não é decisão
+comercial. A EXT continua recebendo a interpretação e decidindo sobre itens do tenant. Não há migração: o recorte é feito
+em JavaScript sobre a consulta leve de candidatos (nome, categoria, linha, modelo e largura).
+
+- **Texto de busca:** mensagens do cliente no turno e na sessão (as atuais pesam mais) e as últimas respostas da IA.
+- **Normalização:** minúsculas, sem acento, números com vírgula ou ponto ("3,5 mm" = "3.5mm").
+- **Pontuação:** palavras que casam com nome, modelo, linha e categoria, com distância de edição 1 para palavras de 4 a 7
+  letras e 2 a partir de 8. A largura conta quando o número citado coincide com `width_mm`.
+- **Discriminação:** palavra presente em mais itens do que o limite do recorte não conta. Sem palavra discriminante
+  (mensagem vaga), vai o catálogo compacto inteiro, e o cliente nunca fica sem resposta.
+- **Recorte:** os itens de maior pontuação mais os já apresentados na sessão; variações com o mesmo nome entram juntas.
+- **Cobertura:** `catalog_complete` diz se o recorte cobre o catálogo inteiro. Item fora do recorte segue a regra de nunca
+  afirmar que não tem; a IA diz que vai verificar.
+
+Testes em `scripts/test_noria_retail.cjs`. Rollback: `prefilter_limit: 0` volta ao comportamento anterior, sem mudança no
+banco. Para catálogos acima de ~500 itens, a busca deve passar para o Postgres (`pg_trgm` com índice de trigramas e função
+`security invoker`), o que exige migração e autorização para instalar a extensão em produção.
 
 ## Decisão da EXT (contrato)
 
