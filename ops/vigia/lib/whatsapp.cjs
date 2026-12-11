@@ -1,7 +1,12 @@
 'use strict';
 
+const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
+
 // Comandos aceitos no grupo: publicar/recusar + codigo de 4 caracteres [A-Z2-9].
 const REGEX_COMANDO = /^(publicar|recusar)\s+([A-Z2-9]{4})$/i;
+const EVENTOS_UPSERT = new Set(['messages.upsert', 'messages_upsert']);
+const TIMEOUT_PADRAO_MS = 30000;
+const MAX_PROFUNDIDADE_EPHEMERAL = 5;
 
 // Normaliza telefone, JID ou LID para apenas digitos antes do sufixo @/:.
 function normalizarDigitos(valor) {
@@ -10,11 +15,36 @@ function normalizarDigitos(valor) {
   return semDominio.replace(/\D/g, '');
 }
 
+function ehEventoUpsert(evento) {
+  if (typeof evento !== 'string') return false;
+  return EVENTOS_UPSERT.has(evento.trim().toLowerCase());
+}
+
+// Desembrulha mensagens temporarias (ephemeralMessage.message) com limite de profundidade.
+function desembrulharMensagem(message) {
+  let atual = message;
+  let profundidade = 0;
+  while (
+    atual &&
+    typeof atual === 'object' &&
+    atual.ephemeralMessage &&
+    typeof atual.ephemeralMessage === 'object' &&
+    atual.ephemeralMessage.message &&
+    typeof atual.ephemeralMessage.message === 'object' &&
+    profundidade < MAX_PROFUNDIDADE_EPHEMERAL
+  ) {
+    atual = atual.ephemeralMessage.message;
+    profundidade += 1;
+  }
+  return atual;
+}
+
 function extrairTextoMensagem(message) {
-  if (!message || typeof message !== 'object') return '';
-  if (typeof message.conversation === 'string') return message.conversation;
-  if (typeof message.extendedTextMessage?.text === 'string') {
-    return message.extendedTextMessage.text;
+  const interna = desembrulharMensagem(message);
+  if (!interna || typeof interna !== 'object') return '';
+  if (typeof interna.conversation === 'string') return interna.conversation;
+  if (typeof interna.extendedTextMessage?.text === 'string') {
+    return interna.extendedTextMessage.text;
   }
   return '';
 }
@@ -61,15 +91,64 @@ function resolverAutorAutorizado(key, autorizados) {
   return null;
 }
 
-function sanitizarMensagemErro(mensagem, segredo) {
-  if (typeof mensagem !== 'string' || !mensagem) return 'erro desconhecido';
-  if (typeof segredo !== 'string' || !segredo) return mensagem;
-  return mensagem.split(segredo).join('[OCULTO]');
+function sanitizarErro(erro, segredosBase) {
+  const mensagem = typeof erro?.message === 'string' && erro.message.trim()
+    ? erro.message
+    : 'erro desconhecido';
+  const segredos = new Set(segredosBase);
+  for (const item of coletarSegredos(erro)) {
+    segredos.add(item);
+  }
+  return ocultarSegredos(mensagem, segredos);
+}
+
+function validarTimeoutMs(valor) {
+  if (typeof valor !== 'number' || !Number.isFinite(valor) || valor <= 0) {
+    throw new Error('timeoutMs invalido para o cliente Evolution');
+  }
+  return valor;
+}
+
+async function fetchComTimeout(
+  fetchImpl,
+  url,
+  init,
+  { timeoutMs, setTimeoutImpl, clearTimeoutImpl }
+) {
+  const controlador = new AbortController();
+  let expirou = false;
+  let temporizador;
+
+  const erroTimeout = new Error(
+    `Tempo limite (${timeoutMs}ms) excedido ao enviar mensagem na Evolution API`
+  );
+  erroTimeout.codigo = 'TIMEOUT';
+
+  const promessaTimeout = new Promise((_, reject) => {
+    temporizador = setTimeoutImpl(() => {
+      expirou = true;
+      controlador.abort();
+      reject(erroTimeout);
+    }, timeoutMs);
+  });
+
+  const promessaFetch = Promise.resolve().then(() =>
+    fetchImpl(url, { ...init, signal: controlador.signal })
+  );
+
+  try {
+    return await Promise.race([promessaFetch, promessaTimeout]);
+  } catch (erro) {
+    if (expirou) throw erroTimeout;
+    throw erro;
+  } finally {
+    clearTimeoutImpl(temporizador);
+  }
 }
 
 function lerComando(payload, { grupoJid, autorizados } = {}) {
   if (!payload || typeof payload !== 'object') return null;
-  if (payload.event !== 'messages.upsert') return null;
+  if (!ehEventoUpsert(payload.event)) return null;
   if (typeof grupoJid !== 'string' || !grupoJid.trim()) return null;
 
   const data = payload.data;
@@ -96,6 +175,9 @@ function criarClienteEvolution({
   chave,
   instancia,
   fetchImpl = globalThis.fetch,
+  timeoutMs = TIMEOUT_PADRAO_MS,
+  setTimeoutImpl = setTimeout,
+  clearTimeoutImpl = clearTimeout,
 } = {}) {
   if (typeof baseUrl !== 'string' || !baseUrl.trim()) {
     throw new Error('baseUrl da Evolution API e obrigatorio');
@@ -109,11 +191,16 @@ function criarClienteEvolution({
   if (typeof fetchImpl !== 'function') {
     throw new Error('fetchImpl invalido para o cliente Evolution');
   }
+  if (typeof setTimeoutImpl !== 'function' || typeof clearTimeoutImpl !== 'function') {
+    throw new Error('temporizador invalido para o cliente Evolution');
+  }
 
+  const timeoutPadrao = validarTimeoutMs(timeoutMs);
+  const segredosBase = coletarSegredos({ apiKey: chave });
   const baseLimpa = baseUrl.trim().replace(/\/+$/, '');
   const urlEnvio = `${baseLimpa}/message/sendText/${encodeURIComponent(instancia.trim())}`;
 
-  async function enviarTexto(grupoJid, texto) {
+  async function enviarTexto(grupoJid, texto, { timeoutMs: timeoutEnvio = timeoutPadrao } = {}) {
     if (typeof grupoJid !== 'string' || !grupoJid.trim()) {
       throw new Error('grupoJid obrigatorio para enviar mensagem');
     }
@@ -121,22 +208,35 @@ function criarClienteEvolution({
       throw new Error('texto obrigatorio para enviar mensagem');
     }
 
+    const limiteMs = validarTimeoutMs(timeoutEnvio);
     let resposta;
     try {
-      resposta = await fetchImpl(urlEnvio, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: chave,
+      resposta = await fetchComTimeout(
+        fetchImpl,
+        urlEnvio,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: chave,
+          },
+          body: JSON.stringify({
+            number: grupoJid,
+            text: texto,
+          }),
         },
-        body: JSON.stringify({
-          number: grupoJid,
-          text: texto,
-        }),
-      });
+        {
+          timeoutMs: limiteMs,
+          setTimeoutImpl,
+          clearTimeoutImpl,
+        }
+      );
     } catch (erro) {
+      if (erro?.codigo === 'TIMEOUT') {
+        throw erro;
+      }
       throw new Error(
-        `Falha ao conectar na Evolution API: ${sanitizarMensagemErro(erro?.message, chave)}`
+        `Falha ao conectar na Evolution API: ${sanitizarErro(erro, segredosBase)}`
       );
     }
 

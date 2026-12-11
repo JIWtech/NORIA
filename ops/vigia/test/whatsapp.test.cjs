@@ -295,3 +295,213 @@ test('criarClienteEvolution lanca erro claro sem expor chave em falha HTTP ou de
     }
   );
 });
+
+test('lerComando aceita evento MESSAGES_UPSERT', () => {
+  const payload = montarPayload({
+    event: 'MESSAGES_UPSERT',
+    participant: '5521999990001@s.whatsapp.net',
+    message: { conversation: 'publicar F7K2' },
+  });
+
+  const resultado = lerComando(payload, {
+    grupoJid: GRUPO_JID,
+    autorizados: ['5521999990001'],
+  });
+
+  assert.deepEqual(resultado, {
+    codigo: 'F7K2',
+    acao: 'publicar',
+    autor: '5521999990001',
+  });
+});
+
+test('lerComando desembrulha ephemeralMessage com conversation e extendedTextMessage', () => {
+  const payloadConv = montarPayload({
+    participant: '5521999990001@s.whatsapp.net',
+    message: {
+      ephemeralMessage: {
+        message: { conversation: 'publicar F7K2' },
+      },
+    },
+  });
+
+  assert.deepEqual(
+    lerComando(payloadConv, {
+      grupoJid: GRUPO_JID,
+      autorizados: ['5521999990001'],
+    }),
+    {
+      codigo: 'F7K2',
+      acao: 'publicar',
+      autor: '5521999990001',
+    }
+  );
+
+  const payloadExt = montarPayload({
+    event: 'MESSAGES_UPSERT',
+    participant: '5521999990002@s.whatsapp.net',
+    message: {
+      ephemeralMessage: {
+        message: { extendedTextMessage: { text: 'recusar K9M3' } },
+      },
+    },
+  });
+
+  assert.deepEqual(
+    lerComando(payloadExt, {
+      grupoJid: GRUPO_JID,
+      autorizados: ['5521999990002'],
+    }),
+    {
+      codigo: 'K9M3',
+      acao: 'recusar',
+      autor: '5521999990002',
+    }
+  );
+
+  const payloadInvalido = montarPayload({
+    message: { ephemeralMessage: { message: null } },
+  });
+
+  assert.equal(
+    lerComando(payloadInvalido, {
+      grupoJid: GRUPO_JID,
+      autorizados: ['5521999990001'],
+    }),
+    null
+  );
+});
+
+test('criarClienteEvolution usa timeout padrao de 30000 ms e limpa temporizador apos envio', async () => {
+  const agendamentos = [];
+  const limpezas = [];
+  let sinalRecebido = null;
+
+  const cliente = criarClienteEvolution({
+    baseUrl: 'https://evo.exemplo.local',
+    chave: 'segredo-evo-teste',
+    instancia: 'vigia-bot',
+    fetchImpl: async (_url, init) => {
+      sinalRecebido = init.signal;
+      return { ok: true, status: 201 };
+    },
+    setTimeoutImpl: (fn, ms) => {
+      const handle = { id: 1, fn, ms };
+      agendamentos.push(ms);
+      return handle;
+    },
+    clearTimeoutImpl: (handle) => {
+      limpezas.push(handle);
+    },
+  });
+
+  await cliente.enviarTexto(GRUPO_JID, 'Teste de timeout padrao');
+
+  assert.deepEqual(agendamentos, [30000]);
+  assert.equal(limpezas.length, 1);
+  assert.ok(sinalRecebido instanceof AbortSignal);
+  assert.equal(sinalRecebido.aborted, false);
+});
+
+test('criarClienteEvolution aborta envio e lanca erro claro ao estourar timeoutMs', async () => {
+  const segredo = 'segredo-timeout-999';
+  let abortou = false;
+  let sinalRecebido = null;
+
+  const cliente = criarClienteEvolution({
+    baseUrl: 'https://evo.exemplo.local',
+    chave: segredo,
+    instancia: 'vigia-bot',
+    timeoutMs: 20,
+    fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+      sinalRecebido = init.signal;
+      init.signal.addEventListener('abort', () => {
+        abortou = true;
+        reject(new Error(`AbortError com ${segredo}`));
+      });
+    }),
+  });
+
+  await assert.rejects(
+    () => cliente.enviarTexto(GRUPO_JID, 'Teste timeout'),
+    (erro) => {
+      assert.ok(erro instanceof Error);
+      assert.match(erro.message, /tempo limite/i);
+      assert.match(erro.message, /20\s*ms/i);
+      assert.equal(erro.message.includes(segredo), false);
+      return true;
+    }
+  );
+
+  assert.equal(abortou, true);
+  assert.equal(sinalRecebido.aborted, true);
+});
+
+test('criarClienteEvolution encerra por timeoutMs mesmo quando fetchImpl ignora signal', async () => {
+  const cliente = criarClienteEvolution({
+    baseUrl: 'https://evo.exemplo.local',
+    chave: 'segredo-evo-teste',
+    instancia: 'vigia-bot',
+    timeoutMs: 20,
+    fetchImpl: () => new Promise(() => {}),
+  });
+
+  await assert.rejects(
+    () => cliente.enviarTexto(GRUPO_JID, 'Teste pendente'),
+    (erro) => {
+      assert.ok(erro instanceof Error);
+      assert.match(erro.message, /tempo limite/i);
+      assert.match(erro.message, /20\s*ms/i);
+      return true;
+    }
+  );
+});
+
+test('criarClienteEvolution rejeita timeoutMs invalido', () => {
+  for (const timeoutMs of [0, -10, Number.NaN, '30000']) {
+    assert.throws(
+      () => criarClienteEvolution({
+        baseUrl: 'https://evo.exemplo.local',
+        chave: 'segredo-evo-teste',
+        instancia: 'vigia-bot',
+        fetchImpl: async () => ({ ok: true, status: 200 }),
+        timeoutMs,
+      }),
+      /timeoutMs/i
+    );
+  }
+});
+
+test('criarClienteEvolution oculta segredos inline, Bearer e credenciais de URL em erro de rede', async () => {
+  const segredoChave = 'segredo-evo-r1e';
+  const segredoBearer = 'token_vazado_999';
+  const segredoInline = 'chave_inline_777';
+  const segredoUrl = 'senha_url_555';
+  const segredoProp = 'segredo_prop_444';
+
+  const cliente = criarClienteEvolution({
+    baseUrl: 'https://evo.exemplo.local',
+    chave: segredoChave,
+    instancia: 'vigia-bot',
+    fetchImpl: async () => {
+      const erro = new Error(
+        `falha ${segredoChave} Bearer ${segredoBearer} EVOLUTION_API_KEY=${segredoInline} ` +
+        `https://admin:${segredoUrl}@evo.exemplo.local extra ${segredoProp}`
+      );
+      erro.token = segredoProp;
+      throw erro;
+    },
+  });
+
+  await assert.rejects(
+    () => cliente.enviarTexto(GRUPO_JID, 'Teste sanitizacao'),
+    (erro) => {
+      assert.ok(erro instanceof Error);
+      for (const vazamento of [segredoChave, segredoBearer, segredoInline, segredoUrl, segredoProp]) {
+        assert.equal(erro.message.includes(vazamento), false);
+      }
+      assert.match(erro.message, /\[OCULTO\]/);
+      return true;
+    }
+  );
+});
