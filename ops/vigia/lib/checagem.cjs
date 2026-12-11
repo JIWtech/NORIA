@@ -7,6 +7,7 @@ const { adquirirTrava: adquirirTravaPadrao } = require('./trava.cjs');
 const marcasPadrao = require('./marcas.cjs');
 const fichaTenantPadrao = require('./ficha_tenant.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
+const { criarLimitesClaude } = require('./limites_claude.cjs');
 
 const INTERVALO_PADRAO_MS = 45 * 60 * 1000;
 const MAX_INVESTIGACOES_PADRAO = 2;
@@ -423,6 +424,8 @@ async function executarChecagem(deps) {
   const maxInvestigacoes = deps.maxInvestigacoes ?? MAX_INVESTIGACOES_PADRAO;
   const tetoExecucaoUsd = deps.tetoExecucaoUsd ?? TETO_EXECUCAO_PADRAO_USD;
   const tetoDiaUsd = deps.tetoDiaUsd ?? TETO_DIA_PADRAO_USD;
+  // Pela CLI não há conversa: limites próprios bastam (o custo do dia já é conferido no estado).
+  const limites = deps.limites || criarLimitesClaude({ maxProcessos: 1, tetoDiaUsd, lerCustoDoDia: () => 0 });
 
   // Sem repoDir/.git a rodada é pulada com log claro (ex.: clone ainda não feito no volume).
   if (typeof deps.repoDir === 'string' && deps.repoDir.trim() !== '') {
@@ -571,7 +574,9 @@ async function executarChecagem(deps) {
             gastoHoje = modulos.estado.custoDoDia(est, agora());
           });
 
-          const restanteDia = Number((tetoDiaUsd - gastoHoje).toFixed(4));
+          // Conversas em andamento já reservaram parte do dia; o que sobra é o teto desta investigação.
+          const restanteDia = Number((tetoDiaUsd - gastoHoje - limites.reservado()).toFixed(4));
+          const tetoExecucaoAtual = Number(Math.min(tetoExecucaoUsd, restanteDia).toFixed(4));
           if (restanteDia <= 0) {
             const avisoTeto = modulos.relatorio.formatarAviso('teto_diario', {
               gastoUsd: gastoHoje,
@@ -582,7 +587,6 @@ async function executarChecagem(deps) {
             break;
           }
 
-          const tetoExecucaoAtual = Number(Math.min(tetoExecucaoUsd, restanteDia).toFixed(4));
           const branchNome = gerarNomeBranch(instanteColeta, indice + 1);
           const workflowId = extrairWorkflowId(item);
           const lerMarcaFn = deps.git || deps.marcas?.lerMarca ? modulos.marcas.lerMarca : null;
@@ -680,17 +684,29 @@ async function executarChecagem(deps) {
                   ? { arquivo: pacoteRetorno }
                   : pacoteRetorno;
 
-              resultado = await deps.investigador({
-                worktree: worktreeInfo.worktree,
-                pacoteArquivo: pacoteInfo?.arquivo,
-                tetoUsd: tetoExecucaoAtual,
-                simuladorDir: deps.simuladorDir,
-                branch: branchEfetivo,
-                base: baseEfetiva,
-                grupo: item.grupo,
-                tenant: item.tenant,
-                infraestrutura: ehInfraestrutura,
-              });
+              // Reserva o teto antes e ocupa uma das vagas de claude (compartilhadas com a conversa).
+              const reserva = limites.reservar(tetoExecucaoAtual);
+              if (!reserva.ok) {
+                throw new Error('Teto do dia já reservado por outras chamadas do Claude.');
+              }
+              const liberarVaga = await limites.adquirir('normal');
+              try {
+                resultado = await deps.investigador({
+                  worktree: worktreeInfo.worktree,
+                  pacoteArquivo: pacoteInfo?.arquivo,
+                  tetoUsd: tetoExecucaoAtual,
+                  simuladorDir: deps.simuladorDir,
+                  branch: branchEfetivo,
+                  base: baseEfetiva,
+                  grupo: item.grupo,
+                  tenant: item.tenant,
+                  infraestrutura: ehInfraestrutura,
+                });
+              } finally {
+                liberarVaga();
+                // O custo real é gravado logo abaixo com registrarCusto.
+                reserva.confirmar();
+              }
 
               if (resultado && resultado.ok === true) {
                 const branchRelatorio =

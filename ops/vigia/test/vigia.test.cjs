@@ -541,6 +541,63 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.equal(disco.mensagensRobo['MSG-1'].conversaId, codigo);
   });
 
+  it('investigação roda dentro de uma vaga dos limites e reserva o teto', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:limites');
+    const eventos = [];
+    const limites = {
+      adquirir: async (prioridade) => {
+        eventos.push(`adquirir:${prioridade}`);
+        return () => eventos.push('liberar');
+      },
+      reservar: (usd) => {
+        eventos.push(`reservar:${usd}`);
+        return { ok: true, confirmar: () => eventos.push('confirmar'), cancelar: () => eventos.push('cancelar') };
+      },
+      reservado: () => 0,
+    };
+    const ctx = criarDepsBase({
+      limites,
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => {
+        eventos.push('investigar');
+        return { ok: true, relatorio: criarRelatorioValido({ tenant: 'nb_bronze', branch: params.branch }), custoUsd: 1 };
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(eventos, ['reservar:5', 'adquirir:normal', 'investigar', 'liberar', 'confirmar']);
+  });
+
+  it('reservas de outras chamadas contam no teto do dia', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:reservado');
+    const investigados = [];
+    const ctx = criarDepsBase({
+      tetoDiaUsd: 20,
+      limites: {
+        adquirir: async () => () => {},
+        reservar: () => ({ ok: false }),
+        reservado: () => 20,
+      },
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => {
+        investigados.push(params);
+        return { ok: true, relatorio: criarRelatorioValido(), custoUsd: 1 };
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.equal(investigados.length, 0);
+    assert.match(ctx.mensagens[0].texto, /AVISO:teto_diario/);
+  });
+
   it('rodada começa liberando worktrees de conversas vencidas', async () => {
     const removidas = [];
     const ctx = criarDepsBase({ removerWorktree: async (c) => { removidas.push(c); } });
