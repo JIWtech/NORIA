@@ -1,6 +1,8 @@
 'use strict';
 // Validação, mascaramento e formatação dos relatórios e avisos do vigia.
 
+const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
+
 const TIPOS_RELATORIO = new Set(['correcao', 'decisao_negocio', 'sem_acao']);
 const ESTADOS_GEMINI = new Set(['aprovado', 'reprovado', 'nao_rodado']);
 const CAMPOS_PERMITIDOS = new Set([
@@ -24,12 +26,9 @@ const ROTULOS_GEMINI = Object.freeze({
   nao_rodado: 'Gemini real não rodado',
 });
 
-const REGEX_CHAVE_SEGREDO = /(?:key|token|secret|password)/i;
 const REGEX_EMAIL = /\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
 const REGEX_TELEFONE = /(?<![\w])(?:\+(?=\d|\s*\()|\((?=\d))?\d[\d\s().-]{6,}\d(?![\w])/g;
 const REGEX_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
-const REGEX_SEGREDO_INLINE = /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za-z0-9_]*)\s*([:=])\s*([^\s,'";)]+)/gi;
-const REGEX_BEARER = /\b(Bearer)\s+([^\s,'";)]+)/gi;
 
 // Formatador de hora em BRT (America/Sao_Paulo), independente do fuso do servidor.
 const FORMATADOR_HORA_BRT = new Intl.DateTimeFormat('pt-BR', {
@@ -43,48 +42,15 @@ function ehListaDeStrings(valor) {
   return Array.isArray(valor) && valor.every((item) => typeof item === 'string');
 }
 
-function escaparRegex(texto) {
-  return texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function ehTextoNaoVazio(valor) {
+  return typeof valor === 'string' && valor.trim() !== '';
 }
 
-function coletarSegredos(valor, destino = new Set(), visitados = new WeakSet()) {
-  if (!valor || typeof valor !== 'object') return destino;
-  if (visitados.has(valor)) return destino;
-  visitados.add(valor);
-
-  if (Array.isArray(valor)) {
-    for (const item of valor) coletarSegredos(item, destino, visitados);
-    return destino;
-  }
-
-  for (const [chave, item] of Object.entries(valor)) {
-    if (REGEX_CHAVE_SEGREDO.test(chave) && typeof item === 'string' && item.trim()) {
-      destino.add(item.trim());
-    } else if (item && typeof item === 'object') {
-      coletarSegredos(item, destino, visitados);
-    }
-  }
-  return destino;
+function criarSanitizadorLivre(segredos) {
+  return (texto) => mascarar(ocultarSegredos(texto, segredos));
 }
 
-function ocultarSegredos(texto, segredos) {
-  let saida = String(texto);
-  const ordenados = Array.from(segredos).sort((a, b) => b.length - a.length);
-
-  for (const segredo of ordenados) {
-    if (segredo.length >= 4) {
-      saida = saida.split(segredo).join('[OCULTO]');
-    } else {
-      saida = saida.replace(new RegExp(`\\b${escaparRegex(segredo)}\\b`, 'g'), '[OCULTO]');
-    }
-  }
-
-  saida = saida.replace(REGEX_SEGREDO_INLINE, '$1$2[OCULTO]');
-  saida = saida.replace(REGEX_BEARER, '$1 [OCULTO]');
-  return saida;
-}
-
-// Valida manualmente os campos obrigatórios e tipos do esquema do investigador.
+// Valida manualmente os campos obrigatórios, tipos e invariantes do relatório.
 function validarRelatorio(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return { ok: false, erros: ['relatorio deve ser um objeto'] };
@@ -99,7 +65,7 @@ function validarRelatorio(obj) {
   }
 
   for (const campo of ['tenant', 'sintoma', 'causa']) {
-    if (typeof obj[campo] !== 'string' || obj[campo].trim() === '') {
+    if (!ehTextoNaoVazio(obj[campo])) {
       erros.push(`campo obrigatorio ausente ou vazio: ${campo}`);
     }
   }
@@ -108,12 +74,16 @@ function validarRelatorio(obj) {
     erros.push('campo invalido: tipo');
   }
 
-  if (obj.correcao_resumo !== null && typeof obj.correcao_resumo !== 'string') {
+  if (obj.tipo === 'correcao') {
+    if (!ehTextoNaoVazio(obj.correcao_resumo)) {
+      erros.push('campo obrigatorio ausente ou vazio: correcao_resumo');
+    }
+  } else if (obj.correcao_resumo !== null && typeof obj.correcao_resumo !== 'string') {
     erros.push('campo invalido: correcao_resumo');
   }
 
   if (obj.tipo === 'decisao_negocio') {
-    if (typeof obj.pergunta !== 'string' || obj.pergunta.trim() === '') {
+    if (!ehTextoNaoVazio(obj.pergunta)) {
       erros.push('campo obrigatorio ausente ou vazio: pergunta');
     }
   } else if (obj.pergunta !== undefined && obj.pergunta !== null && typeof obj.pergunta !== 'string') {
@@ -136,7 +106,11 @@ function validarRelatorio(obj) {
     erros.push('campo invalido: workflows');
   }
 
-  if (obj.branch !== null && typeof obj.branch !== 'string') {
+  if (obj.tipo === 'correcao') {
+    if (!ehTextoNaoVazio(obj.branch)) {
+      erros.push('campo obrigatorio ausente ou vazio: branch');
+    }
+  } else if (obj.branch !== null && typeof obj.branch !== 'string') {
     erros.push('campo invalido: branch');
   }
 
@@ -170,8 +144,10 @@ function formatarHora(data) {
   return FORMATADOR_HORA_BRT.format(instante);
 }
 
-function formatarLinhaCorrecao(relatorio) {
-  const resumo = typeof relatorio.correcao_resumo === 'string' ? relatorio.correcao_resumo.trim() : '';
+function formatarLinhaCorrecao(relatorio, sanitizarLivre) {
+  const resumo = typeof relatorio.correcao_resumo === 'string'
+    ? sanitizarLivre(relatorio.correcao_resumo.trim())
+    : '';
   const arquivos = Array.isArray(relatorio.arquivos) && relatorio.arquivos.length > 0
     ? relatorio.arquivos.join(', ')
     : '';
@@ -189,6 +165,9 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
     throw new Error('relatorio obrigatório para formatar mensagem');
   }
 
+  const segredos = coletarSegredos({ grupo, relatorio, correcao });
+  const sanitizarLivre = criarSanitizadorLivre(segredos);
+
   const tenant = relatorio.tenant || grupo?.tenant || 'tenant desconhecido';
   const cabecalho = [`🔎 ${tenant}`];
 
@@ -201,14 +180,14 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
 
   const linhas = [
     cabecalho.join(' · '),
-    `O que o cliente viu: ${relatorio.sintoma}`,
-    `Causa: ${relatorio.causa}`,
+    `O que o cliente viu: ${sanitizarLivre(relatorio.sintoma)}`,
+    `Causa: ${sanitizarLivre(relatorio.causa)}`,
   ];
 
   if (relatorio.tipo === 'decisao_negocio' && relatorio.pergunta) {
-    linhas.push(`Pergunta: ${relatorio.pergunta}`);
+    linhas.push(`Pergunta: ${sanitizarLivre(relatorio.pergunta)}`);
   } else if (relatorio.tipo === 'correcao') {
-    const linhaCorrecao = formatarLinhaCorrecao(relatorio);
+    const linhaCorrecao = formatarLinhaCorrecao(relatorio, sanitizarLivre);
     if (linhaCorrecao) linhas.push(linhaCorrecao);
   } else if (relatorio.tipo === 'sem_acao') {
     linhas.push('Ação: nenhuma correção automática necessária.');
@@ -240,14 +219,13 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
     linhas.push(`Responda: publicar ${correcao.codigo}  ·  recusar ${correcao.codigo}`);
   }
 
-  const segredos = coletarSegredos({ grupo, relatorio, correcao });
-  return mascarar(ocultarSegredos(linhas.join('\n'), segredos));
+  return ocultarSegredos(linhas.join('\n'), segredos);
 }
 
-function formatarAvisoPublicado(dados) {
+function formatarAvisoPublicado(dados, sanitizarLivre) {
   const codigo = dados.codigo ? ` ${dados.codigo}` : '';
   const tenant = dados.tenant ? ` (${dados.tenant})` : '';
-  const autor = dados.autor ? ` por ${dados.autor}` : '';
+  const autor = dados.autor ? ` por ${sanitizarLivre(dados.autor)}` : '';
   const linhas = [`✅ Correção${codigo}${tenant} publicada${autor}.`];
 
   if (dados.antes || dados.depois) {
@@ -270,16 +248,35 @@ function formatarAvisoPublicado(dados) {
   return linhas.join('\n');
 }
 
-// Formata avisos operacionais curtos para o grupo, sempre ocultando segredos e dados pessoais.
+function formatarValoresTetoDiario(dados) {
+  const gasto = typeof dados.gastoUsd === 'number' && Number.isFinite(dados.gastoUsd)
+    ? dados.gastoUsd
+    : (typeof dados.custoUsd === 'number' && Number.isFinite(dados.custoUsd) ? dados.custoUsd : null);
+  const teto = typeof dados.tetoUsd === 'number' && Number.isFinite(dados.tetoUsd)
+    ? dados.tetoUsd
+    : null;
+
+  if (gasto !== null && teto !== null) {
+    return ` (US$ ${gasto.toFixed(2)} / US$ ${teto.toFixed(2)})`;
+  }
+  if (teto !== null) return ` (teto US$ ${teto.toFixed(2)})`;
+  if (gasto !== null) return ` (US$ ${gasto.toFixed(2)})`;
+  return '';
+}
+
+// Formata avisos operacionais curtos para o grupo, mascarando campos livres e ocultando segredos.
 function formatarAviso(tipo, dados = {}) {
   const d = dados && typeof dados === 'object' ? dados : {};
+  const segredos = coletarSegredos(d);
+  const sanitizarLivre = criarSanitizadorLivre(segredos);
   let texto;
 
   switch (tipo) {
     case 'falha_investigador': {
       const alvo = d.tenant ? ` (${d.tenant})` : '';
-      const motivo = d.motivo || d.detalhe || 'erro inesperado';
-      const detalhe = d.motivo && d.detalhe ? ` — ${d.detalhe}` : '';
+      const detalheLimpo = d.detalhe ? sanitizarLivre(d.detalhe) : '';
+      const motivo = d.motivo || detalheLimpo || 'erro inesperado';
+      const detalhe = d.motivo && detalheLimpo ? ` — ${detalheLimpo}` : '';
       texto = `⚠️ Falha ao investigar erro${alvo}: ${motivo}${detalhe}. O caso volta na próxima checagem.`;
       break;
     }
@@ -288,15 +285,21 @@ function formatarAviso(tipo, dados = {}) {
       texto = `⏸️ Limite do plano do Claude atingido${alvo}. Nova tentativa na próxima janela.`;
       break;
     }
+    case 'teto_diario': {
+      const valores = formatarValoresTetoDiario(d);
+      const detalhe = d.detalhe ? ` — ${sanitizarLivre(d.detalhe)}` : '';
+      texto = `⏸️ Teto diário de custo do investigador atingido${valores}. Novas investigações retomam amanhã (UTC)${detalhe}.`;
+      break;
+    }
     case 'publicado': {
-      texto = formatarAvisoPublicado(d);
+      texto = formatarAvisoPublicado(d, sanitizarLivre);
       break;
     }
     case 'recusado': {
       const codigo = d.codigo ? ` ${d.codigo}` : '';
-      const autor = d.autor ? ` por ${d.autor}` : '';
+      const autor = d.autor ? ` por ${sanitizarLivre(d.autor)}` : '';
       const motivo = d.motivo ? `: ${d.motivo}` : '';
-      const detalhe = d.detalhe ? ` (${d.detalhe})` : '';
+      const detalhe = d.detalhe ? ` (${sanitizarLivre(d.detalhe)})` : '';
       texto = `🚫 Correção${codigo} recusada${autor}${motivo}${detalhe}.`;
       break;
     }
@@ -304,15 +307,24 @@ function formatarAviso(tipo, dados = {}) {
       const codigo = d.codigo ? ` ${d.codigo}` : '';
       const alvo = d.tenant ? ` (${d.tenant})` : '';
       const branch = d.branch ? ` (branch ${d.branch})` : '';
-      texto = `⚠️ Correção${codigo}${alvo} já foi publicada, mas houve conflito ao integrar no dev${branch}. Resolva manualmente.`;
+      const detalhe = d.detalhe ? ` — ${sanitizarLivre(d.detalhe)}` : '';
+      texto = `⚠️ Correção${codigo}${alvo} já foi publicada, mas houve conflito ao integrar no dev${branch}${detalhe}. Resolva manualmente.`;
+      break;
+    }
+    case 'falha_publicacao': {
+      const codigo = d.codigo ? ` ${d.codigo}` : '';
+      const alvo = d.tenant ? ` (${d.tenant})` : '';
+      const etapa = d.etapa ? ` na etapa ${d.etapa}` : '';
+      const branch = d.branch ? ` (branch ${d.branch})` : '';
+      const detalhe = d.detalhe ? `: ${sanitizarLivre(d.detalhe)}` : '';
+      texto = `❌ Falha ao publicar correção${codigo}${alvo}${etapa}${branch}${detalhe}.`;
       break;
     }
     default:
       throw new Error(`Tipo de aviso desconhecido: ${String(tipo)}`);
   }
 
-  const segredos = coletarSegredos(d);
-  return mascarar(ocultarSegredos(texto, segredos));
+  return ocultarSegredos(texto, segredos);
 }
 
 module.exports = {

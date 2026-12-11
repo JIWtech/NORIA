@@ -89,7 +89,7 @@ test('validarRelatorio rejeita campo adicional desconhecido e enum inválido', (
   assert.ok(resultado.erros.some((e) => e.includes('campo_extra')));
 });
 
-test('validarRelatorio exige correcao_resumo como string ou null', () => {
+test('validarRelatorio exige correcao_resumo como string ou null e exige não nulo em correcao', () => {
   const semCampo = criarRelatorioValido();
   delete semCampo.correcao_resumo;
   const resSemCampo = validarRelatorio(semCampo);
@@ -100,11 +100,40 @@ test('validarRelatorio exige correcao_resumo como string ou null', () => {
   assert.equal(tipoInvalido.ok, false);
   assert.ok(tipoInvalido.erros.some((e) => e.includes('correcao_resumo')));
 
-  assert.deepEqual(validarRelatorio(criarRelatorioValido({ correcao_resumo: null })), { ok: true, erros: [] });
+  assert.deepEqual(
+    validarRelatorio(criarRelatorioValido({ tipo: 'sem_acao', correcao_resumo: null, branch: null })),
+    { ok: true, erros: [] },
+  );
   assert.deepEqual(
     validarRelatorio(criarRelatorioValido({ correcao_resumo: 'ajusta regra do auditor' })),
     { ok: true, erros: [] },
   );
+});
+
+test('validarRelatorio em tipo correcao exige branch e correcao_resumo não nulos nem vazios', () => {
+  const semBranch = validarRelatorio(criarRelatorioValido({ branch: null }));
+  assert.equal(semBranch.ok, false);
+  assert.ok(semBranch.erros.some((e) => e.includes('branch')));
+
+  const branchVazio = validarRelatorio(criarRelatorioValido({ branch: '   ' }));
+  assert.equal(branchVazio.ok, false);
+  assert.ok(branchVazio.erros.some((e) => e.includes('branch')));
+
+  const semResumo = validarRelatorio(criarRelatorioValido({ correcao_resumo: null }));
+  assert.equal(semResumo.ok, false);
+  assert.ok(semResumo.erros.some((e) => e.includes('correcao_resumo')));
+
+  const resumoVazio = validarRelatorio(criarRelatorioValido({ correcao_resumo: '   ' }));
+  assert.equal(resumoVazio.ok, false);
+  assert.ok(resumoVazio.erros.some((e) => e.includes('correcao_resumo')));
+
+  const decisaoSemBranch = validarRelatorio(criarRelatorioValido({
+    tipo: 'decisao_negocio',
+    pergunta: 'Podemos cobrar taxa de no-show?',
+    correcao_resumo: null,
+    branch: null,
+  }));
+  assert.deepEqual(decisaoSemBranch, { ok: true, erros: [] });
 });
 
 test('formatarMensagem de decisao_negocio traz a pergunta e não traz publicar', () => {
@@ -194,6 +223,68 @@ test('formatarMensagem de correcao exibe correcao_resumo com arquivos e mantém 
   assert.ok(semResumo.split('\n').includes('Correção: n8n/sources/noria_core.js'));
 });
 
+test('formatarMensagem mascara campos livres mas preserva branch vigia/20261211-1405-1 e código', () => {
+  const comBranch = formatarMensagem({
+    grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
+    relatorio: criarRelatorioValido({
+      sintoma: 'cliente 5521994037748 recebeu erro',
+      causa: 'e-mail maria@cliente.com falhou na validação',
+      correcao_resumo: null,
+      arquivos: [],
+      branch: 'vigia/20261211-1405-1',
+    }),
+    correcao: { codigo: '20261211' },
+  });
+
+  assert.match(comBranch, /\*\*\*\*7748/);
+  assert.match(comBranch, /m\*\*\*@cliente\.com/);
+  assert.equal(comBranch.includes('Correção: branch vigia/20261211-1405-1'), true);
+  assert.equal(comBranch.endsWith('Responda: publicar 20261211  ·  recusar 20261211'), true);
+
+  const decisao = formatarMensagem({
+    grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
+    relatorio: criarRelatorioValido({
+      tipo: 'decisao_negocio',
+      pergunta: 'Confirmar política para 5521994037748?',
+      correcao_resumo: null,
+      branch: null,
+    }),
+  });
+  assert.match(decisao, /Pergunta: Confirmar política para \*\*\*\*7748\?/);
+
+  const comResumoMascarado = formatarMensagem({
+    grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
+    relatorio: criarRelatorioValido({
+      correcao_resumo: 'ajusta caso de joao@cliente.com e +55 21 99403-7748',
+      arquivos: ['docs/20261211-1405-nota.md'],
+    }),
+    correcao: { codigo: 'F7K2' },
+  });
+  assert.match(comResumoMascarado, /j\*\*\*@cliente\.com/);
+  assert.match(comResumoMascarado, /\*\*\*\*7748/);
+  assert.equal(comResumoMascarado.includes('docs/20261211-1405-nota.md'), true);
+});
+
+test('formatarMensagem oculta segredo numérico antes de mascarar campos livres', () => {
+  const segredoNumerico = 'sk-123456789012';
+  const texto = formatarMensagem({
+    grupo: {
+      tenant: 'nb-bronze',
+      ocorrencias: 1,
+      ultimo: new Date('2026-12-11T17:05:00Z'),
+      API_KEY: segredoNumerico,
+    },
+    relatorio: criarRelatorioValido({
+      sintoma: `falha com ${segredoNumerico} para 5521994037748`,
+    }),
+  });
+
+  assert.equal(texto.includes(segredoNumerico), false);
+  assert.equal(texto.includes('sk-'), false);
+  assert.match(texto, /\[OCULTO\]/);
+  assert.match(texto, /\*\*\*\*7748/);
+});
+
 test('formatarAviso nunca expõe valores de variáveis com KEY ou TOKEN passados em dados', () => {
   const segredoKey = 'sk-chave-super-secreta-999';
   const segredoToken = 'oauth-token-secreto-888';
@@ -229,7 +320,61 @@ test('formatarAviso formata todos os tipos suportados e rejeita tipo desconhecid
   assert.throws(() => formatarAviso('desconhecido', {}), /Tipo de aviso desconhecido/);
 });
 
-test('relatorio.schema.json é compatível com draft 2020-12 e bloqueia additionalProperties', () => {
+test('formatarAviso preserva branch vigia/20261211-1405-1, código e versão enquanto mascara detalhe', () => {
+  const conflito = formatarAviso('conflito_dev', {
+    codigo: 'F7K2',
+    tenant: 'nb-bronze',
+    branch: 'vigia/20261211-1405-1',
+    detalhe: 'conflito com caso 5521994037748',
+  });
+  assert.equal(conflito.includes('vigia/20261211-1405-1'), true);
+  assert.match(conflito, /\*\*\*\*7748/);
+  assert.equal(conflito.includes('5521994037748'), false);
+
+  const publicado = formatarAviso('publicado', {
+    codigo: '20261211',
+    tenant: 'nb-bronze',
+    autor: '5521994037748',
+    antes: '20261211-1405',
+    depois: '20261211-1500',
+    desatualizadas: ['20261210'],
+  });
+  assert.equal(publicado.includes('20261211-1405 → 20261211-1500'), true);
+  assert.equal(publicado.includes('Correção 20261211'), true);
+  assert.equal(publicado.includes('20261210'), true);
+  assert.match(publicado, /\*\*\*\*7748/);
+});
+
+test('formatarAviso formata falha_publicacao com etapa, preserva branch e mascara detalhe', () => {
+  const aviso = formatarAviso('falha_publicacao', {
+    codigo: 'F7K2',
+    tenant: 'nb-bronze',
+    etapa: 'check',
+    branch: 'vigia/20261211-1405-1',
+    detalhe: 'diff fora do escopo para 5521994037748 com token=segredo-pub-99',
+    N8N_API_KEY: 'segredo-pub-99',
+  });
+
+  assert.match(aviso, /F7K2/);
+  assert.match(aviso, /nb-bronze/);
+  assert.match(aviso, /check/);
+  assert.equal(aviso.includes('vigia/20261211-1405-1'), true);
+  assert.match(aviso, /\*\*\*\*7748/);
+  assert.equal(aviso.includes('5521994037748'), false);
+  assert.equal(aviso.includes('segredo-pub-99'), false);
+});
+
+test('formatarAviso formata teto_diario com gasto e teto em USD e sem valores opcionais', () => {
+  const completo = formatarAviso('teto_diario', { gastoUsd: 20.5, tetoUsd: 20 });
+  assert.match(completo, /teto diário/i);
+  assert.match(completo, /US\$ 20\.50/);
+  assert.match(completo, /US\$ 20\.00/);
+
+  const minimo = formatarAviso('teto_diario');
+  assert.match(minimo, /teto diário/i);
+});
+
+test('relatorio.schema.json é compatível com draft 2020-12, bloqueia additionalProperties e não usa if/then', () => {
   const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'));
 
   assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
@@ -255,5 +400,7 @@ test('relatorio.schema.json é compatível com draft 2020-12 e bloqueia addition
   assert.deepEqual(schema.properties.correcao_resumo.type, ['string', 'null']);
   assert.deepEqual(schema.properties.tipo.enum, ['correcao', 'decisao_negocio', 'sem_acao']);
   assert.deepEqual(schema.properties.gemini_real.enum, ['aprovado', 'reprovado', 'nao_rodado']);
-  assert.ok(schema.if && schema.then && schema.then.required.includes('pergunta'));
+  assert.equal(schema.if, undefined);
+  assert.equal(schema.then, undefined);
+  assert.equal(schema.else, undefined);
 });

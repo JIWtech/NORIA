@@ -9,6 +9,7 @@
     "causa",
     "tipo",
     "correcao_resumo",
+    "pergunta",
     "arquivos",
     "testes",
     "gemini_real",
@@ -63,23 +64,6 @@
     },
     "precisa_humano": {
       "type": "boolean"
-    }
-  },
-  "if": {
-    "properties": {
-      "tipo": {
-        "const": "decisao_negocio"
-      }
-    },
-    "required": ["tipo"]
-  },
-  "then": {
-    "required": ["pergunta"],
-    "properties": {
-      "pergunta": {
-        "type": "string",
-        "minLength": 1
-      }
     }
   }
 }
