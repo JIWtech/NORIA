@@ -5,7 +5,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { atualizarCopia, carregarCopia, criarFonteDaCopia, diretorioPadrao, limparCredenciais } = require('../lib/fonte_dados.cjs');
+const {
+  TABELAS_PERMITIDAS,
+  TABELAS_COPIA_PADRAO,
+  atualizarCopia,
+  atualizarCopiaDoTenant,
+  carregarCopia,
+  criarFonteDaCopia,
+  diretorioPadrao,
+  limparCredenciais,
+} = require('../lib/fonte_dados.cjs');
 
 const SUPABASE = 'https://projeto.supabase.co';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-copia-'));
@@ -90,4 +99,99 @@ test('não confunde limite de tokens nem nome de variável com credencial', () =
 test('diretorioPadrao usa NORIA_SIMULADOR_DIR', () => {
   assert.equal(diretorioPadrao({ env: { NORIA_SIMULADOR_DIR: '/x' } }), '/x');
   assert.ok(diretorioPadrao({ env: {} }).endsWith('.noria-simulador'));
+});
+
+test('TABELAS_COPIA_PADRAO reúne as tabelas dos adaptadores num só lugar e respeita a lista permitida', () => {
+  const adaptadores = [
+    require('../adaptadores/servicos.cjs'),
+    require('../adaptadores/varejo.cjs'),
+    require('../adaptadores/salon.cjs'),
+  ];
+  const esperado = Object.assign({}, ...adaptadores.map((a) => a.TABELAS_DA_COPIA));
+  assert.equal(Object.isFrozen(TABELAS_COPIA_PADRAO), true);
+  assert.deepEqual(TABELAS_COPIA_PADRAO, esperado);
+  assert.equal(TABELAS_COPIA_PADRAO.tenant_settings, '*');
+  for (const tabela of Object.keys(TABELAS_COPIA_PADRAO)) {
+    assert.equal(TABELAS_PERMITIDAS.has(tabela), true, 'tabela permitida: ' + tabela);
+  }
+});
+
+test('atualizarCopiaDoTenant busca todas as tabelas dos adaptadores só com GET filtrado pelo tenant', async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { fetchImpl, pedidos } = produçãoFalsa({
+    tabelas: {
+      tenant_settings: [{ tenant_id: TENANT, timezone: 'America/Sao_Paulo', settings: { system_prompt: 'olá' } }],
+      channels: [{ tenant_id: TENANT, type: 'whatsapp', status: 'active', external_id: 'inst', config: { apikey: 'NAO-COPIAR' } }],
+      tenant_service_catalog: [{ tenant_id: TENANT, id: 's1', active: true }],
+      product_catalog_items: [{ tenant_id: TENANT, id: 'p1', name: 'Anel' }],
+    },
+  });
+
+  const copia = await atualizarCopiaDoTenant({
+    slug: 'noria',
+    supabaseUrl: SUPABASE,
+    chaveServico: 'chave-servico-teste',
+    dir,
+    fetchImpl,
+    agora: () => new Date('2026-12-11T15:00:00Z'),
+  });
+
+  assert.ok(pedidos.every((p) => p.method === 'GET'));
+  const tabelasLidas = pedidos.slice(1).map((p) => new URL(p.url).pathname.split('/').pop());
+  assert.deepEqual(tabelasLidas, Object.keys(TABELAS_COPIA_PADRAO));
+  assert.ok(pedidos.slice(1).every((p) => new URL(p.url).searchParams.get('tenant_id') === 'eq.' + TENANT));
+  assert.equal(copia.slug, 'noria');
+  assert.equal(copia.atualizado_em, '2026-12-11T15:00:00.000Z');
+  const gravada = JSON.parse(fs.readFileSync(path.join(dir, 'noria', 'copia.json'), 'utf8'));
+  assert.deepEqual(Object.keys(gravada.tabelas), Object.keys(TABELAS_COPIA_PADRAO));
+  assert.equal(JSON.stringify(gravada).includes('NAO-COPIAR'), false);
+  assert.equal(JSON.stringify(gravada).includes('chave-servico-teste'), false);
+});
+
+test('atualizarCopiaDoTenant usa NORIA_SIMULADOR_DIR quando dir não é informado', async (t) => {
+  const dir = tmp();
+  const anterior = process.env.NORIA_SIMULADOR_DIR;
+  process.env.NORIA_SIMULADOR_DIR = dir;
+  t.after(() => {
+    if (anterior === undefined) delete process.env.NORIA_SIMULADOR_DIR;
+    else process.env.NORIA_SIMULADOR_DIR = anterior;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const { fetchImpl } = produçãoFalsa();
+  await atualizarCopiaDoTenant({
+    slug: 'noria',
+    supabaseUrl: SUPABASE,
+    chaveServico: 'srv',
+    fetchImpl,
+    agora: () => new Date('2026-12-11T15:00:00Z'),
+  });
+
+  assert.equal(fs.existsSync(path.join(dir, 'noria', 'copia.json')), true);
+});
+
+test('atualizarCopiaDoTenant rejeita slug ou credenciais ausentes sem expor segredos', async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { fetchImpl } = produçãoFalsa();
+
+  await assert.rejects(
+    atualizarCopiaDoTenant({ slug: '', supabaseUrl: SUPABASE, chaveServico: 'srv', dir, fetchImpl }),
+    /SIM_SLUG_AUSENTE/,
+  );
+
+  await assert.rejects(
+    atualizarCopiaDoTenant({ slug: 'noria', supabaseUrl: '', chaveServico: 'SEGREDO_NAO_EXPOR', dir, fetchImpl }),
+    (erro) => {
+      assert.match(erro.message, /SIM_CREDENCIAIS_SUPABASE_AUSENTES/);
+      assert.equal(erro.message.includes('SEGREDO_NAO_EXPOR'), false);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    atualizarCopiaDoTenant({ slug: 'noria', supabaseUrl: SUPABASE, chaveServico: '', dir, fetchImpl }),
+    /SIM_CREDENCIAIS_SUPABASE_AUSENTES/,
+  );
 });
