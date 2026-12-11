@@ -1,0 +1,79 @@
+{
+  "_nota": "Payloads anonimizados no formato do webhook messages.upsert da Evolution API v2. Números e ids são fictícios. Conferir com payloads reais da instância do robô antes de ligar a conversa na VPS.",
+  "resposta_citada": {
+    "event": "messages.upsert",
+    "instance": "vigia-bot",
+    "data": {
+      "key": { "remoteJid": "120363000000000001@g.us", "fromMe": false, "id": "MSG-RESP-1", "participant": "5521999990001@s.whatsapp.net" },
+      "pushName": "João",
+      "message": {
+        "extendedTextMessage": {
+          "text": "por que você acha que é isso?",
+          "contextInfo": {
+            "stanzaId": "BOT-MSG-1",
+            "participant": "5521900000000@s.whatsapp.net",
+            "quotedMessage": { "conversation": "🔎 nb_bronze · 2 ocorrências" }
+          }
+        }
+      },
+      "messageType": "extendedTextMessage"
+    }
+  },
+  "mencao_numero": {
+    "event": "messages.upsert",
+    "instance": "vigia-bot",
+    "data": {
+      "key": { "remoteJid": "120363000000000001@g.us", "fromMe": false, "id": "MSG-MENC-1", "participant": "5521999990002@s.whatsapp.net" },
+      "message": {
+        "extendedTextMessage": {
+          "text": "@5521900000000 como está o salon hoje?",
+          "contextInfo": { "mentionedJid": ["5521900000000@s.whatsapp.net"] }
+        }
+      },
+      "messageType": "extendedTextMessage"
+    }
+  },
+  "mencao_lid_autor_lid": {
+    "event": "messages.upsert",
+    "instance": "vigia-bot",
+    "data": {
+      "key": {
+        "remoteJid": "120363000000000001@g.us",
+        "fromMe": false,
+        "id": "MSG-MENC-2",
+        "participant": "98765432100001@lid",
+        "participantAlt": "5521999990002@s.whatsapp.net"
+      },
+      "message": {
+        "extendedTextMessage": {
+          "text": "@123456789012345 e a nubia?"
+        }
+      },
+      "contextInfo": { "mentionedJid": ["123456789012345@lid"] },
+      "messageType": "extendedTextMessage"
+    }
+  },
+  "sem_citacao_nem_mencao": {
+    "event": "messages.upsert",
+    "instance": "vigia-bot",
+    "data": {
+      "key": { "remoteJid": "120363000000000001@g.us", "fromMe": false, "id": "MSG-SOLTA", "participant": "5521999990001@s.whatsapp.net" },
+      "message": { "conversation": "pessoal, almoço às 13h?" },
+      "messageType": "conversation"
+    }
+  },
+  "comando_citado": {
+    "event": "messages.upsert",
+    "instance": "vigia-bot",
+    "data": {
+      "key": { "remoteJid": "120363000000000001@g.us", "fromMe": false, "id": "MSG-CMD", "participant": "5521999990001@s.whatsapp.net" },
+      "message": {
+        "extendedTextMessage": {
+          "text": "publicar AB2C",
+          "contextInfo": { "stanzaId": "BOT-MSG-1" }
+        }
+      },
+      "messageType": "extendedTextMessage"
+    }
+  }
+}
