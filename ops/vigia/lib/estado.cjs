@@ -14,8 +14,20 @@ const MAX_EXEMPLOS_PENDENTES = 3;
 // Status em que o código já foi consumido.
 const STATUS_USADOS = new Set(['aprovada', 'publicada', 'falhou', 'recusada']);
 
+const REGEX_SHA = /^[0-9a-f]{40}$/;
+const RETENCAO_MENSAGENS_MS = 7 * JANELA_24H_MS;
+// Status da correção que encerram a conversa do caso na limpeza.
+const STATUS_FIM_CONVERSA = new Set(['publicada', 'recusada', 'substituida', 'desatualizada', 'vencida']);
+
 function estadoVazio() {
-  return { pontoControle: null, assinaturas: {}, correcoes: [] };
+  return { pontoControle: null, assinaturas: {}, correcoes: [], conversas: {}, mensagensRobo: {} };
+}
+
+// Estados gravados antes da conversa não têm estas chaves.
+function completarEstado(dados) {
+  if (!ehObjetoPlano(dados.conversas)) dados.conversas = {};
+  if (!ehObjetoPlano(dados.mensagensRobo)) dados.mensagensRobo = {};
+  return dados;
 }
 
 function ehObjetoPlano(valor) {
@@ -205,7 +217,8 @@ function encontrarPendenteMaisAntiga(correcoes) {
   let maisAntiga = null;
   let menorTempo = Infinity;
   for (const correcao of correcoes) {
-    if (correcao.status !== 'pendente') continue;
+    // Correção em ajuste segura a fila: nenhuma mais nova passa na frente.
+    if (correcao.status !== 'pendente' && correcao.status !== 'em_ajuste') continue;
     const tempo = new Date(correcao.criadaEm).getTime();
     if (tempo < menorTempo) {
       menorTempo = tempo;
@@ -234,7 +247,7 @@ function carregarEstado(arquivo, { fsImpl = fs } = {}) {
   }
 
   validarEstado(dados);
-  return dados;
+  return completarEstado(dados);
 }
 
 function salvarEstado(arquivo, estado, { fsImpl = fs } = {}) {
@@ -402,9 +415,13 @@ function listarAssinaturasPendentes(estado) {
 
 function criarCorrecao(
   estado,
-  { assinatura, tenant, branch, base, workflows, agora, gerarCodigo: gerar = gerarCodigo },
+  { assinatura, tenant, branch, base, commit, workflows, agora, gerarCodigo: gerar = gerarCodigo },
 ) {
   validarData(agora);
+  // A correção publica exatamente o commit relatado, nunca a ponta do branch.
+  if (typeof commit !== 'string' || !REGEX_SHA.test(commit)) {
+    throw new Error('commit da correção deve ser um SHA de 40 caracteres');
+  }
   const existentes = new Set(estado.correcoes.map((c) => String(c.codigo).toUpperCase()));
   const codigo = String(gerar(existentes)).trim().toUpperCase();
 
@@ -414,6 +431,7 @@ function criarCorrecao(
     tenant,
     branch,
     base,
+    commit,
     workflows: Array.isArray(workflows) ? [...workflows] : [],
     criadaEm: agora.toISOString(),
     status: 'pendente',
@@ -436,6 +454,9 @@ function decidirCorrecao(estado, { codigo, acao, agora }) {
 
   if (correcao.status === 'desatualizada' || correcao.status === 'substituida') {
     return { ok: false, motivo: 'desatualizado', correcao };
+  }
+  if (correcao.status === 'em_ajuste') {
+    return { ok: false, motivo: 'em_ajuste', correcao };
   }
   if (STATUS_USADOS.has(correcao.status)) {
     return { ok: false, motivo: 'usado', correcao };
@@ -499,7 +520,143 @@ function marcarDesatualizadas(estado, workflowsPublicados) {
       afetadas.push(correcao);
     }
   }
+  // A conversa de um caso desatualizado se encerra: o caso volta reinvestigado.
+  const codigos = new Set(afetadas.map((c) => normalizarCodigo(c.codigo)));
+  for (const conversa of Object.values(estado.conversas || {})) {
+    if (conversa && conversa.codigo && codigos.has(normalizarCodigo(conversa.codigo))) {
+      conversa.encerrada = 'desatualizada';
+    }
+  }
   return afetadas;
+}
+
+// Ajuste pedido na conversa: a correção fica bloqueada enquanto a IA refaz.
+function iniciarAjuste(estado, { codigo, agora }) {
+  validarData(agora);
+  const correcao = buscarCorrecaoPorCodigo(estado, normalizarCodigo(codigo));
+  if (!correcao) return { ok: false, motivo: 'inexistente' };
+  if (correcao.status !== 'pendente') return { ok: false, motivo: 'status' };
+  correcao.status = 'em_ajuste';
+  correcao.ajusteEm = agora.toISOString();
+  return { ok: true };
+}
+
+// Fim do ajuste: com código novo a antiga é substituída; sem, volta a valer como estava.
+function encerrarAjuste(estado, { codigo, codigoNovo = null }) {
+  const antigo = normalizarCodigo(codigo);
+  const correcao = buscarCorrecaoPorCodigo(estado, antigo);
+  if (!correcao || correcao.status !== 'em_ajuste') {
+    throw new Error(`Correção ${antigo} não está em ajuste`);
+  }
+  delete correcao.ajusteEm;
+  if (codigoNovo === null || codigoNovo === undefined) {
+    correcao.status = 'pendente';
+    return correcao;
+  }
+  correcao.status = 'substituida';
+  correcao.substituidaPor = normalizarCodigo(codigoNovo);
+  return correcao;
+}
+
+// Na subida do serviço: ajustes que o processo não terminou voltam a pendente.
+function liberarAjustesInterrompidos(estado) {
+  const liberadas = [];
+  for (const correcao of estado.correcoes) {
+    if (correcao.status === 'em_ajuste') {
+      correcao.status = 'pendente';
+      delete correcao.ajusteEm;
+      liberadas.push(correcao.codigo);
+    }
+  }
+  return liberadas;
+}
+
+function exigirConversa(estado, id) {
+  completarEstado(estado);
+  const conversa = estado.conversas[id];
+  if (!conversa) throw new Error(`conversa ${id} não registrada`);
+  return conversa;
+}
+
+function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, worktree, branch = null, base = null, tenant = null, agora }) {
+  validarData(agora);
+  completarEstado(estado);
+  if (typeof id !== 'string' || !id) throw new Error('id da conversa obrigatório');
+  if (tipo !== 'caso' && tipo !== 'geral') throw new Error('tipo da conversa inválido');
+  const conversa = {
+    id,
+    tipo,
+    codigo: codigo ? normalizarCodigo(codigo) : null,
+    sessionId,
+    worktree,
+    branch,
+    base,
+    tenant,
+    criadaEm: agora.toISOString(),
+    ultimaEm: agora.toISOString(),
+    encerrada: null,
+    resumosParalelos: [],
+  };
+  estado.conversas[id] = conversa;
+  return conversa;
+}
+
+function vincularMensagemRobo(estado, { msgId, conversaId, agora }) {
+  validarData(agora);
+  exigirConversa(estado, conversaId);
+  const limite = agora.getTime() - RETENCAO_MENSAGENS_MS;
+  for (const [id, registro] of Object.entries(estado.mensagensRobo)) {
+    if (!registro || new Date(registro.em).getTime() < limite) delete estado.mensagensRobo[id];
+  }
+  estado.mensagensRobo[msgId] = { conversaId, em: agora.toISOString() };
+}
+
+function buscarConversaPorMensagem(estado, msgId) {
+  completarEstado(estado);
+  const registro = estado.mensagensRobo[msgId];
+  if (!registro) return null;
+  return estado.conversas[registro.conversaId] || null;
+}
+
+function tocarConversa(estado, { id, agora, sessionId }) {
+  validarData(agora);
+  const conversa = exigirConversa(estado, id);
+  conversa.ultimaEm = agora.toISOString();
+  if (typeof sessionId === 'string' && sessionId) conversa.sessionId = sessionId;
+  return conversa;
+}
+
+function encerrarConversa(estado, { id, motivo }) {
+  const conversa = exigirConversa(estado, id);
+  conversa.encerrada = motivo;
+  return conversa;
+}
+
+// Conversas abertas que já não valem: 24 h sem mensagem ou correção concluída.
+function listarConversasParaLimpar(estado, agora) {
+  validarData(agora);
+  completarEstado(estado);
+  const resultado = [];
+  for (const conversa of Object.values(estado.conversas)) {
+    if (!conversa || conversa.encerrada) continue;
+    const ociosa = agora.getTime() - new Date(conversa.ultimaEm).getTime() >= JANELA_24H_MS;
+    const correcao = conversa.codigo ? buscarCorrecaoPorCodigo(estado, conversa.codigo) : null;
+    if (ociosa || (correcao && STATUS_FIM_CONVERSA.has(correcao.status))) resultado.push(conversa);
+  }
+  return resultado;
+}
+
+function adicionarResumoParalelo(estado, { id, autor, pergunta, resposta }) {
+  const conversa = exigirConversa(estado, id);
+  if (!Array.isArray(conversa.resumosParalelos)) conversa.resumosParalelos = [];
+  conversa.resumosParalelos.push({ autor, pergunta, resposta });
+}
+
+function consumirResumosParalelos(estado, id) {
+  const conversa = exigirConversa(estado, id);
+  const resumos = Array.isArray(conversa.resumosParalelos) ? conversa.resumosParalelos : [];
+  conversa.resumosParalelos = [];
+  return resumos;
 }
 
 // Marca uma correção desatualizada como substituída (com novo código ou null se sem substituto).
@@ -563,4 +720,15 @@ module.exports = {
   registrarCusto,
   custoDoDia,
   gerarCodigo,
+  iniciarAjuste,
+  encerrarAjuste,
+  liberarAjustesInterrompidos,
+  registrarConversa,
+  vincularMensagemRobo,
+  buscarConversaPorMensagem,
+  tocarConversa,
+  encerrarConversa,
+  listarConversasParaLimpar,
+  adicionarResumoParalelo,
+  consumirResumosParalelos,
 };

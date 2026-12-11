@@ -56,7 +56,7 @@ test('recuperarPublicacoesInterrompidas libera a correção presa em aprovada e 
   const agora = new Date('2026-12-11T18:00:00.000Z');
   await estadoMod.atualizarEstado(estadoArquivo, (estado) => {
     const correcao = estadoMod.criarCorrecao(estado, {
-      tenant: 'nb_bronze', assinatura: 'a1', branch: 'vigia/x', base: 'abc', workflows: ['wf-core'], agora,
+      tenant: 'nb_bronze', assinatura: 'a1', branch: 'vigia/x', base: 'abc', commit: 'c'.repeat(40), workflows: ['wf-core'], agora,
     });
     estadoMod.decidirCorrecao(estado, { codigo: correcao.codigo, acao: 'publicar', agora });
   });
