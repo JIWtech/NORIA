@@ -484,13 +484,19 @@ async function executarChecagem(deps) {
 
       if (semNenhumaMarca) {
         aoLog('[vigia] nenhuma marca no-ar/* encontrada; rodada sem investigações.');
-        const avisoSemMarcas = modulos.relatorio.formatarAviso('falha_investigador', {
-          tenant: 'vigia',
-          motivo: 'sem_marcas',
-          detalhe: 'Nenhuma marca no-ar/* encontrada no repositório; execute arranque_marcas.cjs',
+        // Os casos ficam pendentes e voltam a cada rodada: o aviso sai no máximo uma vez a cada 24 h.
+        let avisarAgora = false;
+        await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
+          const ultimo = Date.parse(est.avisoSemMarcasEm || '') || 0;
+          if (instanteColeta.getTime() - ultimo >= 24 * 60 * 60 * 1000) {
+            est.avisoSemMarcasEm = instanteColeta.toISOString();
+            avisarAgora = true;
+          }
         });
-        await deps.whatsapp.enviarTexto(deps.grupoJid, avisoSemMarcas);
-        avisos += 1;
+        if (avisarAgora) {
+          await deps.whatsapp.enviarTexto(deps.grupoJid, modulos.relatorio.formatarAviso('sem_marcas', {}));
+          avisos += 1;
+        }
       } else {
         const limite = Math.min(fila.length, maxInvestigacoes);
         const montarFichaFn =
@@ -636,7 +642,10 @@ async function executarChecagem(deps) {
                   typeof resultado.relatorio?.branch === 'string'
                     ? resultado.relatorio.branch.trim()
                     : null;
-                branchDivergente = Boolean(branchRelatorio && branchRelatorio !== branchEfetivo);
+                // Objeto (verdadeiro) com os dois nomes para o aviso, ou false.
+                branchDivergente = branchRelatorio && branchRelatorio !== branchEfetivo
+                  ? { esperado: branchEfetivo, recebido: branchRelatorio }
+                  : false;
 
                 if (!branchDivergente && deveCriarCorrecao(resultado.relatorio)) {
                   const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, branchEfetivo);
@@ -737,11 +746,10 @@ async function executarChecagem(deps) {
           await deps.whatsapp.enviarTexto(deps.grupoJid, textoRelatorio);
 
           if (branchDivergente) {
-            const avisoBranch = modulos.relatorio.formatarAviso('falha_investigador', {
+            const avisoBranch = modulos.relatorio.formatarAviso('branch_divergente', {
               tenant: nomeAlvo,
-              motivo: 'branch_divergente',
-              detalhe:
-                'Branch devolvido no relatório diverge do branch da worktree; correção bloqueada para revisão humana',
+              esperado: branchDivergente.esperado,
+              recebido: branchDivergente.recebido,
             });
             await deps.whatsapp.enviarTexto(deps.grupoJid, avisoBranch);
             avisos += 1;

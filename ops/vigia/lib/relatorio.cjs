@@ -248,6 +248,22 @@ function formatarAvisoPublicado(dados, sanitizarLivre) {
   return linhas.join('\n');
 }
 
+// Quando o n8n já foi alterado, a equipe precisa saber o que mudou e como voltar, mesmo se o resto falhou.
+function linhasProducaoAlterada(dados, sanitizarLivre) {
+  if (dados.publicado !== true) return [];
+  const linhas = ['Produção JÁ FOI ALTERADA no n8n.'];
+  if (dados.antes || dados.depois) linhas.push(`Versão: ${dados.antes || '?'} → ${dados.depois || '?'}`);
+  if (Array.isArray(dados.workflows) && dados.workflows.length > 0) {
+    linhas.push(`Workflows: ${dados.workflows.join(', ')}`);
+  }
+  if (dados.rollback) linhas.push(`Rollback: ${sanitizarLivre(dados.rollback)}`);
+  const codigos = (Array.isArray(dados.desatualizadas) ? dados.desatualizadas : [])
+    .map((item) => (typeof item === 'string' ? item : item?.codigo))
+    .filter(Boolean);
+  if (codigos.length > 0) linhas.push(`Desatualizadas (voltam na próxima checagem): ${codigos.join(', ')}`);
+  return linhas;
+}
+
 function formatarValoresTetoDiario(dados) {
   const gasto = typeof dados.gastoUsd === 'number' && Number.isFinite(dados.gastoUsd)
     ? dados.gastoUsd
@@ -308,7 +324,30 @@ function formatarAviso(tipo, dados = {}) {
       const alvo = d.tenant ? ` (${d.tenant})` : '';
       const branch = d.branch ? ` (branch ${d.branch})` : '';
       const detalhe = d.detalhe ? ` — ${sanitizarLivre(d.detalhe)}` : '';
-      texto = `⚠️ Correção${codigo}${alvo} já foi publicada, mas houve conflito ao integrar no dev${branch}${detalhe}. Resolva manualmente.`;
+      texto = [
+        `⚠️ Correção${codigo}${alvo} já foi publicada, mas houve conflito ao integrar no dev${branch}${detalhe}. Resolva manualmente.`,
+        ...linhasProducaoAlterada({ ...d, publicado: true }, sanitizarLivre).slice(1),
+      ].join('\n');
+      break;
+    }
+    case 'publicacao_interrompida': {
+      const codigo = d.codigo ? ` ${d.codigo}` : '';
+      const alvo = d.tenant ? ` (${d.tenant})` : '';
+      const workflows = Array.isArray(d.workflows) && d.workflows.length > 0
+        ? ` Workflows: ${d.workflows.join(', ')}.`
+        : '';
+      texto = `⚠️ A publicação da correção${codigo}${alvo} foi interrompida (o serviço caiu ou reiniciou no meio).${workflows} Confira no n8n se a versão mudou antes de qualquer nova publicação; a correção foi marcada como falha.`;
+      break;
+    }
+    case 'sem_marcas': {
+      texto = '⏸️ O vigia não investigou porque não há nenhuma marca no-ar/* no repositório. Rode o arranque das marcas (ops/vigia/README.md) para registrar o que está no ar.';
+      break;
+    }
+    case 'branch_divergente': {
+      const alvo = d.tenant ? ` (${d.tenant})` : '';
+      const esperado = d.esperado ? ` esperado ${d.esperado}` : '';
+      const recebido = d.recebido ? `, recebido ${sanitizarLivre(d.recebido)}` : '';
+      texto = `🚫 O investigador devolveu um branch diferente do criado para o caso${alvo} (${esperado.trim()}${recebido}). Nenhuma correção foi criada; o caso precisa de um humano.`;
       break;
     }
     case 'falha_publicacao': {
@@ -317,7 +356,10 @@ function formatarAviso(tipo, dados = {}) {
       const etapa = d.etapa ? ` na etapa ${d.etapa}` : '';
       const branch = d.branch ? ` (branch ${d.branch})` : '';
       const detalhe = d.detalhe ? `: ${sanitizarLivre(d.detalhe)}` : '';
-      texto = `❌ Falha ao publicar correção${codigo}${alvo}${etapa}${branch}${detalhe}.`;
+      texto = [
+        `❌ Falha ao publicar correção${codigo}${alvo}${etapa}${branch}${detalhe}.`,
+        ...linhasProducaoAlterada(d, sanitizarLivre),
+      ].join('\n');
       break;
     }
     default:

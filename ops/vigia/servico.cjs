@@ -1,16 +1,13 @@
 'use strict';
 // Serviço Node único para o Easypanel: sobe o publicador HTTP e agenda a checagem do vigia a cada 45 min.
 
-const { execFileSync } = require('node:child_process');
-
 const {
   criarServidor,
-  criarProcessadorComandos,
   carregarConfiguracaoPublicador,
+  montarProcessadorPadrao: montarProcessadorPublicador,
+  recuperarPublicacoesInterrompidas,
 } = require('./publicador.cjs');
 const { executarCli } = require('./vigia.cjs');
-const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
-const { criarClienteN8nPublicacao } = require('./lib/publicacao.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 
 const PORTA_PADRAO = 8787;
@@ -142,38 +139,16 @@ function criarAgendador({
 
 function montarProcessadorPadrao(envEfetivo) {
   const config = carregarConfiguracaoPublicador(envEfetivo);
-  const whatsapp = criarClienteEvolution({
-    baseUrl: config.evolutionBaseUrl,
-    chave: config.evolutionApiKey,
-    instancia: config.evolutionInstancia,
-  });
-  const n8n = criarClienteN8nPublicacao({
-    baseUrl: config.n8nBaseUrl,
-    chave: config.n8nApiKey,
-  });
-  const gitSync = (args) =>
-    execFileSync('git', args, {
-      cwd: config.repoDir,
-      encoding: 'utf8',
-      maxBuffer: 8 * 1024 * 1024,
-    });
-
-  const aoComando = criarProcessadorComandos({
+  const { whatsapp, aoComando } = montarProcessadorPublicador(config, envEfetivo);
+  // Publicação interrompida por queda anterior: libera a fila e avisa o grupo antes de aceitar comandos.
+  const recuperar = () => recuperarPublicacoesInterrompidas({
     estadoArquivo: config.estadoArquivo,
     travaArquivo: config.travaArquivo,
     grupoJid: config.grupoJid,
-    autorizados: config.autorizados,
     whatsapp,
     segredos: config.segredos,
-    depsPublicacao: {
-      n8n,
-      git: gitSync,
-      repoDir: config.repoDir,
-      env: envEfetivo,
-    },
   });
-
-  return { token: config.token, aoComando, segredos: config.segredos };
+  return { token: config.token, aoComando, segredos: config.segredos, recuperar };
 }
 
 function escutarServidor(servidor, portaFinal, hostFinal) {
@@ -239,6 +214,7 @@ async function iniciarServico({
 
   let token;
   let aoComando;
+  let recuperar = null;
   if (typeof criarProcessadorImpl === 'function') {
     const resultadoProc = criarProcessadorImpl(envEfetivo);
     if (typeof resultadoProc === 'function') {
@@ -247,11 +223,25 @@ async function iniciarServico({
     } else {
       aoComando = resultadoProc?.aoComando;
       token = resultadoProc?.token || envEfetivo.NORIA_VIGIA_WEBHOOK_TOKEN;
+      recuperar = resultadoProc?.recuperar || null;
     }
   } else {
     const padrao = montarProcessadorPadrao(envEfetivo);
     token = padrao.token;
     aoComando = padrao.aoComando;
+    recuperar = padrao.recuperar;
+  }
+
+  if (typeof recuperar === 'function') {
+    try {
+      const presas = await recuperar();
+      if (Array.isArray(presas) && presas.length > 0) {
+        aoLog(`[servico] publicações interrompidas liberadas: ${presas.join(', ')}`);
+      }
+    } catch (erro) {
+      // Não impede o serviço de subir; o aviso no log basta para a equipe investigar.
+      aoErro(`[servico] falha ao recuperar publicações interrompidas: ${ocultarSegredos(erro?.message || String(erro), segredos)}`);
+    }
   }
 
   const servidor = criarServidorImpl({
@@ -290,8 +280,10 @@ async function iniciarServico({
     removerSinal('SIGTERM', aoSinal);
     removerSinal('SIGINT', aoSinal);
 
+    // A publicação roda depois do 202: fechar o servidor não basta, é preciso drenar a fila de comandos.
+    const drenarFila = () => (typeof servidor.aguardarFila === 'function' ? servidor.aguardarFila() : undefined);
     promessaDesligar = Promise.all([
-      fecharServidor(servidor),
+      fecharServidor(servidor).then(drenarFila),
       agendador.parar(),
     ]).then(() => {
       aoLog('[servico] encerrado com segurança.');

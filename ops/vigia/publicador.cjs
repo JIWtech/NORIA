@@ -10,6 +10,9 @@ const {
   publicarCorrecao,
   criarClienteN8nPublicacao,
 } = require('./lib/publicacao.cjs');
+const { resolverCaminhos } = require('./lib/caminhos.cjs');
+const { comTravaGitSync } = require('./lib/trava_git.cjs');
+const { coletarSegredos } = require('./lib/sanitizar.cjs');
 
 const PREFIXO_WEBHOOK = '/webhook/';
 const MAX_BYTES_PADRAO = 1024 * 1024;
@@ -118,7 +121,7 @@ function criarServidor({ token, aoComando, maxBytes = MAX_BYTES_PADRAO, aoErro }
       });
   }
 
-  return http.createServer(async (req, res) => {
+  const servidor = http.createServer(async (req, res) => {
     let pathname = '';
     try {
       pathname = new URL(req.url || '/', 'http://localhost').pathname;
@@ -155,6 +158,9 @@ function criarServidor({ token, aoComando, maxBytes = MAX_BYTES_PADRAO, aoErro }
     enfileirar(payload);
     responderJson(res, 202, { ok: true });
   });
+  // Resolve quando todos os comandos já aceitos terminarem (usado no desligamento).
+  servidor.aguardarFila = () => fila;
+  return servidor;
 }
 
 function formatarAvisoSeguro(formatarAvisoFn, tipo, dados, segredos) {
@@ -342,6 +348,35 @@ function criarProcessadorComandos(deps = {}) {
   };
 }
 
+// Correção 'aprovada' só existe durante uma publicação. Se o serviço subir e achar alguma, a publicação
+// anterior foi interrompida (queda ou SIGTERM): marca como falha e avisa o grupo para conferir o n8n,
+// senão decidirCorrecao recusaria todo 'publicar' seguinte com fora_de_ordem.
+async function recuperarPublicacoesInterrompidas({
+  estadoArquivo,
+  travaArquivo,
+  grupoJid,
+  whatsapp,
+  segredos = [],
+  agora = () => new Date(),
+  estadoMod = require('./lib/estado.cjs'),
+  formatarAvisoFn = require('./lib/relatorio.cjs').formatarAviso,
+} = {}) {
+  const presas = [];
+  await estadoMod.atualizarEstado(estadoArquivo, (estado) => {
+    for (const correcao of estado.correcoes || []) {
+      if (correcao.status !== 'aprovada') continue;
+      estadoMod.concluirPublicacao(estado, { codigo: correcao.codigo, ok: false, etapa: 'interrompida', agora: agora() });
+      presas.push({ codigo: correcao.codigo, tenant: correcao.tenant, workflows: correcao.workflows || [] });
+    }
+  }, travaArquivo ? { travaArquivo } : {});
+
+  for (const presa of presas) {
+    const texto = formatarAvisoFn('publicacao_interrompida', presa);
+    await whatsapp.enviarTexto(grupoJid, ocultarSegredos(texto, segredos));
+  }
+  return presas.map((presa) => presa.codigo);
+}
+
 function exigirEnv(env, nome) {
   const valor = env[nome];
   if (typeof valor !== 'string' || !valor.trim()) {
@@ -362,10 +397,8 @@ function carregarConfiguracaoPublicador(env = process.env) {
     throw new Error('NORIA_VIGIA_AUTORIZADOS não contém nenhum aprovador');
   }
 
-  const repoDir = (env.NORIA_VIGIA_REPO_DIR || process.cwd()).trim();
-  const vigiaHome = (env.NORIA_VIGIA_HOME || path.join(repoDir, '.local', 'vigia')).trim();
-  const estadoArquivo = (env.NORIA_VIGIA_ESTADO_ARQUIVO || path.join(vigiaHome, 'estado.json')).trim();
-  const travaArquivo = (env.NORIA_VIGIA_TRAVA_ESTADO || `${estadoArquivo}.lock`).trim();
+  // Mesma resolução do vigia: os dois processos leem e gravam o mesmo estado, sob as mesmas travas.
+  const { repoDir, vigiaHome, estadoArquivo, travaEstadoArquivo, travaGitArquivo } = resolverCaminhos(env);
   const porta = Number.parseInt(env.NORIA_VIGIA_PORTA || '3088', 10);
   const host = (env.NORIA_VIGIA_HOST || '127.0.0.1').trim();
 
@@ -380,8 +413,10 @@ function carregarConfiguracaoPublicador(env = process.env) {
     grupoJid,
     autorizados,
     repoDir,
+    vigiaHome,
     estadoArquivo,
-    travaArquivo,
+    travaArquivo: travaEstadoArquivo,
+    travaGitArquivo,
     porta: Number.isFinite(porta) ? porta : 3088,
     host,
     n8nBaseUrl,
@@ -393,8 +428,8 @@ function carregarConfiguracaoPublicador(env = process.env) {
   };
 }
 
-function iniciarPublicador(env = process.env) {
-  const config = carregarConfiguracaoPublicador(env);
+// Monta clientes reais e o processador de comandos; usado pelo CLI e pelo servico.cjs.
+function montarProcessadorPadrao(config, env) {
   const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
   const whatsapp = criarClienteEvolution({
     baseUrl: config.evolutionBaseUrl,
@@ -405,9 +440,9 @@ function iniciarPublicador(env = process.env) {
     baseUrl: config.n8nBaseUrl,
     chave: config.n8nApiKey,
   });
-  // Executor síncrono de git compatível com gravarMarca(git, workflowId, commit) de marcas.cjs.
-  const gitSync = (args) =>
-    execFileSync('git', args, { cwd: config.repoDir, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  // Executor síncrono de git (gravarMarca), sob a mesma trava do git que o vigia usa.
+  const gitSync = (args) => comTravaGitSync(config.travaGitArquivo, () =>
+    execFileSync('git', args, { cwd: config.repoDir, env, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
 
   const aoComando = criarProcessadorComandos({
     estadoArquivo: config.estadoArquivo,
@@ -420,8 +455,26 @@ function iniciarPublicador(env = process.env) {
       n8n,
       git: gitSync,
       repoDir: config.repoDir,
+      backupDir: path.join(config.vigiaHome, 'backups'),
+      travaGitArquivo: config.travaGitArquivo,
       env,
     },
+  });
+
+  return { whatsapp, aoComando };
+}
+
+function iniciarPublicador(env = process.env) {
+  const config = carregarConfiguracaoPublicador(env);
+  const { whatsapp, aoComando } = montarProcessadorPadrao(config, env);
+  recuperarPublicacoesInterrompidas({
+    estadoArquivo: config.estadoArquivo,
+    travaArquivo: config.travaArquivo,
+    grupoJid: config.grupoJid,
+    whatsapp,
+    segredos: config.segredos,
+  }).catch((erro) => {
+    console.error(`[publicador] falha ao recuperar publicações interrompidas: ${ocultarSegredos(erro?.message || String(erro), config.segredos)}`);
   });
 
   const servidor = criarServidor({
@@ -444,7 +497,8 @@ if (require.main === module) {
   try {
     iniciarPublicador(process.env);
   } catch (erro) {
-    console.error(`[publicador] falha ao iniciar: ${erro.message}`);
+    const msg = ocultarSegredos(erro?.message || String(erro), coletarSegredos(process.env));
+    console.error(`[publicador] falha ao iniciar: ${msg}`);
     process.exitCode = 1;
   }
 }
@@ -453,5 +507,7 @@ module.exports = {
   criarServidor,
   criarProcessadorComandos,
   carregarConfiguracaoPublicador,
+  montarProcessadorPadrao,
+  recuperarPublicacoesInterrompidas,
   iniciarPublicador,
 };

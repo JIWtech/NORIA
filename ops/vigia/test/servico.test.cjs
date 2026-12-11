@@ -325,3 +325,70 @@ test('desligamento em SIGTERM aguarda checagem em andamento concluir sem agendar
   assert.equal(relogio.pendentes().length, 0);
   assert.equal(servico.servidor.listening, false);
 });
+
+test('desligamento espera a publicação já aceita terminar (comando roda depois do 202)', async () => {
+  const relogio = criarRelogioFalso();
+  const sinais = new Map();
+  let liberarPublicacao;
+  let publicacaoTerminou = false;
+  let desligou = false;
+
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-fila' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: () => async () => {
+      await new Promise((resolve) => { liberarPublicacao = resolve; });
+      publicacaoTerminou = true;
+    },
+    executarChecagemImpl: async () => {},
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    registrarSinal: (sinal, fn) => sinais.set(sinal, fn),
+    removerSinal: (sinal) => sinais.delete(sinal),
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+
+  const { port } = servico.servidor.address();
+  const res = await requisitarPost({ porta: port, caminho: '/webhook/tok-fila', corpo: { evento: 'publicar' } });
+  assert.equal(res.status, 202);
+
+  const promessaDesligar = sinais.get('SIGTERM')().then(() => { desligou = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(desligou, false, 'não pode encerrar com publicação em andamento');
+
+  liberarPublicacao();
+  await promessaDesligar;
+  assert.equal(publicacaoTerminou, true);
+  assert.equal(desligou, true);
+});
+
+test('ao subir, o serviço roda a recuperação de publicações interrompidas antes de aceitar comandos', async () => {
+  const ordem = [];
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-rec' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: () => ({
+      token: 'tok-rec',
+      aoComando: async () => {},
+      recuperar: async () => { ordem.push('recuperar'); return ['F7K2']; },
+    }),
+    criarServidorImpl: (opcoes) => { ordem.push('servidor'); return require('../publicador.cjs').criarServidor(opcoes); },
+    executarChecagemImpl: async () => {},
+    setTimeoutImpl: () => 1,
+    clearTimeoutImpl: () => {},
+    registrarSinal: () => {},
+    removerSinal: () => {},
+    aoLog: (msg) => ordem.push(msg),
+    aoErro: () => {},
+  });
+  try {
+    assert.equal(ordem[0], 'recuperar');
+    assert.match(ordem[1], /F7K2/);
+    assert.equal(ordem[2], 'servidor');
+  } finally {
+    await servico.desligar();
+  }
+});
