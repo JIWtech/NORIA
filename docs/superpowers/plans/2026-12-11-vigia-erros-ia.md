@@ -246,3 +246,70 @@ O Claude Code carrega sozinho o `.claude/CLAUDE.md` e o `AGENTS.md` da worktree 
 - [ ] **Passos 2–4:** falham → implementar → passam.
 - [ ] **Passo 5:** README com variáveis de ambiente por processo (tabela do desenho), `claude setup-token`, instalação do `bubblewrap`/`socat`, timer de 45 min, como pausar, rollback (parar timer e publicador; reativar versão anterior no n8n) e a exceção às regras aprovada pelo João.
 - [ ] **Passo 6:** commit `feat(vigia): arranque das marcas e guia de instalação`.
+
+### Rodada de correções R2 (revisão final do Neon high, 11/12)
+
+Esta revisão olhou o branch inteiro, com todas as peças juntas. Dos 20 apontamentos, 19 foram aceitos. O item 10 foi recusado: a CLI aceita `--permission-prompts none`, e isso foi conferido no `claude --help`. Cada correção vem com um teste que falha antes dela. Sempre que possível, o teste usa os módulos reais (`estado`, `relatorio`, `coleta`) e não dublês.
+
+**R2-A: vigia e estado** (`ops/vigia/vigia.cjs`, `lib/checagem.cjs`, `lib/estado.cjs`, novos `lib/worktree.cjs` e `lib/caminhos.cjs`, e os testes correspondentes)
+
+1. **Worktree pronta para build.** Criar `prepararWorktree({ repoDir, worktreeDir, fsImpl })` em `lib/worktree.cjs`. A função:
+   - copia `n8n/workflows/*.json` de `repoDir` para a worktree, porque esses arquivos são ignorados pelo git;
+   - cria, na worktree, um link para `app/node_modules` de `repoDir` (junção no Windows, link simbólico no Linux);
+   - devolve `{ env: { MAGIA_TEST_MODULES: <repoDir>/app/node_modules } }`.
+
+   O vigia a chama em toda worktree que cria. O publicador vai usá-la em R2-B.
+2. **Base nunca cai em `HEAD`.**
+   - Se o caso traz `workflowId` (erros do n8n), a base é a marca `no-ar/<workflowId>`. Caso contrário (eventos e fila), a base é o commit da marca `no-ar/*` mais recente, por data do commit.
+   - Isso é seguro mesmo que essa base tenha código de outro workflow ainda não publicado. Na publicação, `prepararPatch` compara o hash do código da base com o que está no ar e recusa com `LIVE_CODE_DRIFT`. Não existe mapa de tenant para workflow no repositório, e não vamos inventar um.
+   - Sem nenhuma marca, a rodada não investiga: avisa uma vez no grupo e registra no log.
+   - Remover os `base || 'HEAD'`.
+3. **Desatualizada sem substituto.** `substituirDesatualizada` aceita `codigoNovo: null` e encerra a correção como `substituida`, com `substituidaPor: null`. Testar com o `estado.cjs` real.
+4. **Branch do relatório.** Usar sempre `branchEfetivo`. Se `relatorio.branch` vier diferente dele, a correção não é criada: o caso vira `precisa_humano`, com aviso ao grupo.
+5. **Fila persistente.** Assinaturas com `vistaEm === null` ficam no estado com seus exemplos e entram na fila da checagem seguinte, antes das novas. Isso vale para as excedentes do limite de 2 e para as que falharam por `tempo`, `falha`, `limite_plano` ou `teto_diario`. Testar com duas rodadas seguidas.
+6. **Nome do campo do teto.** O aviso `teto_diario` passa a receber `tetoUsd` (hoje recebe `tetoDiaUsd`).
+7. **Pacote do caso.**
+   - Gravado com `mode 0o600`.
+   - `detalhe.message` e as mensagens de erro passam por `ocultarSegredos(..., coletarSegredos(env))`.
+   - O pacote é removido no `finally`.
+8. **Caminhos em um lugar só.** Criar `resolverCaminhos(env)` em `lib/caminhos.cjs`. Ela devolve `{ vigiaHome, estadoArquivo, travaArquivo, pacotesDir, worktreesDir, repoDir }`. O `vigiaHome` é passado para `montarChamada`.
+9. **Tenant sem cópia.** `atualizarCopiaSimulador` só roda com `ficha.simulavel`, e uma falha nela não é fatal. Um slug inválido gera `ficha: null` e não interrompe a rodada.
+10. **Repositório ausente.** Sem `repoDir/.git`, a rodada é pulada com log claro.
+
+**R2-B: publicação** (`ops/vigia/publicador.cjs`, `lib/publicacao.cjs`, `servico.cjs`, `lib/relatorio.cjs` e os testes; depende de R2-A)
+
+1. **Publicação isolada do clone.**
+   - Antes de qualquer merge: `git fetch origin`.
+   - Registro e merge de `dev` são feitos numa worktree temporária, preparada com `prepararWorktree`.
+   - Uma trava dedicada (`<vigiaHome>/git.trava`) serializa o git no clone compartilhado. O vigia usa a mesma trava ao criar worktrees.
+   - Toda chamada a `rodar` recebe `env` explicitamente.
+2. **Desligamento e retomada.**
+   - O servidor expõe `aguardarFila()`, e `desligar()` espera essa fila.
+   - Na inicialização, uma correção presa em `aprovada` vira `falhou`, com etapa `interrompida`, e o grupo é avisado.
+3. **Aplicação parcial.**
+   - Guardar `workflowsAplicados`.
+   - `publicado` vale `true` se ao menos um workflow foi aplicado. Isso inclui falhas em `check_pos_apply` e no segundo workflow; nesses casos o retorno traz versões e backup.
+4. **Avisos completos.** Em `conflito_dev` e `falha_publicacao` com `publicado: true`, o aviso mostra:
+   - que produção já mudou;
+   - as versões antes e depois;
+   - o rollback;
+   - as correções que ficaram desatualizadas.
+5. **Aprovador mascarado.** No registro commitado, o aprovador aparece só com os 4 últimos dígitos.
+6. **Erros nas saídas da linha de comando.** Os erros impressos pelo `publicador.cjs` e pelo `vigia.cjs` passam por `ocultarSegredos`.
+
+**R2-C: isolamento, coleta e instalação** (`lib/coleta.cjs`, `lib/investigador.cjs`, `investigador/settings.json`, `arranque_marcas.cjs`, `README.md` e os testes)
+
+1. **Leitura do investigador.** Negar `Read(/proc/**)` e `Read(<repoDir>/.local/**)` em `permissions.deny` e em `sandbox.filesystem.denyRead`, no settings gerado.
+   - Risco que fica (registrar no README): o investigador roda com o mesmo usuário Linux do serviço.
+   - Medida recomendada para depois: um UID separado.
+2. **Escrita no sandbox.** `sandbox.filesystem.allowWrite` passa a incluir:
+   - `NORIA_SIMULADOR_DIR`;
+   - o `git-common-dir`, para o commit funcionar dentro da worktree.
+
+   Confirmar os dois no teste de fumaça em Linux.
+3. **n8n com mais de 50 erros.** Ordenar por instante crescente antes de fatiar os 50, e testar com a lista do mais novo para o mais antigo, que é a ordem real da API.
+4. **Arranque das marcas.** `planejarMarcas` compara também as conexões, a lista de nós e o nome e o tipo de cada nó.
+5. **README.**
+   - Pôr na tabela todas as variáveis que o código lê.
+   - O teste de fumaça roda `claude -p` com `env -i`, passando só o mínimo.
+   - Explicar que, sem o clone, o serviço só pula as rodadas.
