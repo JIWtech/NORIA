@@ -30,8 +30,8 @@ Configure dois mounts persistentes no serviço:
 
 | Volume | Caminho no contêiner | Finalidade |
 | --- | --- | --- |
-| `vigia-repo` | `/dados/repo` | Clone git do repositório NORIA (branches `vigia/*`, tags `no-ar/*`, backups de deploy em `.local/deploy_backups`) |
-| `vigia-home` | `/dados/vigia` | Estado local (`estado.json`, travas `.lock`) e chave SSH de deploy (em `/dados/vigia/ssh`). O sandbox do investigador bloqueia leitura deste diretório. |
+| `vigia-repo` | `/dados/repo` | Clone git do repositório NORIA (branches `vigia/*`, tags `no-ar/*`). O vigia e o publicador nunca trocam o branch dele: tudo acontece em worktrees temporárias. |
+| `vigia-home` | `/dados/vigia` | Estado local (`estado.json`), travas (`vigia.lock`, `estado.json.lock`, `git.trava`), backups dos workflows antes de cada publicação (`backups/`) e chave SSH de deploy (`ssh/`). O sandbox do investigador bloqueia leitura deste diretório. |
 
 > A cópia do simulador (`NORIA_SIMULADOR_DIR`) deve ficar **fora** de `/dados/vigia` (o padrão em `~/.noria-simulador` já funciona, pois o investigador precisa ler e gravar nela via `sandbox.filesystem.allowWrite`).
 
@@ -82,9 +82,10 @@ Configure dois mounts persistentes no serviço:
 | `NORIA_VIGIA_PACOTES_DIR` | Não | `<tmpdir>/noria-vigia-pacotes` | Diretório dos pacotes temporários de caso passados ao investigador (deve ficar fora de `NORIA_VIGIA_HOME`). |
 | `NORIA_VIGIA_WORKTREES_DIR` | Não | `<tmpdir>/noria-vigia-worktrees` | Diretório base das worktrees temporárias criadas para investigação (deve ficar fora de `NORIA_VIGIA_HOME`). |
 | `NORIA_VIGIA_ESTADO_ARQUIVO` | Não | `<NORIA_VIGIA_HOME>/estado.json` | Caminho do arquivo JSON de estado local. |
-| `NORIA_VIGIA_TRAVA_ESTADO` | Não | `<NORIA_VIGIA_ESTADO_ARQUIVO>.lock` | Caminho do arquivo de trava curta usado para serializar leitura/gravação do estado local. |
+| `NORIA_VIGIA_TRAVA_ARQUIVO` | Não | `<NORIA_VIGIA_HOME>/vigia.lock` | Trava da rodada: garante uma checagem por vez. |
+| `NORIA_VIGIA_TRAVA_ESTADO` | Não | `<NORIA_VIGIA_ESTADO_ARQUIVO>.lock` | Trava curta de leitura e gravação do estado, compartilhada entre vigia e publicador. |
+| `NORIA_VIGIA_TRAVA_GIT` | Não | `<NORIA_VIGIA_HOME>/git.trava` | Trava de cada comando git no clone compartilhado (worktrees, tags, fetch e push do vigia e do publicador nunca se cruzam). |
 | `NORIA_SIMULADOR_DIR` | Não | `~/.noria-simulador` | Diretório da cópia local do simulador (atualizada pelo vigia e liberada em `sandbox.filesystem.allowWrite` para o investigador; deve ficar fora de `NORIA_VIGIA_HOME`). |
-| `NORIA_VIGIA_WORKFLOW_BASE` | Não | — | Opcional; ID de workflow padrão caso usado para consultar uma marca base fixa. |
 | `NORIA_VIGIA_PORTA` | Não | `8787` | Porta HTTP do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `3088`). |
 | `NORIA_VIGIA_HOST` | Não | `0.0.0.0` | Interface de escuta do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `127.0.0.1`). |
 | `GIT_SSH_COMMAND` | Recomendada | — | `ssh -i /dados/vigia/ssh/id_ed25519 -o UserKnownHostsFile=/dados/vigia/ssh/known_hosts -o IdentitiesOnly=yes` para usar a deploy key persistida no volume. |
@@ -260,7 +261,9 @@ O `settings.json` usa `failIfUnavailable: true`: se o sandbox não subir, o inve
 
 ## 8. Como pausar
 
-No Easypanel, clique em **Stop** no serviço. O contêiner recebe `SIGTERM`, cancela o próximo timer de checagem, espera uma checagem ou requisição HTTP já em andamento terminar e encerra de forma limpa. Para retomar, clique em **Start** (o ponto de controle salvo em `/dados/vigia/estado.json` evita perder eventos do período parado).
+No Easypanel, clique em **Stop** no serviço. O contêiner recebe `SIGTERM`, cancela o próximo timer de checagem e espera terminar o que já estava em andamento: a checagem e qualquer publicação aceita no grupo (ela roda depois da resposta HTTP 202). Para retomar, clique em **Start**. O ponto de controle salvo em `/dados/vigia/estado.json` evita perder eventos do período parado, e os casos que ficaram para depois continuam na fila.
+
+**Se o serviço cair no meio de uma publicação** (queda, OOM ou um Stop forçado antes do fim), a correção fica presa como aprovada. Ao subir de novo, o serviço a marca como falha (etapa `interrompida`) e avisa o grupo. **Antes de qualquer nova publicação, confira no n8n se a versão do workflow mudou.** Se mudou, siga o rollback abaixo ou registre a publicação à mão.
 
 ---
 
@@ -271,7 +274,8 @@ Se uma correção publicada precisar ser desfeita:
 1. **Parar o serviço** no Easypanel (evita novas checagens ou publicações durante a reversão).
 2. **Reativar a versão anterior no n8n:**
    - Consulte o campo **Antes** na mensagem de confirmação do grupo ou em `docs/operations/vigia_publicacoes.md` e reative a versão anterior no histórico de versões do workflow no n8n; ou
-   - Restaure o JSON salvo antes do `apply` em `/dados/repo/.local/deploy_backups/<data>-<codigo>/<workflowId>.json`.
+   - Restaure o JSON salvo antes do `apply` em `/dados/vigia/backups/<data>-<codigo>/<workflowId>.json`.
+   - Se o aviso do grupo disse "Produção JÁ FOI ALTERADA" numa falha (aplicação parcial, check pós-apply, registro ou push), as versões e o caminho do backup estão nessa mensagem.
 3. **Reverter o merge no `dev` e devolver a marca `no-ar/<workflowId>`:**
    ```bash
    cd /dados/repo
