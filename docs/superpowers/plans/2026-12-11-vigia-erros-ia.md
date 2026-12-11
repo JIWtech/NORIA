@@ -78,7 +78,7 @@
 **Interfaces (produz):**
 - `criarClienteSupabase({ url, chave, fetchImpl }) -> { select(tabela, query: string) -> Promise<object[]> }` — só GET no PostgREST.
 - `criarClienteN8n({ baseUrl, chave, fetchImpl }) -> { execucoesComErro(desde: Date) -> Promise<object[]> }` — `GET /api/v1/executions?status=error`, paginando por `nextCursor` até passar de `desde`.
-- `coletarErros({ supabase, n8n, desde }) -> Promise<Ocorrencia[]>` — `Ocorrencia = { origem: 'evento'|'fila'|'n8n', tenant, assinatura, conversa?, execucaoId?, quando, detalhe }`.
+- `coletarErros({ supabase, n8n, desde }) -> Promise<{ ocorrencias: Ocorrencia[], truncado: boolean }>` (truncado quando uma consulta bate o `limit=1000`; o vigia então avança o ponto de controle só até a última ocorrência lida) — `Ocorrencia = { origem: 'evento'|'fila'|'n8n', tenant, assinatura, conversa?, execucaoId?, quando, detalhe }`.
   - eventos: `channel_events` com `created_at > desde` e `ai_error` não vazio, ou `ai_provider` em `services_contingency`, `services_delivery_cancelled`;
   - fila: `conversation_turn_queue` em revisão atualizada depois de `desde`;
   - n8n: execuções com erro; `assinatura = 'n8n:' + workflowId + ':' + nó + ':' + primeira linha da mensagem`.
