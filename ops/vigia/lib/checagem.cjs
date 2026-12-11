@@ -321,6 +321,9 @@ function validarDependencias(deps) {
   if (typeof deps.calcularWorkflowsAfetados !== 'function') {
     throw new Error('calcularWorkflowsAfetados é obrigatório');
   }
+  if (typeof deps.resolverCommit !== 'function') {
+    throw new Error('resolverCommit é obrigatório');
+  }
 }
 
 function lerMarcasDisponiveis(deps, marcasMod) {
@@ -562,6 +565,7 @@ async function executarChecagem(deps) {
           let pacoteInfo = null;
           let resultado = null;
           let workflowsAfetados = [];
+          let commitCorrecao = null;
           let baseEfetiva = base;
           let branchEfetivo = branchNome;
           let branchDivergente = false;
@@ -648,7 +652,9 @@ async function executarChecagem(deps) {
                   : false;
 
                 if (!branchDivergente && deveCriarCorrecao(resultado.relatorio)) {
-                  const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, branchEfetivo);
+                  // A correção fica presa ao commit relatado; o diff e a publicação usam esse SHA.
+                  commitCorrecao = await deps.resolverCommit(branchEfetivo);
+                  const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, commitCorrecao);
                   workflowsAfetados = normalizarWorkflows(diff);
                 }
               }
@@ -723,6 +729,7 @@ async function executarChecagem(deps) {
                 tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
                 branch: branchEfetivo,
                 base: baseEfetiva,
+                commit: commitCorrecao,
                 workflows: workflowsAfetados,
                 agora: instanteFim,
                 gerarCodigo: deps.gerarCodigo || modulos.estado.gerarCodigo,

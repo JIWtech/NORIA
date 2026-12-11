@@ -408,6 +408,10 @@ function montarDependencias(env = process.env, opcoes = {}) {
       });
       return investigarImpl({ chamada, timeoutMs });
     },
+    resolverCommit: async (branch) => {
+      const refBranch = validarRefGit(branch, 'branch');
+      return git(['rev-parse', `${refBranch}^{commit}`]).trim();
+    },
     calcularWorkflowsAfetados: criarCalculadorWorkflowsAfetados({
       git,
       repoDir,

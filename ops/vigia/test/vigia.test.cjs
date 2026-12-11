@@ -15,6 +15,8 @@ const coletaReal = require('../lib/coleta.cjs');
 const fichaTenantReal = require('../lib/ficha_tenant.cjs');
 const vigiaModulo = require('../vigia.cjs');
 
+const SHA_BRANCH_TESTE = 'e'.repeat(40);
+
 const dirsCriados = [];
 
 function criarDirTemporario() {
@@ -100,7 +102,7 @@ function criarDubleEstado(inicial = {}) {
     return cod;
   }
 
-  function criarCorrecao(est, { assinatura, tenant, branch, base, workflows, agora, gerarCodigo: gen }) {
+  function criarCorrecao(est, { assinatura, tenant, branch, base, commit, workflows, agora, gerarCodigo: gen }) {
     const codigo = (gen || gerarCodigo)();
     const correcao = {
       codigo,
@@ -108,6 +110,7 @@ function criarDubleEstado(inicial = {}) {
       tenant,
       branch,
       base,
+      commit,
       workflows: [...workflows],
       criadaEm: new Date(agora).toISOString(),
       status: 'pendente',
@@ -280,6 +283,7 @@ function criarDepsBase(overrides = {}) {
       diffsChamados.push({ base, branch });
       return ['wf_core'];
     },
+    resolverCommit: async () => SHA_BRANCH_TESTE,
     ...overrides,
   };
 
@@ -477,9 +481,9 @@ describe('checagem do vigia (executarChecagem)', () => {
         coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
         agruparPorAssinatura: (oc) => oc,
       },
-      calcularWorkflowsAfetados: async (base, branch) => {
+      calcularWorkflowsAfetados: async (base, commit) => {
         assert.equal(base, 'aaaa1111');
-        assert.equal(branch, 'vigia/20261211-1405-1');
+        assert.equal(commit, SHA_BRANCH_TESTE);
         return ['wf_real_1', 'wf_real_2'];
       },
     });
@@ -492,6 +496,27 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.equal(estadoFinal.correcoes[0].branch, 'vigia/20261211-1405-1');
     assert.equal(estadoFinal.correcoes[0].base, 'aaaa1111');
     assert.match(ctx.mensagens[0].texto, /Responda: publicar /);
+  });
+
+  it('correção criada guarda o commit resolvido do branch', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:commit');
+    const resolvidos = [];
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      resolverCommit: async (branch) => {
+        resolvidos.push(branch);
+        return 'a'.repeat(40);
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(resolvidos, ['vigia/20261211-1405-1']);
+    assert.equal(ctx.dubleEstado.lerDisco().correcoes[0].commit, 'a'.repeat(40));
+    assert.deepEqual(ctx.diffsChamados, [{ base: 'aaaa1111', branch: 'a'.repeat(40) }]);
   });
 
   it('não cria correção e envia relatório sem código quando critério de R1 não é satisfeito', async () => {
@@ -549,9 +574,9 @@ describe('checagem do vigia (executarChecagem)', () => {
         lerMarca: (_git, id) => (id === 'wf_infra' ? 'bbbb2222' : null),
         listarMarcas: () => ({ 'no-ar/wf_infra': 'bbbb2222' }),
       },
-      calcularWorkflowsAfetados: async (base, branch) => {
+      calcularWorkflowsAfetados: async (base, commit) => {
         assert.equal(base, 'bbbb2222');
-        assert.equal(branch, 'vigia/20261211-1405-1');
+        assert.equal(commit, SHA_BRANCH_TESTE);
         return ['wf_infra'];
       },
     });
@@ -852,6 +877,7 @@ function criarDepsIntegracao(overrides = {}) {
       diffsChamados.push({ base, branch });
       return ['wf_core'];
     },
+    resolverCommit: async () => SHA_BRANCH_TESTE,
     ...overrides,
   };
 
@@ -1154,6 +1180,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
         tenant: 'clinica_nubia_oficial',
         branch: 'vigia/20261210-1000-1',
         base: '00001111',
+        commit: SHA_BRANCH_TESTE,
         workflows: ['wf_core'],
         agora: new Date('2026-12-10T10:00:00.000Z'),
         gerarCodigo: () => 'OLD7',
