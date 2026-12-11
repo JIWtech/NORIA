@@ -8,6 +8,8 @@ const JANELA_24H_MS = 24 * 60 * 60 * 1000;
 const ALFABETO_CODIGO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
 const TAMANHO_CODIGO = 4;
 const MAX_TENTATIVAS_CODIGO = 1000;
+const MAX_TENTATIVAS_TRAVA = 40;
+const ATRASO_TRAVA_MS = 25;
 // Status em que o código já foi consumido.
 const STATUS_USADOS = new Set(['aprovada', 'publicada', 'falhou', 'recusada']);
 
@@ -27,13 +29,129 @@ function validarData(agora, nome = 'agora') {
 
 function validarEstado(dados) {
   const pontoValido = dados && (dados.pontoControle === null || typeof dados.pontoControle === 'string');
-  if (!ehObjetoPlano(dados) || !pontoValido || !ehObjetoPlano(dados.assinaturas) || !Array.isArray(dados.correcoes)) {
+  const custosValidos = dados && (dados.custosPorDia === undefined || ehObjetoPlano(dados.custosPorDia));
+  if (
+    !ehObjetoPlano(dados) ||
+    !pontoValido ||
+    !ehObjetoPlano(dados.assinaturas) ||
+    !Array.isArray(dados.correcoes) ||
+    !custosValidos
+  ) {
     throw new Error('Estado local inválido: estrutura inesperada');
   }
 }
 
+function normalizarCodigo(codigo) {
+  return String(codigo || '').trim().toUpperCase();
+}
+
+function buscarCorrecaoPorCodigo(estado, codigoNormalizado) {
+  return estado.correcoes.find((c) => normalizarCodigo(c.codigo) === codigoNormalizado);
+}
+
 function chaveAssinatura(tenant, assinatura) {
   return `${tenant}::${assinatura}`;
+}
+
+function chaveDiaUtc(agora) {
+  validarData(agora);
+  return agora.toISOString().slice(0, 10);
+}
+
+function assinaturaNaJanela(registro, agora) {
+  if (!registro || !registro.vistaEm) return false;
+  const vistaMs = new Date(registro.vistaEm).getTime();
+  if (Number.isNaN(vistaMs)) return false;
+  return agora.getTime() - vistaMs < JANELA_24H_MS;
+}
+
+function verificarProcessoVivo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (erro) {
+    // EPERM indica processo existente pertencente a outro usuário.
+    return Boolean(erro && erro.code === 'EPERM');
+  }
+}
+
+function esperarSync(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function lerPidDaTrava(conteudo) {
+  const texto = String(conteudo || '').trim();
+  if (!texto) return null;
+  let valor = texto;
+  if (texto.startsWith('{')) {
+    try {
+      valor = JSON.parse(texto).pid;
+    } catch {
+      return null;
+    }
+  }
+  const pid = Number(valor);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+function removerSeExistir(fsImpl, caminho) {
+  try {
+    fsImpl.unlinkSync(caminho);
+  } catch (erro) {
+    if (!erro || erro.code !== 'ENOENT') throw erro;
+  }
+}
+
+function adquirirTravaCurta(
+  travaArquivo,
+  { fsImpl, pid, processoVivo, maxTentativas, atrasoMs, esperar },
+) {
+  fsImpl.mkdirSync(path.dirname(travaArquivo), { recursive: true });
+  let viuInvalida = false;
+  let tentativa = 0;
+  let ciclos = 0;
+  const limiteCiclos = Math.max(1, maxTentativas) * 3;
+
+  while (tentativa < maxTentativas && ciclos < limiteCiclos) {
+    ciclos += 1;
+    try {
+      // flag 'wx' abre com O_CREAT | O_EXCL para garantir posse exclusiva da trava.
+      fsImpl.writeFileSync(travaArquivo, `${pid}\n`, { flag: 'wx', encoding: 'utf8' });
+      return () => removerSeExistir(fsImpl, travaArquivo);
+    } catch (erro) {
+      if (!erro || erro.code !== 'EEXIST') throw erro;
+    }
+
+    let bruto;
+    try {
+      bruto = fsImpl.readFileSync(travaArquivo, 'utf8');
+    } catch (erro) {
+      // A trava foi liberada entre o wx e a leitura; tenta adquirir imediatamente.
+      if (erro && erro.code === 'ENOENT') continue;
+      throw erro;
+    }
+
+    const pidTrava = lerPidDaTrava(bruto);
+    if (pidTrava !== null && !processoVivo(pidTrava)) {
+      removerSeExistir(fsImpl, travaArquivo);
+      continue;
+    }
+    if (pidTrava === null && viuInvalida) {
+      removerSeExistir(fsImpl, travaArquivo);
+      viuInvalida = false;
+      continue;
+    }
+    if (pidTrava === null) viuInvalida = true;
+
+    tentativa += 1;
+    if (tentativa < maxTentativas) {
+      esperar(atrasoMs);
+    }
+  }
+
+  throw new Error(`Não foi possível adquirir a trava do estado local (${path.basename(travaArquivo)})`);
 }
 
 function estaVencida(correcao, agora) {
@@ -108,6 +226,44 @@ function salvarEstado(arquivo, estado, { fsImpl = fs } = {}) {
   }
 }
 
+// Lê, aplica mutação síncrona e salva o estado sob trava curta de arquivo (O_EXCL).
+function atualizarEstado(
+  arquivo,
+  fn,
+  {
+    travaArquivo = `${arquivo}.lock`,
+    fsImpl = fs,
+    pid = process.pid,
+    processoVivo = verificarProcessoVivo,
+    maxTentativas = MAX_TENTATIVAS_TRAVA,
+    atrasoMs = ATRASO_TRAVA_MS,
+    esperar = esperarSync,
+  } = {},
+) {
+  if (typeof fn !== 'function') {
+    throw new TypeError('fn deve ser uma função');
+  }
+  const liberar = adquirirTravaCurta(travaArquivo, {
+    fsImpl,
+    pid,
+    processoVivo,
+    maxTentativas,
+    atrasoMs,
+    esperar,
+  });
+  try {
+    const estado = carregarEstado(arquivo, { fsImpl });
+    const resultado = fn(estado);
+    if (resultado && typeof resultado.then === 'function') {
+      throw new TypeError('atualizarEstado aceita apenas função síncrona');
+    }
+    salvarEstado(arquivo, estado, { fsImpl });
+    return resultado;
+  } finally {
+    liberar();
+  }
+}
+
 function gerarCodigo(existentes = new Set(), { sortearIndice = (max) => crypto.randomInt(0, max) } = {}) {
   for (let tentativa = 0; tentativa < MAX_TENTATIVAS_CODIGO; tentativa += 1) {
     let codigo = '';
@@ -121,28 +277,56 @@ function gerarCodigo(existentes = new Set(), { sortearIndice = (max) => crypto.r
   throw new Error('Não foi possível gerar um código de aprovação único');
 }
 
-function registrarAssinatura(estado, { assinatura, tenant, ocorrencias, agora }) {
+function avaliarAssinatura(estado, { assinatura, tenant, ocorrencias, agora }) {
   validarData(agora);
   const chave = chaveAssinatura(tenant, assinatura);
   const quantidade = Number.isFinite(ocorrencias) ? ocorrencias : 0;
   const atual = estado.assinaturas[chave];
 
-  // A janela de 24 h conta a partir de vistaEm (momento da investigação), não da última ocorrência.
-  const dentroDaJanela = atual && (agora.getTime() - new Date(atual.vistaEm).getTime() < JANELA_24H_MS);
-  if (dentroDaJanela) {
+  // A janela de 24 h conta a partir de vistaEm, gravado somente após investigação concluída.
+  if (assinaturaNaJanela(atual, agora)) {
     atual.ocorrencias += quantidade;
     atual.ultimaEm = agora.toISOString();
     return { nova: false };
+  }
+
+  // Assinatura ainda pendente de investigação: acumula ocorrências sem marcar vistaEm.
+  if (atual && !atual.vistaEm) {
+    atual.ocorrencias += quantidade;
+    atual.ultimaEm = agora.toISOString();
+    return { nova: true };
   }
 
   estado.assinaturas[chave] = {
     assinatura,
     tenant,
     ocorrencias: quantidade,
-    vistaEm: agora.toISOString(),
+    vistaEm: null,
     ultimaEm: agora.toISOString(),
   };
   return { nova: true };
+}
+
+function confirmarInvestigada(estado, { assinatura, tenant, agora }) {
+  validarData(agora);
+  const chave = chaveAssinatura(tenant, assinatura);
+  const agoraIso = agora.toISOString();
+  const atual = estado.assinaturas[chave];
+
+  if (atual) {
+    atual.vistaEm = agoraIso;
+    atual.ultimaEm = atual.ultimaEm || agoraIso;
+    return atual;
+  }
+
+  estado.assinaturas[chave] = {
+    assinatura,
+    tenant,
+    ocorrencias: 0,
+    vistaEm: agoraIso,
+    ultimaEm: agoraIso,
+  };
+  return estado.assinaturas[chave];
 }
 
 function criarCorrecao(
@@ -173,13 +357,13 @@ function decidirCorrecao(estado, { codigo, acao, agora }) {
     throw new Error('Ação de correção inválida: use publicar ou recusar');
   }
 
-  const codigoNormalizado = String(codigo || '').trim().toUpperCase();
-  const correcao = estado.correcoes.find((c) => String(c.codigo).toUpperCase() === codigoNormalizado);
+  const codigoNormalizado = normalizarCodigo(codigo);
+  const correcao = buscarCorrecaoPorCodigo(estado, codigoNormalizado);
   if (!correcao) {
     return { ok: false, motivo: 'inexistente' };
   }
 
-  if (correcao.status === 'desatualizada') {
+  if (correcao.status === 'desatualizada' || correcao.status === 'substituida') {
     return { ok: false, motivo: 'desatualizado', correcao };
   }
   if (STATUS_USADOS.has(correcao.status)) {
@@ -196,6 +380,10 @@ function decidirCorrecao(estado, { codigo, acao, agora }) {
   }
 
   if (acao === 'publicar') {
+    // Bloqueia nova aprovação enquanto houver outra publicação aprovada sem conclusão.
+    if (estado.correcoes.some((c) => c.status === 'aprovada')) {
+      return { ok: false, motivo: 'fora_de_ordem', correcao };
+    }
     expirarPendentesVencidas(estado.correcoes, agora);
     const maisAntiga = encontrarPendenteMaisAntiga(estado.correcoes);
     if (maisAntiga !== correcao) {
@@ -215,8 +403,8 @@ function decidirCorrecao(estado, { codigo, acao, agora }) {
 // Registra o resultado da publicação de uma correção aprovada: 'publicada' ou 'falhou' (com a etapa).
 function concluirPublicacao(estado, { codigo, ok, etapa = null, agora }) {
   validarData(agora);
-  const codigoNormalizado = String(codigo || '').trim().toUpperCase();
-  const correcao = estado.correcoes.find((c) => String(c.codigo).toUpperCase() === codigoNormalizado);
+  const codigoNormalizado = normalizarCodigo(codigo);
+  const correcao = buscarCorrecaoPorCodigo(estado, codigoNormalizado);
   if (!correcao || correcao.status !== 'aprovada') {
     throw new Error(`Correção ${codigoNormalizado} não está aprovada`);
   }
@@ -243,13 +431,63 @@ function marcarDesatualizadas(estado, workflowsPublicados) {
   return afetadas;
 }
 
+// Marca uma correção desatualizada como substituída para que não entre em loop de re-investigação.
+function substituirDesatualizada(estado, { codigoAntigo, codigoNovo }) {
+  const antigo = normalizarCodigo(codigoAntigo);
+  const novo = normalizarCodigo(codigoNovo);
+  if (!novo) {
+    throw new Error('Código da nova correção é obrigatório');
+  }
+  if (antigo === novo) {
+    throw new Error('Código substituto deve ser diferente do código antigo');
+  }
+  const correcao = buscarCorrecaoPorCodigo(estado, antigo);
+  if (!correcao || correcao.status !== 'desatualizada') {
+    throw new Error(`Correção ${antigo} não está desatualizada`);
+  }
+  correcao.status = 'substituida';
+  correcao.substituidaPor = novo;
+  return correcao;
+}
+
+function registrarCusto(estado, { usd, agora }) {
+  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) {
+    throw new TypeError('usd deve ser um número finito não negativo');
+  }
+  const dia = chaveDiaUtc(agora);
+  if (!ehObjetoPlano(estado.custosPorDia)) {
+    estado.custosPorDia = {};
+  }
+  const anterior = typeof estado.custosPorDia[dia] === 'number' && Number.isFinite(estado.custosPorDia[dia])
+    ? estado.custosPorDia[dia]
+    : 0;
+  // Arredonda para 6 casas decimais para evitar ruído binário de ponto flutuante.
+  const total = Math.round((anterior + usd) * 1e6) / 1e6;
+  estado.custosPorDia[dia] = total;
+  return total;
+}
+
+function custoDoDia(estado, agora) {
+  const dia = chaveDiaUtc(agora);
+  if (!ehObjetoPlano(estado.custosPorDia)) {
+    return 0;
+  }
+  const valor = estado.custosPorDia[dia];
+  return typeof valor === 'number' && Number.isFinite(valor) ? valor : 0;
+}
+
 module.exports = {
   carregarEstado,
   salvarEstado,
-  registrarAssinatura,
+  atualizarEstado,
+  avaliarAssinatura,
+  confirmarInvestigada,
   criarCorrecao,
   decidirCorrecao,
   concluirPublicacao,
   marcarDesatualizadas,
+  substituirDesatualizada,
+  registrarCusto,
+  custoDoDia,
   gerarCodigo,
 };

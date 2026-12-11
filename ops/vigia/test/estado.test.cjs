@@ -1,21 +1,27 @@
 'use strict';
-// Testes do estado local e dos códigos de aprovação do vigia (Tarefa 2).
+// Testes do estado local e dos códigos de aprovação do vigia (Tarefa 2 + R1-A).
 // Todo acesso a disco usa diretório temporário isolado ou dublê de fs; nada toca produção.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const estadoModulo = require('../lib/estado.cjs');
 const {
   carregarEstado,
   salvarEstado,
-  registrarAssinatura,
+  atualizarEstado,
+  avaliarAssinatura,
+  confirmarInvestigada,
   criarCorrecao,
   decidirCorrecao,
   concluirPublicacao,
   marcarDesatualizadas,
+  substituirDesatualizada,
+  registrarCusto,
+  custoDoDia,
   gerarCodigo,
-} = require('../lib/estado.cjs');
+} = estadoModulo;
 
 const criarDirTemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-vigia-estado-'));
 const HORA_MS = 60 * 60 * 1000;
@@ -43,6 +49,13 @@ test('carregarEstado lança erro claro quando o arquivo está corrompido', () =>
   assert.throws(() => carregarEstado(arquivo), /estado local inválido/i);
 
   fs.writeFileSync(arquivo, JSON.stringify({ pontoControle: null, assinaturas: null, correcoes: [] }), 'utf8');
+  assert.throws(() => carregarEstado(arquivo), /estado local inválido/i);
+
+  fs.writeFileSync(
+    arquivo,
+    JSON.stringify({ pontoControle: null, assinaturas: {}, correcoes: [], custosPorDia: [] }),
+    'utf8',
+  );
   assert.throws(() => carregarEstado(arquivo), /estado local inválido/i);
 });
 
@@ -87,45 +100,88 @@ test('gerarCodigo gera 4 caracteres em [A-Z2-9] sem repetir códigos existentes'
   }
 });
 
-test('registrarAssinatura marca como nova na primeira vez, soma em 24 h e renova após 24 h', () => {
+test('avaliarAssinatura soma ocorrências sem marcar vistaEm até confirmarInvestigada', () => {
+  assert.equal(estadoModulo.registrarAssinatura, undefined);
   const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
 
-  const primeira = registrarAssinatura(estado, {
+  // Primeira avaliação: nova, sem marcar vistaEm.
+  const primeira = avaliarAssinatura(estado, {
     assinatura: 'nb_bronze:contingencia',
     tenant: 'nb_bronze',
     ocorrencias: 2,
     agora: BASE_DATA,
   });
   assert.deepEqual(primeira, { nova: true });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].vistaEm, null);
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].ocorrencias, 2);
 
-  // Dentro de 24 h: não é nova, apenas soma ocorrências.
-  const repetida = registrarAssinatura(estado, {
+  // Sem confirmarInvestigada, continua nova e soma ocorrências.
+  const pendente = avaliarAssinatura(estado, {
     assinatura: 'nb_bronze:contingencia',
     tenant: 'nb_bronze',
     ocorrencias: 3,
-    agora: somarMs(BASE_DATA, 23 * HORA_MS),
+    agora: somarMs(BASE_DATA, HORA_MS),
   });
-  assert.deepEqual(repetida, { nova: false });
+  assert.deepEqual(pendente, { nova: true });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].vistaEm, null);
   assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].ocorrencias, 5);
 
+  // Após confirmarInvestigada, entra na janela de 24 h.
+  const confirmadaEm = somarMs(BASE_DATA, HORA_MS);
+  confirmarInvestigada(estado, {
+    assinatura: 'nb_bronze:contingencia',
+    tenant: 'nb_bronze',
+    agora: confirmadaEm,
+  });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].vistaEm, confirmadaEm.toISOString());
+
+  // Dentro de 24 h de vistaEm: não é nova, apenas soma ocorrências.
+  const repetida = avaliarAssinatura(estado, {
+    assinatura: 'nb_bronze:contingencia',
+    tenant: 'nb_bronze',
+    ocorrencias: 4,
+    agora: somarMs(confirmadaEm, 23 * HORA_MS),
+  });
+  assert.deepEqual(repetida, { nova: false });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].ocorrencias, 9);
+
   // Outro tenant com a mesma string de assinatura continua isolado.
-  const outroTenant = registrarAssinatura(estado, {
+  const outroTenant = avaliarAssinatura(estado, {
     assinatura: 'nb_bronze:contingencia',
     tenant: 'ic_salon',
     ocorrencias: 1,
-    agora: somarMs(BASE_DATA, 23 * HORA_MS),
+    agora: somarMs(confirmadaEm, 23 * HORA_MS),
   });
   assert.deepEqual(outroTenant, { nova: true });
 
-  // Após 24 h da primeira investigação: volta a ser nova e reinicia contagem.
-  const apos24h = registrarAssinatura(estado, {
+  // Após 24 h da investigação: volta a ser nova, limpa vistaEm e reinicia contagem.
+  const apos24h = avaliarAssinatura(estado, {
     assinatura: 'nb_bronze:contingencia',
     tenant: 'nb_bronze',
     ocorrencias: 1,
-    agora: somarMs(BASE_DATA, 24 * HORA_MS),
+    agora: somarMs(confirmadaEm, 24 * HORA_MS),
   });
   assert.deepEqual(apos24h, { nova: true });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].vistaEm, null);
   assert.equal(estado.assinaturas['nb_bronze::nb_bronze:contingencia'].ocorrencias, 1);
+});
+
+test('confirmarInvestigada registra vistaEm mesmo sem avaliação prévia', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  confirmarInvestigada(estado, {
+    tenant: 'nb_bronze',
+    assinatura: 'nb_bronze:erro_novo',
+    agora: BASE_DATA,
+  });
+
+  const avaliacao = avaliarAssinatura(estado, {
+    tenant: 'nb_bronze',
+    assinatura: 'nb_bronze:erro_novo',
+    ocorrencias: 2,
+    agora: somarMs(BASE_DATA, HORA_MS),
+  });
+  assert.deepEqual(avaliacao, { nova: false });
+  assert.equal(estado.assinaturas['nb_bronze::nb_bronze:erro_novo'].ocorrencias, 2);
 });
 
 test('criarCorrecao cria correção pendente com campos esperados e evita código repetido', () => {
@@ -391,4 +447,258 @@ test('publicar só aprova; concluirPublicacao registra publicada ou falhou e o c
   decidirCorrecao(estado, { codigo: 'BBBB', acao: 'publicar', agora: somarMs(BASE_DATA, HORA_MS) });
   assert.equal(concluirPublicacao(estado, { codigo: 'BBBB', ok: true, agora: somarMs(BASE_DATA, HORA_MS) }).status, 'publicada');
   assert.throws(() => concluirPublicacao(estado, { codigo: 'BBBB', ok: true, agora: BASE_DATA }), /não está aprovada/);
+});
+
+test('decidirCorrecao recusa publicar com fora_de_ordem enquanto houver correção aprovada sem conclusão', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  criarCorrecao(estado, {
+    assinatura: 'a',
+    tenant: 'nb_bronze',
+    branch: 'vigia/AAAA',
+    base: 'abc',
+    workflows: ['wf-1'],
+    agora: BASE_DATA,
+    gerarCodigo: () => 'AAAA',
+  });
+  criarCorrecao(estado, {
+    assinatura: 'b',
+    tenant: 'ic_salon',
+    branch: 'vigia/BBBB',
+    base: 'def',
+    workflows: ['wf-2'],
+    agora: somarMs(BASE_DATA, 1000),
+    gerarCodigo: () => 'BBBB',
+  });
+
+  const aprovada = decidirCorrecao(estado, { codigo: 'AAAA', acao: 'publicar', agora: somarMs(BASE_DATA, HORA_MS) });
+  assert.equal(aprovada.ok, true);
+  assert.equal(aprovada.correcao.status, 'aprovada');
+
+  const bloqueada = decidirCorrecao(estado, { codigo: 'BBBB', acao: 'publicar', agora: somarMs(BASE_DATA, HORA_MS) });
+  assert.equal(bloqueada.ok, false);
+  assert.equal(bloqueada.motivo, 'fora_de_ordem');
+  assert.equal(estado.correcoes[1].status, 'pendente');
+
+  // Após concluir a aprovada, a próxima pendente pode ser publicada.
+  concluirPublicacao(estado, { codigo: 'AAAA', ok: true, agora: somarMs(BASE_DATA, HORA_MS) });
+  const liberada = decidirCorrecao(estado, { codigo: 'BBBB', acao: 'publicar', agora: somarMs(BASE_DATA, HORA_MS) });
+  assert.equal(liberada.ok, true);
+  assert.equal(liberada.correcao.status, 'aprovada');
+});
+
+test('substituirDesatualizada marca correção como substituida e impede reuso do código antigo', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  criarCorrecao(estado, {
+    assinatura: 'a',
+    tenant: 'nb_bronze',
+    branch: 'vigia/AAAA',
+    base: 'abc',
+    workflows: ['wf-1'],
+    agora: BASE_DATA,
+    gerarCodigo: () => 'AAAA',
+  });
+
+  // Ainda pendente: não pode ser substituída.
+  assert.throws(
+    () => substituirDesatualizada(estado, { codigoAntigo: 'AAAA', codigoNovo: 'BBBB' }),
+    /não está desatualizada/i,
+  );
+
+  marcarDesatualizadas(estado, ['wf-1']);
+  criarCorrecao(estado, {
+    assinatura: 'a',
+    tenant: 'nb_bronze',
+    branch: 'vigia/BBBB',
+    base: 'def',
+    workflows: ['wf-1'],
+    agora: somarMs(BASE_DATA, HORA_MS),
+    gerarCodigo: () => 'BBBB',
+  });
+
+  const substituida = substituirDesatualizada(estado, { codigoAntigo: 'aaaa', codigoNovo: 'bbbb' });
+  assert.equal(substituida.status, 'substituida');
+  assert.equal(substituida.substituidaPor, 'BBBB');
+
+  const tentativa = decidirCorrecao(estado, { codigo: 'AAAA', acao: 'publicar', agora: somarMs(BASE_DATA, 2 * HORA_MS) });
+  assert.equal(tentativa.ok, false);
+  assert.equal(tentativa.motivo, 'desatualizado');
+
+  // Já substituída: não pode ser substituída de novo.
+  assert.throws(
+    () => substituirDesatualizada(estado, { codigoAntigo: 'AAAA', codigoNovo: 'CCCC' }),
+    /não está desatualizada/i,
+  );
+});
+
+test('registrarCusto e custoDoDia acumulam gastos por dia em UTC', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  assert.equal(custoDoDia(estado, BASE_DATA), 0);
+
+  const t1 = new Date('2026-12-11T12:00:00.000Z');
+  const t2 = new Date('2026-12-11T23:59:59.000Z');
+  // 22:00 em -03:00 já é 01:00 do dia 12 em UTC.
+  const diaSeguinteUtc = new Date('2026-12-11T22:00:00-03:00');
+
+  assert.equal(registrarCusto(estado, { usd: 0.1, agora: t1 }), 0.1);
+  assert.equal(registrarCusto(estado, { usd: 0.2, agora: t2 }), 0.3);
+  assert.equal(custoDoDia(estado, t1), 0.3);
+  assert.equal(custoDoDia(estado, diaSeguinteUtc), 0);
+
+  assert.equal(registrarCusto(estado, { usd: 1.5, agora: diaSeguinteUtc }), 1.5);
+  assert.equal(custoDoDia(estado, t1), 0.3);
+  assert.equal(custoDoDia(estado, diaSeguinteUtc), 1.5);
+
+  assert.throws(() => registrarCusto(estado, { usd: -1, agora: t1 }), TypeError);
+  assert.throws(() => registrarCusto(estado, { usd: Number.NaN, agora: t1 }), TypeError);
+});
+
+test('atualizarEstado lê, muta, grava sob trava O_EXCL e libera a trava ao terminar', () => {
+  const dir = criarDirTemp();
+  const arquivo = path.join(dir, 'estado.json');
+  const travaArquivo = path.join(dir, 'estado.lock');
+
+  const retorno = atualizarEstado(
+    arquivo,
+    (estado) => {
+      assert.equal(fs.existsSync(travaArquivo), true);
+      estado.pontoControle = '2026-12-11T12:00:00.000Z';
+      registrarCusto(estado, { usd: 1.25, agora: BASE_DATA });
+      return 'ok';
+    },
+    { travaArquivo },
+  );
+
+  assert.equal(retorno, 'ok');
+  assert.equal(fs.existsSync(travaArquivo), false);
+  const salvo = carregarEstado(arquivo);
+  assert.equal(salvo.pontoControle, '2026-12-11T12:00:00.000Z');
+  assert.equal(custoDoDia(salvo, BASE_DATA), 1.25);
+
+  // Confirma abertura exclusiva (wx) e liberação via dublê de fs.
+  const arquivos = new Map();
+  const operacoes = [];
+  const fsDuble = {
+    mkdirSync: () => {},
+    readFileSync: (alvo) => {
+      if (!arquivos.has(alvo)) {
+        const erro = new Error('ENOENT');
+        erro.code = 'ENOENT';
+        throw erro;
+      }
+      return arquivos.get(alvo);
+    },
+    writeFileSync: (alvo, conteudo, opts) => {
+      operacoes.push(['write', alvo, opts]);
+      if (opts && typeof opts === 'object' && opts.flag === 'wx' && arquivos.has(alvo)) {
+        const erro = new Error('EEXIST');
+        erro.code = 'EEXIST';
+        throw erro;
+      }
+      arquivos.set(alvo, conteudo);
+    },
+    renameSync: (origem, destino) => {
+      arquivos.set(destino, arquivos.get(origem));
+      arquivos.delete(origem);
+    },
+    unlinkSync: (alvo) => {
+      operacoes.push(['unlink', alvo]);
+      arquivos.delete(alvo);
+    },
+  };
+
+  atualizarEstado(
+    '/tmp/vigia/estado.json',
+    (estado) => {
+      estado.pontoControle = '2026-12-11T13:00:00.000Z';
+    },
+    { travaArquivo: '/tmp/vigia/estado.lock', fsImpl: fsDuble, pid: 4321 },
+  );
+
+  assert.equal(operacoes[0][0], 'write');
+  assert.equal(operacoes[0][1], '/tmp/vigia/estado.lock');
+  assert.deepEqual(operacoes[0][2], { flag: 'wx', encoding: 'utf8' });
+  assert.equal(operacoes[operacoes.length - 1][0], 'unlink');
+  assert.equal(operacoes[operacoes.length - 1][1], '/tmp/vigia/estado.lock');
+  assert.equal(arquivos.has('/tmp/vigia/estado.lock'), false);
+});
+
+test('atualizarEstado retoma trava deixada por processo morto', () => {
+  const dir = criarDirTemp();
+  const arquivo = path.join(dir, 'estado.json');
+  const travaArquivo = path.join(dir, 'estado.lock');
+  fs.writeFileSync(travaArquivo, '999999\n', 'utf8');
+
+  const pidsConsultados = [];
+  atualizarEstado(
+    arquivo,
+    (estado) => {
+      estado.pontoControle = '2026-12-11T14:00:00.000Z';
+    },
+    {
+      travaArquivo,
+      processoVivo: (pid) => {
+        pidsConsultados.push(pid);
+        return false;
+      },
+    },
+  );
+
+  assert.deepEqual(pidsConsultados, [999999]);
+  assert.equal(fs.existsSync(travaArquivo), false);
+  assert.equal(carregarEstado(arquivo).pontoControle, '2026-12-11T14:00:00.000Z');
+});
+
+test('atualizarEstado falha quando outro processo vivo mantém a trava ativa', () => {
+  const dir = criarDirTemp();
+  const arquivo = path.join(dir, 'estado.json');
+  const travaArquivo = path.join(dir, 'estado.lock');
+  fs.writeFileSync(travaArquivo, '12345\n', 'utf8');
+
+  let esperas = 0;
+  assert.throws(
+    () =>
+      atualizarEstado(
+        arquivo,
+        (estado) => {
+          estado.pontoControle = 'nao-deve-gravar';
+        },
+        {
+          travaArquivo,
+          processoVivo: () => true,
+          maxTentativas: 3,
+          atrasoMs: 5,
+          esperar: () => {
+            esperas += 1;
+          },
+        },
+      ),
+    /trava do estado local/i,
+  );
+
+  assert.equal(esperas, 2);
+  assert.equal(fs.existsSync(travaArquivo), true);
+  assert.equal(fs.existsSync(arquivo), false);
+});
+
+test('atualizarEstado libera a trava e não salva estado quando a função lança erro', () => {
+  const dir = criarDirTemp();
+  const arquivo = path.join(dir, 'estado.json');
+  const travaArquivo = path.join(dir, 'estado.lock');
+  salvarEstado(arquivo, { pontoControle: 'inicial', assinaturas: {}, correcoes: [] });
+
+  assert.throws(
+    () =>
+      atualizarEstado(
+        arquivo,
+        (estado) => {
+          estado.pontoControle = 'alterado';
+          throw new Error('falha intencional');
+        },
+        { travaArquivo },
+      ),
+    /falha intencional/,
+  );
+
+  assert.equal(fs.existsSync(travaArquivo), false);
+  assert.equal(carregarEstado(arquivo).pontoControle, 'inicial');
 });
