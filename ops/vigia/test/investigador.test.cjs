@@ -2,10 +2,19 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
-const { montarChamada, investigar } = require('../lib/investigador.cjs');
+const {
+  montarChamada,
+  investigar,
+  executarProcesso,
+  LIMITE_SAIDA_BYTES,
+} = require('../lib/investigador.cjs');
+
+const DIR_INVESTIGADOR = path.resolve(__dirname, '..', 'investigador');
 
 function relatorioValido(sobrescrever = {}) {
   return {
@@ -40,6 +49,12 @@ function chamadaBase(sobrescrever = {}) {
     },
     ...sobrescrever,
   });
+}
+
+function valorFlag(args, flag) {
+  const idx = args.indexOf(flag);
+  assert.notEqual(idx, -1, `flag ausente: ${flag}`);
+  return args[idx + 1];
 }
 
 test('montarChamada não inclui variáveis proibidas mesmo que estejam em process.env', () => {
@@ -92,21 +107,155 @@ test('montarChamada inclui --effort high, flags obrigatórias e não inclui --ba
   assert.match(chamada.args[1], /\/tmp\/pacote-f7k2\.json/);
   assert.equal(chamada.args.includes('--bare'), false);
 
-  const esperarPar = (flag, valor) => {
-    const idx = chamada.args.indexOf(flag);
-    assert.notEqual(idx, -1, `flag ausente: ${flag}`);
-    assert.equal(chamada.args[idx + 1], valor, `valor incorreto para ${flag}`);
-  };
+  assert.equal(valorFlag(chamada.args, '--model'), 'opus');
+  assert.equal(valorFlag(chamada.args, '--effort'), 'high');
+  assert.equal(valorFlag(chamada.args, '--permission-mode'), 'dontAsk');
+  assert.equal(valorFlag(chamada.args, '--permission-prompts'), 'none');
+  assert.equal(valorFlag(chamada.args, '--settings'), path.join(DIR_INVESTIGADOR, 'settings.json'));
+  assert.equal(
+    valorFlag(chamada.args, '--append-system-prompt-file'),
+    path.join(DIR_INVESTIGADOR, 'instrucoes.md'),
+  );
+  assert.equal(valorFlag(chamada.args, '--max-budget-usd'), '2.5');
+  assert.equal(valorFlag(chamada.args, '--output-format'), 'json');
 
-  esperarPar('--model', 'opus');
-  esperarPar('--effort', 'high');
-  esperarPar('--permission-mode', 'dontAsk');
-  esperarPar('--permission-prompts', 'none');
-  esperarPar('--settings', 'ops/vigia/investigador/settings.json');
-  esperarPar('--append-system-prompt-file', 'ops/vigia/investigador/instrucoes.md');
-  esperarPar('--max-budget-usd', '2.5');
-  esperarPar('--output-format', 'json');
-  esperarPar('--json-schema', 'ops/vigia/investigador/relatorio.schema.json');
+  const esquemaTexto = valorFlag(chamada.args, '--json-schema');
+  const esquema = JSON.parse(esquemaTexto);
+  assert.equal(esquema.type, 'object');
+  assert.equal(typeof esquema.properties, 'object');
+});
+
+function assertForaDe(caminho, diretorioBase) {
+  const rel = path.relative(path.resolve(diretorioBase), path.resolve(caminho));
+  assert.equal(
+    rel !== '' && (rel.startsWith('..') || path.isAbsolute(rel)),
+    true,
+    `esperado caminho fora de ${diretorioBase}: ${caminho}`,
+  );
+}
+
+test('montarChamada usa caminhos absolutos fora da worktree e passa esquema como texto JSON', () => {
+  const worktree = path.join(os.tmpdir(), 'worktree-isolada-r1d');
+  const chamada = chamadaBase({ worktree });
+
+  const caminhoSettings = valorFlag(chamada.args, '--settings');
+  const caminhoInstrucoes = valorFlag(chamada.args, '--append-system-prompt-file');
+  const esquemaTexto = valorFlag(chamada.args, '--json-schema');
+
+  assert.equal(path.isAbsolute(caminhoSettings), true);
+  assert.equal(path.isAbsolute(caminhoInstrucoes), true);
+  assertForaDe(caminhoSettings, worktree);
+  assertForaDe(caminhoInstrucoes, worktree);
+  assert.equal(esquemaTexto.endsWith('.json'), false);
+  assert.doesNotThrow(() => JSON.parse(esquemaTexto));
+  assert.match(chamada.args[1], /no-ar\/\*/);
+  assert.match(chamada.args[1], /branch/i);
+});
+
+test('montarChamada gera settings temporário fora da worktree com NORIA_VIGIA_HOME em sandbox.filesystem.denyRead', () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-r1d-'));
+  const worktree = path.join(dirBaseTemp, 'worktree-caso');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+
+  let chamada;
+  try {
+    chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r1d.json',
+      tetoUsd: 3,
+      simuladorDir: '/tmp/simulador',
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: '/home/vigia',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-ok',
+        GEMINI_API_KEY: 'gemini-key-ok',
+        NORIA_VIGIA_HOME: '/var/lib/noria-vigia',
+      },
+    });
+
+    assert.equal(chamada.env.NORIA_VIGIA_HOME, undefined);
+
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    assert.equal(path.isAbsolute(caminhoSettings), true);
+    assert.notEqual(caminhoSettings, path.join(DIR_INVESTIGADOR, 'settings.json'));
+    assertForaDe(caminhoSettings, worktree);
+    assert.equal(fs.existsSync(caminhoSettings), true);
+
+    const gerado = JSON.parse(fs.readFileSync(caminhoSettings, 'utf8'));
+    assert.equal(gerado.sandbox.enabled, true);
+    assert.equal(gerado.sandbox.failIfUnavailable, true);
+    assert.ok(Array.isArray(gerado.sandbox.filesystem.denyRead));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes('/var/lib/noria-vigia'));
+
+    chamada.limpar();
+    assert.equal(fs.existsSync(caminhoSettings), false);
+
+    assert.throws(
+      () =>
+        montarChamada({
+          worktree,
+          pacoteArquivo: '/tmp/pacote-r1d.json',
+          tetoUsd: 3,
+          tempDir: path.join(worktree, 'subpasta'),
+          env: {
+            PATH: '/usr/bin:/bin',
+            NORIA_VIGIA_HOME: '/var/lib/noria-vigia',
+          },
+        }),
+      /fora da worktree/i,
+    );
+  } finally {
+    if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
+});
+
+test('investigar remove o arquivo temporário de settings após concluir', async () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-limpeza-'));
+  const worktree = path.join(dirBaseTemp, 'worktree-caso');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+
+  try {
+    const chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r1d.json',
+      tetoUsd: 2,
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-ok',
+        GEMINI_API_KEY: 'gemini-key-ok',
+        NORIA_VIGIA_HOME: '/srv/vigia-home',
+      },
+    });
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    assert.equal(fs.existsSync(caminhoSettings), true);
+
+    const resultado = await investigar({
+      chamada,
+      executar: async () => ({
+        codigo: 0,
+        stdout: JSON.stringify({
+          is_error: false,
+          result: 'ok',
+          total_cost_usd: 0.5,
+          structured_output: relatorioValido(),
+        }),
+        stderr: '',
+      }),
+      timeoutMs: 1000,
+    });
+
+    assert.equal(resultado.ok, true);
+    assert.equal(fs.existsSync(caminhoSettings), false);
+  } finally {
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
 });
 
 test('investigar devolve tempo quando o dublê não termina', async () => {
@@ -126,6 +275,34 @@ test('investigar devolve tempo quando o dublê não termina', async () => {
   assert.equal(resultado.motivo, 'tempo');
   assert.equal(typeof resultado.detalhe, 'string');
   assert.equal(sinalRecebido?.aborted, true);
+});
+
+test('investigar espera o encerramento do processo antes de devolver tempo', async () => {
+  let fechou = false;
+  const executar = (_chamada, { signal }) =>
+    new Promise((resolve) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          setTimeout(() => {
+            fechou = true;
+            resolve({ codigo: null, stdout: '', stderr: '' });
+          }, 40);
+        },
+        { once: true },
+      );
+    });
+
+  const resultado = await investigar({
+    chamada: chamadaBase(),
+    executar,
+    timeoutMs: 20,
+    esperaEncerramentoMs: 500,
+  });
+
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.motivo, 'tempo');
+  assert.equal(fechou, true);
 });
 
 test('investigar devolve json_invalido quando falta structured_output', async () => {
@@ -206,6 +383,37 @@ test('investigar devolve limite_plano quando a saída indica limite de uso', asy
   }
 });
 
+test('investigar detecta limite_plano pelo stderr mesmo quando stdout traz JSON sem menção ao limite', async () => {
+  const casos = [
+    {
+      codigo: 1,
+      stdout: JSON.stringify({ is_error: true, result: 'Falha na execução.' }),
+      stderr: 'Error: Claude usage limit reached for this account.',
+    },
+    {
+      codigo: 1,
+      stdout: JSON.stringify({ is_error: false, result: 'Interrompido antes do término.' }),
+      stderr: 'HTTP 429 rate limit exceeded',
+    },
+    {
+      codigo: 0,
+      stdout: JSON.stringify({ is_error: false, result: 'Sessão encerrada.' }),
+      stderr: 'Plan limit reached.',
+    },
+  ];
+
+  for (const saida of casos) {
+    const resultado = await investigar({
+      chamada: chamadaBase(),
+      executar: async () => saida,
+      timeoutMs: 1000,
+    });
+
+    assert.equal(resultado.ok, false);
+    assert.equal(resultado.motivo, 'limite_plano');
+  }
+});
+
 test('investigar devolve falha quando is_error é true por teto de custo e oculta segredos', async () => {
   const chamada = chamadaBase();
   const executar = async () => ({
@@ -229,6 +437,27 @@ test('investigar devolve falha quando is_error é true por teto de custo e ocult
   assert.equal(resultado.motivo, 'falha');
   assert.equal(resultado.detalhe.includes(chamada.env.CLAUDE_CODE_OAUTH_TOKEN), false);
   assert.equal(resultado.detalhe.includes(chamada.env.GEMINI_API_KEY), false);
+});
+
+test('investigar oculta Bearer e credenciais em URL via sanitizar.cjs', async () => {
+  const chamada = chamadaBase();
+  const executar = async () => ({
+    codigo: 1,
+    stdout: '',
+    stderr: 'Erro com Authorization: Bearer segredo-bearer-999 e https://usuario:senha123@api.exemplo/v1',
+  });
+
+  const resultado = await investigar({
+    chamada,
+    executar,
+    timeoutMs: 1000,
+  });
+
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.motivo, 'falha');
+  assert.equal(resultado.detalhe.includes('segredo-bearer-999'), false);
+  assert.equal(resultado.detalhe.includes('senha123'), false);
+  assert.match(resultado.detalhe, /\[OCULTO\]/);
 });
 
 test('investigar devolve ok com relatório válido e custo', async () => {
@@ -256,8 +485,123 @@ test('investigar devolve ok com relatório válido e custo', async () => {
   assert.equal(resultado.custoUsd, 1.37);
 });
 
+test('executarProcesso inicia em grupo detached, encerra com -pid no cancelamento e aguarda close', async () => {
+  let opcoesSpawn = null;
+  const filhoFalso = new EventEmitter();
+  filhoFalso.pid = 4321;
+  filhoFalso.stdout = new EventEmitter();
+  filhoFalso.stderr = new EventEmitter();
+  filhoFalso.kill = () => {};
+
+  const sinaisEnviados = [];
+  const spawnImpl = (_cmd, _args, opcoes) => {
+    opcoesSpawn = opcoes;
+    return filhoFalso;
+  };
+  const matar = (pid, sinal) => {
+    sinaisEnviados.push({ pid, sinal });
+  };
+
+  const controller = new AbortController();
+  let resolveu = false;
+  const promessa = executarProcesso(
+    { comando: 'claude', args: [], env: {}, cwd: os.tmpdir() },
+    {
+      signal: controller.signal,
+      graceKillMs: 30,
+      spawnImpl,
+      matar,
+      plataforma: 'linux',
+    },
+  ).then((res) => {
+    resolveu = true;
+    return res;
+  });
+
+  assert.equal(opcoesSpawn.detached, true);
+
+  controller.abort();
+  assert.deepEqual(sinaisEnviados, [{ pid: -4321, sinal: 'SIGTERM' }]);
+  assert.equal(resolveu, false);
+
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(sinaisEnviados, [
+    { pid: -4321, sinal: 'SIGTERM' },
+    { pid: -4321, sinal: 'SIGKILL' },
+  ]);
+  assert.equal(resolveu, false);
+
+  filhoFalso.emit('close', null);
+  const resultado = await promessa;
+  assert.equal(resolveu, true);
+  assert.equal(resultado.codigo, null);
+});
+
+test('executarProcesso executa script Node real e retorna stdout, stderr e código', async () => {
+  const resultado = await executarProcesso({
+    comando: process.execPath,
+    args: [
+      '-e',
+      'process.stdout.write(JSON.stringify({ ok: true })); process.stderr.write("aviso");',
+    ],
+    env: process.env,
+    cwd: os.tmpdir(),
+  });
+
+  assert.equal(resultado.codigo, 0);
+  assert.equal(resultado.stdout, '{"ok":true}');
+  assert.equal(resultado.stderr, 'aviso');
+  assert.equal(resultado.stdoutTruncado, false);
+  assert.equal(resultado.stderrTruncado, false);
+});
+
+test('executarProcesso aplica teto de 2 MB em stdout e stderr com script Node real', async () => {
+  const excedente = LIMITE_SAIDA_BYTES + 32 * 1024;
+  const resultado = await executarProcesso({
+    comando: process.execPath,
+    args: [
+      '-e',
+      `process.stdout.write('A'.repeat(${excedente})); process.stderr.write('E'.repeat(${excedente}));`,
+    ],
+    env: process.env,
+    cwd: os.tmpdir(),
+  });
+
+  assert.equal(LIMITE_SAIDA_BYTES, 2 * 1024 * 1024);
+  assert.equal(resultado.codigo, 0);
+  assert.equal(Buffer.byteLength(resultado.stdout, 'utf8'), LIMITE_SAIDA_BYTES);
+  assert.equal(Buffer.byteLength(resultado.stderr, 'utf8'), LIMITE_SAIDA_BYTES);
+  assert.equal(resultado.stdoutTruncado, true);
+  assert.equal(resultado.stderrTruncado, true);
+});
+
+test('executarProcesso encerra script Node real quando abortado por signal', async () => {
+  const controller = new AbortController();
+  const temporizador = setTimeout(() => controller.abort(), 100);
+
+  try {
+    const resultado = await executarProcesso(
+      {
+        comando: process.execPath,
+        args: ['-e', 'setInterval(() => {}, 1000);'],
+        env: process.env,
+        cwd: os.tmpdir(),
+      },
+      {
+        signal: controller.signal,
+        graceKillMs: 200,
+      },
+    );
+
+    assert.equal(controller.signal.aborted, true);
+    assert.notEqual(resultado.codigo, 0);
+  } finally {
+    clearTimeout(temporizador);
+  }
+});
+
 test('settings.json configura sandbox estrito, domínios permitidos e bloqueio de .env e publicação', () => {
-  const caminho = path.join(__dirname, '..', 'investigador', 'settings.json');
+  const caminho = path.join(DIR_INVESTIGADOR, 'settings.json');
   const settings = JSON.parse(fs.readFileSync(caminho, 'utf8'));
 
   assert.equal(settings.sandbox.enabled, true);
@@ -267,6 +611,7 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
     'api.anthropic.com',
     'generativelanguage.googleapis.com',
   ]);
+  assert.ok(Array.isArray(settings.sandbox.filesystem.denyRead));
 
   assert.ok(settings.permissions.deny.includes('Read(**/.env)'));
   assert.ok(settings.permissions.deny.includes('Read(**/.env.*)'));
@@ -274,16 +619,35 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
   assert.ok(settings.permissions.deny.includes('Bash(node scripts/publish*)'));
   assert.ok(settings.permissions.deny.includes('Bash(curl *)'));
 
+  assert.equal(settings.permissions.allow.includes('Edit'), false);
+  assert.equal(settings.permissions.allow.includes('Write'), false);
+
   for (const permissao of [
     'Read',
-    'Edit',
-    'Write',
+    'Glob',
+    'Grep',
+    'Edit(./**)',
+    'Write(./**)',
     'Bash(node *)',
     'Bash(git status*)',
     'Bash(git diff*)',
+    'Bash(git rev-parse *)',
+    'Bash(git branch --show-current)',
+    'Bash(git tag --list*)',
+    'Bash(git log*)',
+    'Bash(git show*)',
     'Bash(git add *)',
     'Bash(git commit *)',
   ]) {
     assert.ok(settings.permissions.allow.includes(permissao), `permissão ausente: ${permissao}`);
   }
+});
+
+test('instrucoes.md orienta uso do mapa de marcas no-ar/* e branch atual do pacote sem Mapa do sistema', () => {
+  const caminho = path.join(DIR_INVESTIGADOR, 'instrucoes.md');
+  const conteudo = fs.readFileSync(caminho, 'utf8');
+
+  assert.match(conteudo, /no-ar\/\*/);
+  assert.match(conteudo, /branch atual/i);
+  assert.equal(/##\s*Mapa do sistema/i.test(conteudo), false);
 });

@@ -2,11 +2,18 @@
   "permissions": {
     "allow": [
       "Read",
-      "Edit",
-      "Write",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)",
       "Bash(node *)",
       "Bash(git status*)",
       "Bash(git diff*)",
+      "Bash(git rev-parse *)",
+      "Bash(git branch --show-current)",
+      "Bash(git tag --list*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
       "Bash(git add *)",
       "Bash(git commit *)"
     ],
@@ -27,6 +34,9 @@
         "api.anthropic.com",
         "generativelanguage.googleapis.com"
       ]
+    },
+    "filesystem": {
+      "denyRead": []
     }
   }
 }
