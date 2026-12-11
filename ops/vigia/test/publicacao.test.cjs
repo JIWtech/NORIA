@@ -202,8 +202,11 @@ test('publicarCorrecao executa todas as etapas na ordem correta e retorna public
   assert.equal(linhasRegistradas.length, 1);
   assert.match(linhasRegistradas[0], /F7K2/);
 
-  // Ordem esperada: build -> check (get) -> validacao -> backup -> apply (get/put/get) -> check_pos_apply (get) -> marca -> registro -> merge -> push -> limpar
-  assert.deepEqual(eventos, [
+  // Ordem esperada: build -> check (get) -> validacao -> backup -> apply (get/put/get) -> check_pos_apply (get)
+  // -> marca -> integração (fetch, worktree do origin/dev, registro, merge, push, remove) -> push das marcas -> limpar.
+  // O caminho da worktree temporária muda a cada execução: normaliza para <tmp>.
+  const normalizados = eventos.map((e) => e.replace(/ \S*noria-integracao-\S+/, ' <tmp>'));
+  assert.deepEqual(normalizados, [
     'build',
     'n8n:get:wf-core',
     'validacao',
@@ -213,13 +216,96 @@ test('publicarCorrecao executa todas as etapas na ordem correta e retorna public
     'n8n:get:wf-core',
     'n8n:get:wf-core',
     'marca:wf-core:deadbeef',
+    'cmd:git fetch origin dev',
+    'cmd:git worktree add --detach <tmp> origin/dev',
     'registro',
-    'git:checkout:dev',
     'git:merge',
-    'git:push:dev',
+    'git:push:HEAD:refs/heads/dev',
+    'cmd:git worktree remove --force <tmp>',
     'git:push:--force,refs/tags/no-ar/wf-core',
     'limpar',
   ]);
+  // O clone compartilhado nunca troca de branch.
+  assert.equal(eventos.some((e) => e.startsWith('git:checkout')), false);
+});
+
+test('publicarCorrecao commita o aprovador só com os 4 últimos dígitos', async () => {
+  const { correcao, deps, linhasRegistradas } = criarAmbientePublicacao();
+  await publicarCorrecao(correcao, deps);
+  assert.equal(linhasRegistradas.length, 1);
+  assert.match(linhasRegistradas[0], /\| \*\*\*9999 \|/);
+  assert.doesNotMatch(linhasRegistradas[0], /5511999999999/);
+});
+
+test('publicarCorrecao passa o env a todo comando e serializa o git pela trava compartilhada', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const trava = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'noria-pub-trava-')), 'git.trava');
+  const vistos = [];
+  const { correcao, deps } = criarAmbientePublicacao({
+    rodar: async (comando, args, opcoes = {}) => {
+      vistos.push({ comando, env: opcoes.env, travado: fs.existsSync(trava) });
+      return '';
+    },
+  });
+  const env = { N8N_BASE_URL: 'http://n8n', GIT_SSH_COMMAND: 'ssh -i /dados/vigia/deploy_key' };
+  const resultado = await publicarCorrecao(correcao, { ...deps, env, travaGitArquivo: trava });
+  assert.equal(resultado.ok, true);
+  assert.ok(vistos.length > 0);
+  for (const visto of vistos) {
+    assert.equal(visto.env.GIT_SSH_COMMAND, env.GIT_SSH_COMMAND);
+    if (visto.comando === 'git') assert.equal(visto.travado, true);
+  }
+  assert.equal(fs.existsSync(trava), false);
+});
+
+test('publicarCorrecao com falha no segundo workflow devolve publicado true com as versões do primeiro', async () => {
+  const lives = {
+    'wf-a': criarWorkflow('wf-a', 'return 1;', { versionId: 'a1' }),
+    'wf-b': criarWorkflow('wf-b', 'return 1;', { versionId: 'b1' }),
+  };
+  const n8n = {
+    async obterWorkflow(id) { return structuredClone(lives[id]); },
+    async atualizarWorkflow(id, body) {
+      if (id === 'wf-b') throw new Error('HTTP 500 no n8n');
+      lives[id] = { ...lives[id], nodes: structuredClone(body.nodes), versionId: 'a2', activeVersionId: 'a2' };
+    },
+    async ativarWorkflow() {},
+  };
+  const { deps } = criarAmbientePublicacao({
+    buildsBase: { 'wf-a': criarWorkflow('wf-a', 'return 1;'), 'wf-b': criarWorkflow('wf-b', 'return 1;') },
+    buildsLocal: { 'wf-a': criarWorkflow('wf-a', 'return 2;'), 'wf-b': criarWorkflow('wf-b', 'return 2;') },
+  });
+  const correcao = { codigo: 'F7K2', tenant: 'nb_bronze', branch: 'vigia/x', base: 'abc', workflows: ['wf-a', 'wf-b'] };
+
+  const resultado = await publicarCorrecao(correcao, { ...deps, n8n });
+
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.etapa, 'apply');
+  assert.equal(resultado.publicado, true);
+  assert.deepEqual(resultado.workflowsPublicados, ['wf-a']);
+  assert.equal(resultado.antes, 'wf-a:a1');
+  assert.equal(resultado.depois, 'wf-a:a2');
+  assert.match(resultado.rollback, /wf-a:a1/);
+});
+
+test('publicarCorrecao com falha no check pós-apply devolve publicado true', async () => {
+  const ambiente = criarAmbientePublicacao();
+  let leituras = 0;
+  const n8n = {
+    ...ambiente.deps.n8n,
+    async obterWorkflow(id) {
+      leituras += 1;
+      const live = await ambiente.deps.n8n.obterWorkflow(id);
+      // 4ª leitura = check pós-apply: simula alguém mexendo no n8n nesse intervalo.
+      return leituras === 4 ? { ...live, activeVersionId: 'outra' } : live;
+    },
+  };
+  const resultado = await publicarCorrecao(ambiente.correcao, { ...ambiente.deps, n8n });
+  assert.equal(resultado.etapa, 'check_pos_apply');
+  assert.equal(resultado.publicado, true);
+  assert.equal(resultado.depois, 'wf-core:v11');
 });
 
 test('publicarCorrecao recusa antes do backup quando diff tem workflow extra fora de correcao.workflows', async () => {
@@ -344,7 +430,8 @@ test('publicarCorrecao com conflito no dev retorna publicado true, integrado fal
   assert.equal(resultado.depois, 'wf-core:v11');
   assert.equal(marcasGravadas.length, 1);
   assert.equal(eventos.includes('git:merge:abort'), true);
-  assert.equal(eventos.includes('git:push'), false);
+  // Produção mudou: o registro (sem o merge) e as marcas sobem mesmo com conflito.
+  assert.equal(eventos.filter((e) => e === 'git:push').length, 2);
 });
 
 test('publicarCorrecao com falha no push retorna publicado true, integrado false e etapa push', async () => {

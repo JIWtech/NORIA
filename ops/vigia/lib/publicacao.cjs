@@ -11,6 +11,8 @@ const {
   digest,
   prepararPatch,
 } = require('../../../scripts/lib/publicacao_n8n.cjs');
+const { serializarGit } = require('./trava_git.cjs');
+const { prepararWorktree: prepararWorktreePadrao } = require('./worktree.cjs');
 
 const REGEX_ID_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_SEGREDO_INLINE = /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za-z0-9_]*)\s*([:=])\s*([^\s,'";)]+)/gi;
@@ -313,7 +315,14 @@ function lerWorkflowsDoDiretorio(dirWorktree, fsImpl) {
   return mapa;
 }
 
-async function gerarBuildsPadrao({ correcao, repoDir, rodar, fsImpl }) {
+async function gerarBuildsPadrao({
+  correcao,
+  repoDir,
+  rodar,
+  fsImpl,
+  env = process.env,
+  prepararWorktreeImpl = prepararWorktreePadrao,
+}) {
   const raizTemp = fsImpl.mkdtempSync(path.join(os.tmpdir(), 'noria-pub-'));
   const dirBase = path.join(raizTemp, 'base');
   const dirBranch = path.join(raizTemp, 'branch');
@@ -348,11 +357,18 @@ async function gerarBuildsPadrao({ correcao, repoDir, rodar, fsImpl }) {
     await rodar('git', ['worktree', 'add', '--detach', dirBranch, correcao.branch], { cwd: repoDir });
     branchCriada = true;
 
+    // Worktree nova não tem os moldes n8n/workflows/*.json nem app/node_modules (ambos fora do git).
+    const prepBase = prepararWorktreeImpl({ repoDir, worktreeDir: dirBase, fsImpl });
+    const prepBranch = prepararWorktreeImpl({ repoDir, worktreeDir: dirBranch, fsImpl });
+    const envBuild = { ...(prepBranch?.env || prepBase?.env || {}) };
+
     await rodar(process.execPath, [path.join(dirBase, 'scripts', 'build_noria_workflows.cjs')], {
       cwd: dirBase,
+      env: { ...env, ...envBuild },
     });
     await rodar(process.execPath, [path.join(dirBranch, 'scripts', 'build_noria_workflows.cjs')], {
       cwd: dirBranch,
+      env: { ...env, ...envBuild },
     });
 
     const base = lerWorkflowsDoDiretorio(dirBase, fsImpl);
@@ -361,7 +377,7 @@ async function gerarBuildsPadrao({ correcao, repoDir, rodar, fsImpl }) {
       await rodar('git', ['rev-parse', correcao.branch], { cwd: repoDir })
     ).trim();
 
-    return { base, local, commitBranch, worktreeBranch: dirBranch, limpar };
+    return { base, local, commitBranch, worktreeBranch: dirBranch, envBuild, limpar };
   } catch (erro) {
     await limpar();
     throw erro;
@@ -382,16 +398,15 @@ async function salvarBackupPadrao({ backupDir, codigo, agora, itens, fsImpl }) {
   return pasta;
 }
 
+// Escreve a linha no registro e commita no diretório dado (a worktree de integração, nunca o clone compartilhado).
 async function registrarPublicacaoPadrao({
   arquivoRegistro,
   repoDir,
-  branch,
   linha,
   codigo,
   fsImpl,
   rodar,
 }) {
-  await rodar('git', ['checkout', branch], { cwd: repoDir });
   const caminhoAbsoluto = path.resolve(repoDir, arquivoRegistro);
   fsImpl.mkdirSync(path.dirname(caminhoAbsoluto), { recursive: true });
 
@@ -406,6 +421,90 @@ async function registrarPublicacaoPadrao({
   await rodar('git', ['commit', '-m', `docs(vigia): registrar publicacao ${codigo}`], {
     cwd: repoDir,
   });
+}
+
+function erroComEtapa(erro, etapa) {
+  const comEtapa = erro instanceof Error ? erro : new Error(String(erro));
+  if (!comEtapa.etapa) comEtapa.etapa = etapa;
+  return comEtapa;
+}
+
+// Integra a correção no dev a partir do origin/dev recém-buscado, numa worktree temporária:
+// registro da publicação -> merge do branch -> push. O clone compartilhado nunca troca de branch.
+// Com conflito, o merge é abortado e só o registro sobe (a equipe resolve o merge à mão).
+async function integrarNoDevPadrao({
+  repoDir,
+  correcao,
+  linha,
+  arquivoRegistro,
+  remote,
+  branchDev,
+  rodar,
+  fsImpl,
+  registrar,
+}) {
+  const raiz = fsImpl.mkdtempSync(path.join(os.tmpdir(), 'noria-integracao-'));
+  const dir = path.join(raiz, 'dev');
+  const destino = `HEAD:refs/heads/${branchDev}`;
+  let criada = false;
+  try {
+    try {
+      await rodar('git', ['fetch', remote, branchDev], { cwd: repoDir });
+      await rodar('git', ['worktree', 'add', '--detach', dir, `${remote}/${branchDev}`], { cwd: repoDir });
+      criada = true;
+    } catch (erro) {
+      throw erroComEtapa(erro, 'integracao');
+    }
+
+    try {
+      await registrar({ arquivoRegistro, repoDir: dir, linha, codigo: correcao.codigo, fsImpl, rodar });
+    } catch (erro) {
+      throw erroComEtapa(erro, 'registro');
+    }
+
+    let conflito = null;
+    try {
+      await rodar(
+        'git',
+        ['merge', '--no-ff', correcao.branch, '-m', `merge(vigia): publicar correcao ${correcao.codigo}`],
+        { cwd: dir }
+      );
+    } catch (erro) {
+      try {
+        await rodar('git', ['merge', '--abort'], { cwd: dir });
+      } catch {
+        // Sem merge ativo para abortar.
+      }
+      conflito = erro;
+    }
+
+    try {
+      await rodar('git', ['push', remote, destino], { cwd: dir });
+    } catch (erro) {
+      throw erroComEtapa(erro, 'push');
+    }
+    return { conflito };
+  } finally {
+    if (criada) {
+      try {
+        await rodar('git', ['worktree', 'remove', '--force', dir], { cwd: repoDir });
+      } catch {
+        // Melhor esforço na limpeza.
+      }
+    }
+    try {
+      fsImpl.rmSync(raiz, { recursive: true, force: true });
+    } catch {
+      // Melhor esforço na limpeza.
+    }
+  }
+}
+
+// No registro commitado, o aprovador aparece só com os 4 últimos dígitos.
+function mascararAprovador(aprovador) {
+  const digitos = String(aprovador ?? '').replace(/\D/g, '');
+  if (digitos.length >= 4) return `***${digitos.slice(-4)}`;
+  return 'autorizado';
 }
 
 function coletarSegredosEnv(env) {
@@ -434,10 +533,15 @@ async function publicarCorrecao(correcao, deps = {}) {
   const branchDev = deps.branchDev || 'dev';
   const remote = deps.remote || 'origin';
   const fsImpl = deps.fsImpl || fs;
-  const rodar = deps.rodar || rodarPadrao;
+  const rodarBase = deps.rodar || rodarPadrao;
+  // Todo comando recebe o env explicitamente e todo git passa pela trava compartilhada com o vigia.
+  const rodar = serializarGit(
+    (comando, args, opcoes = {}) => rodarBase(comando, args, { env, ...opcoes }),
+    deps.travaGitArquivo
+  );
   const git = deps.git || ((args) => rodar('git', args, { cwd: repoDir }));
   const gravarMarcaFn = deps.gravarMarca || carregarGravarMarcaPadrao();
-  const aprovador = deps.aprovador || correcao?.aprovadaPor || 'autorizado';
+  const aprovador = mascararAprovador(deps.aprovador || correcao?.aprovadaPor);
 
   if (
     !correcao ||
@@ -481,8 +585,8 @@ async function publicarCorrecao(correcao, deps = {}) {
     // 1. Build da marca base e do branch da correção.
     try {
       builds = deps.gerarBuilds
-        ? await deps.gerarBuilds({ correcao, repoDir, rodar, fsImpl })
-        : await gerarBuildsPadrao({ correcao, repoDir, rodar, fsImpl });
+        ? await deps.gerarBuilds({ correcao, repoDir, rodar, fsImpl, env })
+        : await gerarBuildsPadrao({ correcao, repoDir, rodar, fsImpl, env, prepararWorktreeImpl: deps.prepararWorktree });
     } catch (erro) {
       return {
         ok: false,
@@ -546,13 +650,15 @@ async function publicarCorrecao(correcao, deps = {}) {
     // 3. Validação obrigatória de regressão antes de backup/apply.
     try {
       const cwdValidacao = builds.worktreeBranch || repoDir;
+      // MAGIA_TEST_MODULES aponta para o app/node_modules do clone (a worktree não tem o seu).
+      const envValidacao = { ...env, ...(builds.envBuild || {}) };
       if (deps.validarRelease) {
-        await deps.validarRelease({ cwd: cwdValidacao, rodar });
+        await deps.validarRelease({ cwd: cwdValidacao, rodar, env: envValidacao });
       } else {
         await rodar(
           process.execPath,
           [path.join(cwdValidacao, 'scripts', 'validate_noria_release.cjs')],
-          { cwd: cwdValidacao }
+          { cwd: cwdValidacao, env: envValidacao, timeoutMs: 15 * 60 * 1000 }
         );
       }
     } catch (erro) {
@@ -582,24 +688,41 @@ async function publicarCorrecao(correcao, deps = {}) {
     }
 
     // 5. Apply no n8n com guarda contra edição concorrente e ativação se necessária.
+    // Um workflow conta como aplicado assim que o PUT volta: dali em diante produção já mudou.
     const recibos = [];
     const versoesAntes = {};
     const versoesDepois = {};
+    const aplicados = [];
+    const resumoPublicado = () => {
+      const antes = formatarMapaVersoes(versoesAntes);
+      return {
+        publicado: aplicados.length > 0,
+        antes,
+        depois: formatarMapaVersoes(versoesDepois),
+        versoesAntes,
+        versoesDepois,
+        rollback: `Reativar versão anterior no n8n (${antes}) ou restaurar backup em ${pastaBackup}`,
+        recibos,
+        workflowsPublicados: [...aplicados],
+      };
+    };
     try {
       for (const { workflowId, before, body, changes } of preparados) {
         const fresh = await n8n.obterWorkflow(workflowId);
         if (fresh.versionId !== before.versionId || fresh.activeVersionId !== before.activeVersionId) {
           throw new Error('CONCURRENT_EDIT: ' + workflowId);
         }
+        versoesAntes[workflowId] = before.versionId;
         await n8n.atualizarWorkflow(workflowId, body);
+        aplicados.push(workflowId);
         let after = await n8n.obterWorkflow(workflowId);
+        versoesDepois[workflowId] = after.versionId;
         if (after.activeVersionId !== after.versionId) {
           await n8n.ativarWorkflow(workflowId);
           after = await n8n.obterWorkflow(workflowId);
+          versoesDepois[workflowId] = after.versionId;
         }
         verificarWorkflowAplicado({ before, after, body, workflowId });
-        versoesAntes[workflowId] = before.versionId;
-        versoesDepois[workflowId] = after.versionId;
         recibos.push({
           id: workflowId,
           previousVersion: before.versionId,
@@ -610,13 +733,14 @@ async function publicarCorrecao(correcao, deps = {}) {
         });
       }
     } catch (erro) {
-      return {
-        ok: false,
-        publicado: false,
-        integrado: false,
-        etapa: 'apply',
-        detalhe: limparErro(erro, segredos),
-      };
+      // Antes do primeiro PUT, nada mudou: só as versões dos aplicados entram no resultado.
+      if (aplicados.length === 0) {
+        return { ok: false, publicado: false, integrado: false, etapa: 'apply', detalhe: limparErro(erro, segredos) };
+      }
+      for (const id of Object.keys(versoesAntes)) {
+        if (!aplicados.includes(id)) delete versoesAntes[id];
+      }
+      return { ...resumoPublicado(), ok: false, integrado: false, etapa: 'apply', detalhe: limparErro(erro, segredos) };
     }
 
     // 6. Novo check pós-apply confirmando estado live coerente com o local.
@@ -626,29 +750,12 @@ async function publicarCorrecao(correcao, deps = {}) {
         verificarPosApply({ local, live: livePos, workflowId });
       }
     } catch (erro) {
-      return {
-        ok: false,
-        publicado: false,
-        integrado: false,
-        etapa: 'check_pos_apply',
-        detalhe: limparErro(erro, segredos),
-      };
+      return { ...resumoPublicado(), ok: false, integrado: false, etapa: 'check_pos_apply', detalhe: limparErro(erro, segredos) };
     }
 
     // A partir daqui o n8n foi publicado e verificado.
-    const antes = formatarMapaVersoes(versoesAntes);
-    const depois = formatarMapaVersoes(versoesDepois);
-    const rollback = `Reativar versão anterior no n8n (${antes}) ou restaurar backup em ${pastaBackup}`;
-    const baseResultadoPublicado = {
-      publicado: true,
-      antes,
-      depois,
-      versoesAntes,
-      versoesDepois,
-      rollback,
-      recibos,
-      workflowsPublicados: alterados,
-    };
+    const baseResultadoPublicado = resumoPublicado();
+    const { antes, depois, rollback } = baseResultadoPublicado;
 
     // 7. Atualiza as marcas no-ar/<workflowId> apontando para o commit publicado.
     const commitMarca = builds.commitBranch || correcao.branch;
@@ -666,7 +773,7 @@ async function publicarCorrecao(correcao, deps = {}) {
       };
     }
 
-    // 8. Registra a publicação em docs/operations/vigia_publicacoes.md num commit próprio.
+    // 8. Linha do registro em docs/operations/vigia_publicacoes.md (commitada na integração).
     const linhaRegistro = formatarLinhaRegistroPublicacao({
       dataUtc: agora().toISOString(),
       codigo: correcao.codigo,
@@ -678,66 +785,33 @@ async function publicarCorrecao(correcao, deps = {}) {
       rollback,
     });
 
+    // 9. Registro + merge + push do dev numa worktree tirada do origin/dev recém-buscado.
+    let integracao;
     try {
-      if (deps.registrarPublicacao) {
-        await deps.registrarPublicacao({
-          arquivoRegistro,
-          repoDir,
-          branch: correcao.branch,
-          linha: linhaRegistro,
-          codigo: correcao.codigo,
-          fsImpl,
-          rodar,
-        });
-      } else {
-        await registrarPublicacaoPadrao({
-          arquivoRegistro,
-          repoDir,
-          branch: correcao.branch,
-          linha: linhaRegistro,
-          codigo: correcao.codigo,
-          fsImpl,
-          rodar,
-        });
-      }
+      const integrar = deps.integrarNoDev || integrarNoDevPadrao;
+      integracao = await integrar({
+        repoDir,
+        correcao,
+        linha: linhaRegistro,
+        arquivoRegistro,
+        remote,
+        branchDev,
+        rodar,
+        fsImpl,
+        registrar: deps.registrarPublicacao || registrarPublicacaoPadrao,
+      });
     } catch (erro) {
       return {
         ...baseResultadoPublicado,
         ok: false,
         integrado: false,
-        etapa: 'registro',
+        etapa: erro?.etapa || 'integracao',
         detalhe: limparErro(erro, segredos),
       };
     }
 
-    // 9. Integra o branch em dev; conflito aborta o merge e avisa o grupo sem desfazer a publicação.
+    // 10. Marcas no-ar/<workflowId>: produção mudou, então sobem mesmo se o merge no dev deu conflito.
     try {
-      await rodar('git', ['checkout', branchDev], { cwd: repoDir });
-      await rodar(
-        'git',
-        ['merge', '--no-ff', correcao.branch, '-m', `merge(vigia): publicar correcao ${correcao.codigo}`],
-        { cwd: repoDir }
-      );
-    } catch (erro) {
-      try {
-        await rodar('git', ['merge', '--abort'], { cwd: repoDir });
-      } catch {
-        // Ignora erro secundário se não havia merge ativo.
-      }
-      const detalhe = limparErro(erro, segredos);
-      const ehConflito = erro?.conflito === true || REGEX_CONFLITO_GIT.test(detalhe);
-      return {
-        ...baseResultadoPublicado,
-        ok: false,
-        integrado: false,
-        etapa: ehConflito ? 'conflito_dev' : 'merge_dev',
-        detalhe,
-      };
-    }
-
-    // 10. Push de dev e das tags no-ar/<workflowId> atualizadas.
-    try {
-      await rodar('git', ['push', remote, branchDev], { cwd: repoDir });
       const refsTags = alterados.map((id) => `refs/tags/no-ar/${id}`);
       await rodar('git', ['push', remote, '--force', ...refsTags], { cwd: repoDir });
     } catch (erro) {
@@ -747,6 +821,17 @@ async function publicarCorrecao(correcao, deps = {}) {
         integrado: false,
         etapa: 'push',
         detalhe: limparErro(erro, segredos),
+      };
+    }
+
+    if (integracao?.conflito) {
+      const detalhe = limparErro(integracao.conflito, segredos);
+      return {
+        ...baseResultadoPublicado,
+        ok: false,
+        integrado: false,
+        etapa: REGEX_CONFLITO_GIT.test(detalhe) || integracao.conflito?.conflito === true ? 'conflito_dev' : 'merge_dev',
+        detalhe,
       };
     }
 
@@ -772,5 +857,9 @@ module.exports = {
   verificarWorkflowAplicado,
   verificarPosApply,
   criarClienteN8nPublicacao,
+  integrarNoDevPadrao,
+  registrarPublicacaoPadrao,
+  mascararAprovador,
+  rodarPadrao,
   publicarCorrecao,
 };
