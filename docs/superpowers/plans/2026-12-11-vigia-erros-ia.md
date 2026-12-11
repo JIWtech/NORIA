@@ -129,6 +129,58 @@
 - [ ] **Passo 1: testes que falham** — comando válido de autorizado; mesmo texto de não autorizado → `null`; outro grupo → `null`; autor como LID presente na lista → aceito; `fromMe` → `null`; texto `Publicar f7k2 ` → `{ codigo: 'F7K2', acao: 'publicar' }`.
 - [ ] **Passos 2–5:** falham → implementar → passam → commit `feat(vigia): envio ao grupo e leitura de comandos`.
 
+### Rodada de correções R1 (revisão do Neon high, 11/12)
+
+Triagem do Claude sobre os 20 itens da revisão: 18 aceitos, 2 em parte. Correções por grupo de arquivos (independentes entre si, menos R1-D, que usa o helper de R1-C):
+
+- **R1-A `estado.cjs`:**
+  - `atualizarEstado(arquivo, fn, { travaArquivo, fsImpl })` faz leitura, mutação e gravação sob trava curta de arquivo (O_EXCL, com retomada de trava de processo morto). Vigia e publicador só mexem no estado por ela e não seguram o estado em memória durante a investigação.
+  - `registrarAssinatura` é separada em duas funções. `avaliarAssinatura(estado, { tenant, assinatura, ocorrencias, agora }) -> { nova }` soma ocorrências sem marcar nada. `confirmarInvestigada(estado, { tenant, assinatura, agora })` grava `vistaEm` só depois de uma investigação concluída.
+  - Novo status `substituida`, via `substituirDesatualizada(estado, { codigoAntigo, codigoNovo })`, para a correção desatualizada não voltar em loop.
+  - `publicar` é recusado com `fora_de_ordem` enquanto houver correção `aprovada` sem conclusão.
+  - Custo diário: `registrarCusto(estado, { usd, agora })` e `custoDoDia(estado, agora)` (dia em UTC).
+- **R1-B `coleta.cjs`:**
+  - `tenant` é sempre o slug, com a tradução `tenant_id → slug` lida de `tenants` (`select=id,slug`).
+  - Execução do n8n tem `tenant: null` e `origem: 'n8n'`. O vigia trata esse caso como infraestrutura e não chama o simulador com ele.
+  - Filtro `ai_error.neq.""`.
+  - Retorno `{ ocorrencias, truncado, ateQuando }`, em que `ateQuando` é a marca d'água segura: o menor último instante entre as fontes truncadas, ou `null`.
+  - O teto de 50 detalhes do n8n também marca `truncado`.
+  - Filtro do n8n por `stoppedAt || startedAt`.
+  - Falha no detalhe de uma execução (404, tempo) vira ocorrência sem detalhe, sem derrubar a coleta.
+- **R1-C `relatorio.cjs`, novo `lib/sanitizar.cjs` e esquema:**
+  - `ocultarSegredos(texto, segredos)` fica num helper único, usado também por `investigador.cjs` e `whatsapp.cjs`.
+  - `mascarar` só nos campos livres (sintoma, causa, pergunta, correcao_resumo, detalhe), nunca em branch, código ou versão. Teste com `vigia/20261211-1405-1`.
+  - Novo aviso `falha_publicacao` (com a etapa) e aviso `teto_diario`.
+  - Esquema sem `if`/`then`. As invariantes passam para `validarRelatorio`: `pergunta` em `decisao_negocio`; em `correcao`, `branch` e `correcao_resumo` não nulos.
+- **R1-D `investigador.cjs`, `settings.json` e `instrucoes.md`:**
+  - Caminhos absolutos a partir de `__dirname`, fora da worktree, e esquema passado como texto JSON.
+  - `Edit(./**)` e `Write(./**)` no lugar de `Edit`/`Write` livres.
+  - Liberados `Glob`, `Grep` e git só de leitura (`rev-parse`, `branch --show-current`, `tag --list`, `log`, `show`).
+  - `sandbox.filesystem.denyRead` com o diretório do vigia (`NORIA_VIGIA_HOME`). O caminho entra em `settings` gerado em tempo de execução num arquivo temporário fora da worktree.
+  - O pacote do caso traz o mapa de marcas `no-ar/*` e o branch atual.
+  - Processo em grupo (`detached`), encerrado com `-pid` no tempo-limite e esperando o `close`.
+  - Teto de 2 MB em stdout/stderr.
+  - `ehLimitePlano` também olha o stderr.
+  - Teste de `executarProcesso` com um script Node real.
+  - `Bash(node *)` continua, porque testes, simulador e gerador precisam dele. Quem barra de verdade é o sandbox: rede só da Anthropic e do Gemini, sem chaves de produção no ambiente e leitura do diretório do vigia negada.
+- **R1-E `whatsapp.cjs`:**
+  - `timeoutMs` (padrão 30000) no envio.
+  - Desembrulha `ephemeralMessage.message` e aceita o evento `MESSAGES_UPSERT`.
+  - Usa o helper de R1-C. A separação entre LID e telefone fica de fora: o risco de colisão é desprezível.
+- **R1-F simulador:**
+  - `fonte_dados.cjs` exporta `atualizarCopiaDoTenant({ slug, supabaseUrl, chaveServico, dir })`, com as tabelas dos adaptadores definidas num só lugar, e `simular_tenant.cjs` passa a usá-la.
+  - Teste de `--sem-atualizar` sem `.env`.
+
+Decisões que mudam as tarefas 7–9 (já refletidas abaixo):
+
+- **Identidade do workflow:** é o id do n8n. As marcas viram `no-ar/<workflowId>`.
+- **Workflows afetados por uma correção:** calculados de forma determinística, comparando o build da marca base com o build do branch (arquivos `n8n/workflows/*--<id>.json`, gerados e ignorados pelo git). O campo `workflows` do relatório é só informativo.
+- **Publicação:** o `publish_noria_scoped.cjs` compara com `git show HEAD:` arquivos que o git ignora, então não serve ao publicador. A lógica de `prepare()` vira uma função pura reaproveitada: `prepararPatch({ base, local, live, onlyNodes })`, em `scripts/lib/publicacao_n8n.cjs`. O CLI atual passa a usá-la sem mudar de comportamento. O publicador a usa com `base` = build da marca e `local` = build do branch, lendo as credenciais de `process.env`. O `apply` continua rodando `validate_noria_release.cjs` antes.
+- **Quando criar a correção:** só quando `tipo === 'correcao' && !precisa_humano && branch && gemini_real !== 'reprovado'` e o diff determinístico tem pelo menos um workflow. Nos demais casos, o relatório vai sem código.
+- **Resultado da publicação:** separa `publicado` (n8n aplicado) de `integrado` (dev e push). Com `apply` feito, o status é sempre `publicada` e `marcarDesatualizadas` sempre roda. Conflito no `dev` só gera o aviso `conflito_dev`.
+- **Tetos:** `NORIA_VIGIA_TETO_EXECUCAO_USD` padrão 5 e `NORIA_VIGIA_TETO_DIA_USD` padrão 20.
+- **Execução no Easypanel:** em vez de systemd, um único serviço Node (`ops/vigia/servico.cjs`) sobe o publicador HTTP e agenda a checagem a cada 45 min. Risco a validar na instalação: o bubblewrap dentro do contêiner precisa de namespaces de usuário. Se o sandbox não subir, `failIfUnavailable` impede o investigador de rodar, e o README traz o diagnóstico.
+
 ### Tarefa 7: checagem (vigia)
 
 **Arquivos:** criar `ops/vigia/vigia.cjs`, `ops/vigia/lib/trava.cjs`, `ops/vigia/lib/marcas.cjs`; testes `ops/vigia/test/vigia.test.cjs`, `ops/vigia/test/marcas.test.cjs`.
