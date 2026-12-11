@@ -207,6 +207,35 @@ Decisões que mudam as tarefas 7–9 (já refletidas abaixo):
 - [ ] **Passo 1: testes que falham** — token errado → 404; `publicar` válido chama as etapas em ordem; diff com workflow extra para antes do backup; falha no `apply` não grava marca; após publicar, outra pendente que toca o mesmo workflow fica desatualizada e o grupo é avisado; dois comandos simultâneos são processados em sequência.
 - [ ] **Passos 2–5:** falham → implementar → passam → commit `feat(vigia): publicador com aprovação no grupo`.
 
+### Tarefa 10: contexto do investigador (como ele entende o sistema)
+
+O Claude Code carrega sozinho o `.claude/CLAUDE.md` e o `AGENTS.md` da worktree (nunca usar `--bare`). O resto do conhecimento já está no repositório, mas espalhado. Esta tarefa dá a ele um caminho de leitura e uma ficha do tenant montada pelo vigia, sem depender da memória do PC do João.
+
+**Arquivos:**
+- Criar `ops/vigia/lib/ficha_tenant.cjs` e o teste `ops/vigia/test/ficha_tenant.test.cjs`.
+- Modificar `ops/vigia/investigador/instrucoes.md`, na seção "Mapa do sistema" (depois de R1-D).
+
+**Interfaces:**
+- Produz `montarFicha({ raiz, slug, marcas }) -> Ficha`, onde `Ficha` tem:
+  - `slug`, `pasta` (de `scripts/simulador/tenants.cjs`, `pasta` ou o próprio slug);
+  - `ext` (caminho da EXT ou `null` para motor próprio) e `simulavel` (o slug existe em `tenants.cjs`);
+  - `documentos`: arquivos `.md`/`.txt` de `clients/<pasta>/`, só os caminhos;
+  - `marcas`: o mapa `no-ar/<workflowId> -> commit` recebido.
+
+  O vigia grava a ficha no pacote do caso.
+- `instrucoes.md`, seção "Mapa do sistema", com caminhos e não com conteúdo copiado:
+  - o fluxo Evolution → `noria-ingress` → roteador (`n8n/sources/noria_router.js`) → motor (pipeline de serviços do CORE em `noria_core.js` com a EXT do tenant; motor próprio do Salon/Rharo/Arte Bronze; varejo) → `channel_events`;
+  - a ordem de leitura: `.agents/README.md`, `.agents/rules/anti-hardcode-core-ext.md`, `.agents/rules/licoes-pipeline-auditoria.md`, `.agents/rules/memoria-estrutura-noria.md`, `.agents/context/estrutura-atual-2026-11-21.md`, a pasta do cliente da ficha e, como casos resolvidos, `docs/operations/monitoramento_respostas_2026-12-04.md`;
+  - as regras de isolamento: só o tenant da ficha; correção no CORE afeta todos os tenants do pipeline e precisa dizer isso no relatório; regra comercial vai para a EXT ou para a configuração (`decisao_negocio`), nunca para o CORE.
+
+- [ ] **Passo 1: testes que falham.**
+  - Tenant com EXT (`clinica_nubia_oficial`).
+  - Tenant com pasta diferente do slug (`ic_salon` → `ic_saloon`).
+  - Tenant fora do simulador vira `simulavel: false`.
+  - A ficha nunca inclui o conteúdo dos documentos, só os caminhos.
+- [ ] **Passos 2–4:** os testes falham, implementar, os testes passam. Revisar a seção do `instrucoes.md` contra os arquivos citados: todo caminho precisa existir.
+- [ ] **Passo 5:** commit `feat(vigia): ficha do tenant e mapa do sistema para o investigador`.
+
 ### Tarefa 9: arranque das marcas e guia de instalação
 
 **Arquivos:** criar `ops/vigia/arranque_marcas.cjs`, `ops/vigia/README.md`, `ops/vigia/vigia.service`, `ops/vigia/vigia.timer`, `ops/vigia/publicador.service`; teste `ops/vigia/test/arranque_marcas.test.cjs`.
