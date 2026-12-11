@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { atualizarCopia, carregarCopia, criarFonteDaCopia, limparCredenciais } = require('../lib/fonte_dados.cjs');
+const { atualizarCopia, carregarCopia, criarFonteDaCopia, diretorioPadrao, limparCredenciais } = require('../lib/fonte_dados.cjs');
 
 const SUPABASE = 'https://projeto.supabase.co';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-sim-copia-'));
@@ -85,4 +85,9 @@ test('limpa campos com cara de credencial em qualquer nível', () => {
 test('não confunde limite de tokens nem nome de variável com credencial', () => {
   const limpo = limparCredenciais({ max_tokens: 10, maxOutputTokens: 20, token_env: 'EVOLUTION_TOKEN', webhook_url: 'https://n8n/x', token: 't', refresh_token: 'r' });
   assert.deepEqual(limpo, { max_tokens: 10, maxOutputTokens: 20, token_env: 'EVOLUTION_TOKEN', webhook_url: 'https://n8n/x' });
+});
+
+test('diretorioPadrao usa NORIA_SIMULADOR_DIR', () => {
+  assert.equal(diretorioPadrao({ env: { NORIA_SIMULADOR_DIR: '/x' } }), '/x');
+  assert.ok(diretorioPadrao({ env: {} }).endsWith('.noria-simulador'));
 });

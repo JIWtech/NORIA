@@ -130,8 +130,9 @@ async function principal() {
   let sessao = null;
   try {
     const arquivoEnv = path.join(raiz, '.env');
-    const conteudoEnv = fs.readFileSync(arquivoEnv, 'utf8');
     if (!args.semAtualizar) {
+      // Sem --sem-atualizar, o .env continua obrigatório para ler as credenciais do Supabase.
+      const conteudoEnv = fs.existsSync(arquivoEnv) ? fs.readFileSync(arquivoEnv, 'utf8') : '';
       const supabaseUrl = valorDoEnv(conteudoEnv, 'SUPABASE_URL');
       const chaveServico = valorDoEnv(conteudoEnv, 'SUPABASE_SERVICE_ROLE_KEY');
       if (!supabaseUrl || !chaveServico) throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente no .env (ou use --sem-atualizar)');

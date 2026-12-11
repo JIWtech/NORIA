@@ -18,8 +18,9 @@ const TABELAS_PERMITIDAS = new Set([
 // (max_tokens, maxOutputTokens) e nome de variável de ambiente (token_env) continuam na cópia.
 const CAMPO_DE_CREDENCIAL = /(secret|segredo|password|senha|api[_-]?key|service[_-]?role|authorization|bearer|credential)|(^|[_-])token$/i;
 
-function diretorioPadrao() {
-  return path.join(os.homedir(), '.noria-simulador');
+function diretorioPadrao({ env = process.env } = {}) {
+  const configurado = typeof env?.NORIA_SIMULADOR_DIR === 'string' ? env.NORIA_SIMULADOR_DIR.trim() : '';
+  return configurado || path.join(os.homedir(), '.noria-simulador');
 }
 
 function limparCredenciais(valor) {
