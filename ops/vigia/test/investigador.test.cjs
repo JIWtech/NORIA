@@ -643,11 +643,11 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
   }
 });
 
-test('instrucoes.md orienta uso do mapa de marcas no-ar/* e branch atual do pacote sem Mapa do sistema', () => {
+// O conteúdo do "Mapa do sistema" é conferido em instrucoes.test.cjs.
+test('instrucoes.md orienta uso do mapa de marcas no-ar/* e do branch atual do pacote', () => {
   const caminho = path.join(DIR_INVESTIGADOR, 'instrucoes.md');
   const conteudo = fs.readFileSync(caminho, 'utf8');
 
   assert.match(conteudo, /no-ar\/\*/);
   assert.match(conteudo, /branch atual/i);
-  assert.equal(/##\s*Mapa do sistema/i.test(conteudo), false);
 });
