@@ -52,7 +52,9 @@ Três peças, com poderes separados.
 - Chamado pelo vigia com o pacote do erro: `claude -p --model opus --effort high --permission-mode dontAsk --max-budget-usd <teto> --output-format json --json-schema <relatório>`.
 - Instruções do ciclo num arquivo próprio (`--append-system-prompt-file`), seguindo o fluxo de 04/12: separar decisão de negócio de erro real, reproduzir no simulador com o Gemini real dentro dos tetos (`SIM_MAX_CHAMADAS`), teste que falha antes, correção na fonte canônica, gerador, testes de regressão, `audit_anti_hardcode`.
 - Trabalha numa worktree criada a partir da marca do que está no ar (ver Marca do que está no ar) e commita num branch `vigia/<código>`. Não faz push.
-- Isolamento: sandbox ligado (`failIfUnavailable`), rede liberada só para a API da Anthropic, a do Gemini e o Supabase. Sem chave do n8n, sem Evolution, sem chave de serviço do Supabase.
+- Isolamento: sandbox ligado (`failIfUnavailable`), rede liberada só para a API da Anthropic e a do Gemini. Sem chave do n8n, sem Evolution, sem chave de serviço do Supabase. O sandbox não existe no Windows nativo: localmente o investigador é testado com um dublê, e a execução real dele só roda em Linux (WSL ou VPS).
+- Base da correção: parte da marca do workflow onde o erro aconteceu. Se a correção precisar mudar outro workflow cuja marca aponta para um commit diferente, ele não corrige: o relatório pede um humano.
+- No máximo 2 investigações por checagem; as demais assinaturas ficam para a próxima.
 - Não acessa o banco. O vigia entrega o pacote do caso (eventos da conversa, configuração do tenant, execução do n8n) e atualiza antes a cópia do simulador; o investigador roda o simulador com `--sem-atualizar`. A worktree dele não tem `.env`, e o sandbox bloqueia a leitura do `.env` do vigia. Ele recebe só o token do Claude e a `GEMINI_API_KEY` (a mesma do atendimento, por isso o simulador roda uma simulação por vez e dentro dos tetos).
 - Devolve um relatório estruturado: tenant, o que o cliente viu, causa, tipo (correção ou decisão de negócio), arquivos alterados, testes, resultado no Gemini real, workflows afetados, custo.
 
@@ -60,7 +62,9 @@ Três peças, com poderes separados.
 
 - Recebe as mensagens do grupo pelo webhook da instância Evolution do robô.
 - Aceita só `publicar <código>` e `recusar <código>` vindos dos números autorizados. Atenção: em grupos o WhatsApp pode mandar o participante como LID em vez do número; a lista de autorizados precisa casar os dois.
-- O código é aleatório, de uso único e vence em 24 h. Publica na ordem em que as correções foram preparadas.
+- O webhook exige um token próprio e só considera mensagens do grupo configurado.
+- O código é aleatório, de uso único e vence em 24 h; código vencido conta como recusado. Publica na ordem em que as correções foram preparadas.
+- Quando uma publicação muda a marca de um workflow que uma correção pendente também toca, essa correção fica desatualizada: o código antigo deixa de valer e ela volta ao investigador na checagem seguinte (refazer sobre a marca nova e rodar os testes), com código novo.
 - Ao aprovar: gera o build do branch, roda o `check` do `publish_noria_scoped.cjs` e recusa se o diff contra o que está no ar tiver mais que os workflows da correção. Depois: backup, `apply`, novo `check`, atualiza a marca do que está no ar, integra no `dev` e faz push. Conflito no `dev` não é resolvido pelo robô: vai para o grupo.
 - Responde no grupo com quem aprovou, versão antes e depois e como desfazer, e registra no documento de operação do dia.
 - É a única peça com a chave do n8n e o push no GitHub.
@@ -69,7 +73,18 @@ Três peças, com poderes separados.
 
 Hoje nada registra qual commit está publicado em cada workflow, e o `prod` do GitHub parou em 15/10. Toda publicação, manual ou do robô, passa a gravar uma tag por workflow (`no-ar/<slug-do-workflow>`) e a enviá-la ao GitHub. Antes de ligar o robô, um passo de arranque compara o que está no ar com os builds (`compare_live_workflows.cjs`) e cria as tags iniciais.
 
+### Ajuste no simulador
+
+Hoje o simulador sempre lê o `.env` da raiz (mesmo com `--sem-atualizar`) e guarda a cópia em `~/.noria-simulador`. Para o investigador rodar sem `.env`:
+
+- com `--sem-atualizar`, a `GEMINI_API_KEY` pode vir do ambiente quando não houver `.env`;
+- o diretório da cópia pode ser definido por variável de ambiente, para o vigia atualizar a cópia e o investigador lê-la.
+
+O comportamento atual, com `.env` e sem a variável, não muda.
+
 ### Relatório no grupo (exemplo)
+
+Telefones e nomes de clientes vão mascarados no relatório.
 
 ```
 🔎 NB Bronze · 2 ocorrências · 14:05
