@@ -83,7 +83,7 @@ Responda: publicar F7K2  ·  recusar F7K2
 
 ## Autorizações e mudanças de regra que dependem do João
 
-- Chave de API da Anthropic para o robô (conta no Console, paga por uso). O login da assinatura não é recomendado para uso automático em servidor.
+- Autenticação do Claude: na fase de testes, o plano do João via `claude setup-token` (token de 1 ano em `CLAUDE_CODE_OAUTH_TOKEN`, gerado e colado por ele na VPS; não usar `--bare`, que ignora esse token, nem deixar `ANTHROPIC_API_KEY` no ambiente, que tem precedência em `-p`). O consumo divide o limite com o uso interativo dele; quando o limite acabar, o vigia avisa no grupo e tenta na próxima janela. Se virar operação contínua, reavaliar a chave de API (paga por uso), já que a documentação descreve o login da assinatura para "uso comum".
 - Papel só de leitura no Supabase de produção (migração) e a dependência `pg` para usá-lo. Alternativa sem dependência: a definir na implementação, sem usar a chave de serviço.
 - Instância Evolution para o número do robô e o grupo da equipe; números dos três aprovadores. Tudo em variáveis de ambiente na VPS, fora do repositório.
 - Exceção registrada às regras do CLAUDE.md/AGENTS.md: o robô envia WhatsApp só para o grupo interno sem autorização a cada envio, e `publicar <código>` de um número autorizado vale como a autorização explícita da publicação.
