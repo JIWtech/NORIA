@@ -150,6 +150,11 @@ function criarDubleEstado(inicial = {}) {
       registrarCusto,
       custoDoDia,
       gerarCodigo,
+      // Conversas não precisam de dublê: as funções reais só mexem no objeto recebido.
+      registrarConversa: estadoReal.registrarConversa,
+      vincularMensagemRobo: estadoReal.vincularMensagemRobo,
+      listarConversasParaLimpar: estadoReal.listarConversasParaLimpar,
+      encerrarConversa: estadoReal.encerrarConversa,
     },
     lerDisco: () => structuredClone(disco),
     falharProximaGravacao: (erro) => {
@@ -498,6 +503,103 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.equal(estadoFinal.correcoes[0].branch, 'vigia/20261211-1405-1');
     assert.equal(estadoFinal.correcoes[0].base, 'aaaa1111');
     assert.match(ctx.mensagens[0].texto, /Responda: publicar /);
+  });
+
+  it('investigação ok mantém a worktree e registra a conversa com sessionId', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:conversa');
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => ({
+        ok: true,
+        relatorio: criarRelatorioValido({ tenant: 'nb_bronze', branch: params.branch }),
+        custoUsd: 1,
+        sessionId: 'sess-1',
+      }),
+    });
+    ctx.deps.whatsapp.enviarTexto = async (grupoJid, texto) => {
+      ctx.mensagens.push({ grupoJid, texto });
+      return { id: 'MSG-1' };
+    };
+
+    await executarChecagem(ctx.deps);
+
+    assert.equal(ctx.worktreesLimpas.length, 0);
+    const disco = ctx.dubleEstado.lerDisco();
+    const codigo = disco.correcoes[0].codigo;
+    const conversa = disco.conversas[codigo];
+    assert.equal(conversa.tipo, 'caso');
+    assert.equal(conversa.sessionId, 'sess-1');
+    assert.equal(conversa.codigo, codigo);
+    assert.equal(conversa.branch, 'vigia/20261211-1405-1');
+    assert.equal(conversa.base, 'aaaa1111');
+    assert.equal(conversa.tenant, 'nb_bronze');
+    assert.match(conversa.worktree, /vigia_20261211-1405-1$/);
+    // A resposta ao relatório leva à conversa.
+    assert.equal(disco.mensagensRobo['MSG-1'].conversaId, codigo);
+  });
+
+  it('rodada começa liberando worktrees de conversas vencidas', async () => {
+    const removidas = [];
+    const ctx = criarDepsBase({ removerWorktree: async (c) => { removidas.push(c); } });
+    await ctx.deps.estado.atualizarEstado(ctx.deps.estadoArquivo, (est) => {
+      estadoReal.registrarConversa(est, {
+        id: 'caso:vigia/velho', tipo: 'caso', sessionId: 's', worktree: '/wt/velho',
+        branch: 'vigia/velho', base: 'b', tenant: 't', agora: new Date('2026-12-09T10:00:00.000Z'),
+      });
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(removidas, ['/wt/velho']);
+    assert.equal(ctx.dubleEstado.lerDisco().conversas['caso:vigia/velho'].encerrada, 'vencida');
+  });
+
+  it('caso sem correção abre conversa pelo branch', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:sem_acao');
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async () => ({
+        ok: true,
+        relatorio: criarRelatorioValido({
+          tenant: 'nb_bronze', tipo: 'sem_acao', correcao_resumo: null, arquivos: [], workflows: [], branch: null,
+        }),
+        custoUsd: 1,
+        sessionId: 'sess-2',
+      }),
+    });
+    await executarChecagem(ctx.deps);
+    const disco = ctx.dubleEstado.lerDisco();
+    assert.equal(disco.correcoes.length, 0);
+    assert.equal(disco.conversas['caso:vigia/20261211-1405-1'].codigo, null);
+  });
+
+  it('investigação sem sessionId ou com falha remove a worktree', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:falha');
+    const falha = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async () => ({ ok: false, motivo: 'falha', detalhe: 'x' }),
+    });
+    await executarChecagem(falha.deps);
+    assert.equal(falha.worktreesLimpas.length, 1);
+
+    const semSessao = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+    });
+    await executarChecagem(semSessao.deps);
+    assert.equal(semSessao.worktreesLimpas.length, 1);
+    assert.deepEqual(semSessao.dubleEstado.lerDisco().conversas || {}, {});
   });
 
   it('correção criada guarda o commit resolvido do branch', async () => {

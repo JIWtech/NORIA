@@ -408,6 +408,19 @@ function montarDependencias(env = process.env, opcoes = {}) {
       });
       return investigarImpl({ chamada, timeoutMs });
     },
+    // Remove a worktree de uma conversa encerrada; só aceita pastas dentro de worktreesDir.
+    removerWorktree: async (caminho) => {
+      const raiz = path.resolve(worktreesDir);
+      const alvo = path.resolve(String(caminho || ''));
+      if (!alvo.startsWith(raiz + path.sep)) {
+        throw new Error('worktree fora da pasta de worktrees do vigia');
+      }
+      try {
+        git(['worktree', 'remove', '--force', alvo]);
+      } finally {
+        fsImpl.rmSync(alvo, { recursive: true, force: true });
+      }
+    },
     resolverCommit: async (branch) => {
       const refBranch = validarRefGit(branch, 'branch');
       return git(['rev-parse', `${refBranch}^{commit}`]).trim();
