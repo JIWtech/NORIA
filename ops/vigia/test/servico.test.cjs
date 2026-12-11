@@ -1,0 +1,327 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+const {
+  PORTA_PADRAO,
+  ATRASO_INICIAL_MS,
+  INTERVALO_CHECAGEM_MS,
+  lerPorta,
+  normalizarAmbienteServico,
+  criarAgendador,
+  iniciarServico,
+} = require('../servico.cjs');
+
+// Relógio falso determinístico para testar timers encadeados sem esperar tempo real.
+function criarRelogioFalso() {
+  let agoraMs = 0;
+  let proximoId = 1;
+  const tarefas = new Map();
+
+  function setTimeoutImpl(fn, atrasoMs) {
+    const id = proximoId;
+    proximoId += 1;
+    tarefas.set(id, { id, fn, disparaEm: agoraMs + atrasoMs, atrasoMs });
+    return id;
+  }
+
+  function clearTimeoutImpl(id) {
+    tarefas.delete(id);
+  }
+
+  async function avancar(ms) {
+    agoraMs += ms;
+    while (true) {
+      const prontas = Array.from(tarefas.values())
+        .filter((item) => item.disparaEm <= agoraMs)
+        .sort((a, b) => a.disparaEm - b.disparaEm || a.id - b.id);
+      if (prontas.length === 0) break;
+      const proxima = prontas[0];
+      tarefas.delete(proxima.id);
+      proxima.fn();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  return {
+    setTimeoutImpl,
+    clearTimeoutImpl,
+    avancar,
+    pendentes: () => Array.from(tarefas.values()),
+  };
+}
+
+function requisitarPost({ porta, caminho, corpo }) {
+  return new Promise((resolve, reject) => {
+    const texto = JSON.stringify(corpo);
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: porta,
+        path: caminho,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(texto),
+          Connection: 'close',
+        },
+      },
+      (res) => {
+        const pedacos = [];
+        res.on('data', (chunk) => pedacos.push(chunk));
+        res.on('end', () => {
+          resolve({ status: res.statusCode, corpo: Buffer.concat(pedacos).toString('utf8') });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.write(texto);
+    req.end();
+  });
+}
+
+test('constantes padrão seguem especificação (porta 8787, atraso inicial 1 min, intervalo 45 min)', () => {
+  assert.equal(PORTA_PADRAO, 8787);
+  assert.equal(ATRASO_INICIAL_MS, 60 * 1000);
+  assert.equal(INTERVALO_CHECAGEM_MS, 45 * 60 * 1000);
+});
+
+test('lerPorta usa 8787 por padrão, aceita NORIA_VIGIA_PORTA e rejeita porta inválida', () => {
+  assert.equal(lerPorta({}), 8787);
+  assert.equal(lerPorta({ NORIA_VIGIA_PORTA: '9090' }), 9090);
+  assert.throws(() => lerPorta({ NORIA_VIGIA_PORTA: 'abc' }), /NORIA_VIGIA_PORTA/);
+  assert.throws(() => lerPorta({ NORIA_VIGIA_PORTA: '0' }), /NORIA_VIGIA_PORTA/);
+  assert.throws(() => lerPorta({ NORIA_VIGIA_PORTA: '70000' }), /NORIA_VIGIA_PORTA/);
+});
+
+test('normalizarAmbienteServico propaga NORIA_VIGIA_REPO para NORIA_VIGIA_REPO_DIR sem sobrescrever', () => {
+  const comRepo = normalizarAmbienteServico({ NORIA_VIGIA_REPO: '/dados/repo' });
+  assert.equal(comRepo.NORIA_VIGIA_REPO, '/dados/repo');
+  assert.equal(comRepo.NORIA_VIGIA_REPO_DIR, '/dados/repo');
+
+  const comAmbos = normalizarAmbienteServico({
+    NORIA_VIGIA_REPO: '/dados/repo',
+    NORIA_VIGIA_REPO_DIR: '/custom/dir',
+  });
+  assert.equal(comAmbos.NORIA_VIGIA_REPO_DIR, '/custom/dir');
+});
+
+test('criarAgendador agenda primeira checagem após 1 min e encadeia próximas a cada 45 min', async () => {
+  const relogio = criarRelogioFalso();
+  let execucoes = 0;
+
+  const agendador = criarAgendador({
+    executarChecagem: async () => {
+      execucoes += 1;
+      return { investigados: 0, novos: 0, avisos: 0 };
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+
+  agendador.iniciar();
+  assert.equal(execucoes, 0);
+  assert.equal(relogio.pendentes().length, 1);
+  assert.equal(relogio.pendentes()[0].atrasoMs, 60 * 1000);
+
+  await relogio.avancar(59 * 1000);
+  assert.equal(execucoes, 0);
+
+  await relogio.avancar(1000);
+  assert.equal(execucoes, 1);
+  assert.equal(relogio.pendentes().length, 1);
+  assert.equal(relogio.pendentes()[0].atrasoMs, 45 * 60 * 1000);
+
+  await relogio.avancar(44 * 60 * 1000);
+  assert.equal(execucoes, 1);
+
+  await relogio.avancar(60 * 1000);
+  assert.equal(execucoes, 2);
+  assert.equal(relogio.pendentes().length, 1);
+  assert.equal(relogio.pendentes()[0].atrasoMs, 45 * 60 * 1000);
+
+  await agendador.parar();
+  assert.equal(relogio.pendentes().length, 0);
+});
+
+test('criarAgendador nunca sobrepõe execuções quando a checagem demora mais que o intervalo', async () => {
+  const relogio = criarRelogioFalso();
+  let execucoes = 0;
+  let liberarPrimeira;
+
+  const agendador = criarAgendador({
+    executarChecagem: async () => {
+      execucoes += 1;
+      if (execucoes === 1) {
+        await new Promise((resolve) => {
+          liberarPrimeira = resolve;
+        });
+      }
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+
+  agendador.iniciar();
+  await relogio.avancar(60 * 1000);
+  assert.equal(execucoes, 1);
+  // Nenhum timer pendente enquanto a rodada atual ainda está executando.
+  assert.equal(relogio.pendentes().length, 0);
+
+  // Avança 2 horas enquanto a primeira ainda roda: não dispara segunda.
+  await relogio.avancar(120 * 60 * 1000);
+  assert.equal(execucoes, 1);
+
+  liberarPrimeira();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // Somente após terminar a primeira, agenda a próxima para daqui 45 min.
+  assert.equal(relogio.pendentes().length, 1);
+  assert.equal(relogio.pendentes()[0].atrasoMs, 45 * 60 * 1000);
+
+  await relogio.avancar(45 * 60 * 1000);
+  assert.equal(execucoes, 2);
+
+  await agendador.parar();
+});
+
+test('criarAgendador continua agendando após erro na checagem e reporta em aoErro', async () => {
+  const relogio = criarRelogioFalso();
+  const erros = [];
+  let tentativas = 0;
+
+  const agendador = criarAgendador({
+    executarChecagem: async () => {
+      tentativas += 1;
+      if (tentativas === 1) throw new Error('falha temporária no supabase');
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    aoLog: () => {},
+    aoErro: (erro) => erros.push(erro),
+  });
+
+  agendador.iniciar();
+  await relogio.avancar(60 * 1000);
+  assert.equal(tentativas, 1);
+  assert.equal(erros.length, 1);
+  assert.match(erros[0].message, /falha temporária/);
+
+  await relogio.avancar(45 * 60 * 1000);
+  assert.equal(tentativas, 2);
+
+  await agendador.parar();
+});
+
+test('iniciarServico sobe o publicador na porta configurada, responde webhook e desliga limpo em SIGTERM', async () => {
+  const relogio = criarRelogioFalso();
+  const sinais = new Map();
+  const recebidos = [];
+  let checagens = 0;
+
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-servico-123' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: () => async (payload) => {
+      recebidos.push(payload);
+    },
+    executarChecagemImpl: async () => {
+      checagens += 1;
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    registrarSinal: (sinal, fn) => sinais.set(sinal, fn),
+    removerSinal: (sinal) => sinais.delete(sinal),
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+
+  try {
+    assert.equal(sinais.has('SIGTERM'), true);
+    assert.equal(relogio.pendentes().length, 1);
+    assert.equal(relogio.pendentes()[0].atrasoMs, 60 * 1000);
+
+    const { port } = servico.servidor.address();
+    const resOk = await requisitarPost({
+      porta: port,
+      caminho: '/webhook/tok-servico-123',
+      corpo: { evento: 'teste' },
+    });
+    assert.equal(resOk.status, 202);
+
+    const res404 = await requisitarPost({
+      porta: port,
+      caminho: '/webhook/errado',
+      corpo: { evento: 'teste' },
+    });
+    assert.equal(res404.status, 404);
+
+    // Simula SIGTERM recebido do Easypanel.
+    const aoSigterm = sinais.get('SIGTERM');
+    await aoSigterm();
+
+    assert.equal(relogio.pendentes().length, 0);
+    assert.equal(servico.servidor.listening, false);
+
+    // Avançar relógio depois do SIGTERM não dispara checagem.
+    await relogio.avancar(60 * 60 * 1000);
+    assert.equal(checagens, 0);
+    assert.deepEqual(recebidos, [{ evento: 'teste' }]);
+  } finally {
+    await servico.desligar();
+  }
+});
+
+test('desligamento em SIGTERM aguarda checagem em andamento concluir sem agendar nova rodada', async () => {
+  const relogio = criarRelogioFalso();
+  const sinais = new Map();
+  let liberarChecagem;
+  let concluiuChecagem = false;
+  let desligou = false;
+
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-sigterm' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: () => async () => {},
+    executarChecagemImpl: async () => {
+      await new Promise((resolve) => {
+        liberarChecagem = resolve;
+      });
+      concluiuChecagem = true;
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    registrarSinal: (sinal, fn) => sinais.set(sinal, fn),
+    removerSinal: (sinal) => sinais.delete(sinal),
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+
+  // Dispara a primeira checagem (1 min).
+  await relogio.avancar(60 * 1000);
+  assert.equal(concluiuChecagem, false);
+
+  // Envia SIGTERM enquanto a checagem está em andamento.
+  const promessaDesligar = sinais.get('SIGTERM')().then(() => {
+    desligou = true;
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(desligou, false);
+
+  liberarChecagem();
+  await promessaDesligar;
+
+  assert.equal(concluiuChecagem, true);
+  assert.equal(desligou, true);
+  assert.equal(relogio.pendentes().length, 0);
+  assert.equal(servico.servidor.listening, false);
+});
