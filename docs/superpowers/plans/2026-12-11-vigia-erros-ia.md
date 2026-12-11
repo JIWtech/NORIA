@@ -148,7 +148,7 @@
 **Arquivos:** criar `ops/vigia/publicador.cjs`, `ops/vigia/lib/publicacao.cjs`; testes `ops/vigia/test/publicador.test.cjs`, `ops/vigia/test/publicacao.test.cjs`.
 
 **Interfaces:**
-- Consome: `lerComando`, `decidirCorrecao`, `marcarDesatualizadas`, `gravarMarca`, `formatarAviso`.
+- Consome: `lerComando`, `decidirCorrecao` (`publicar` deixa a correção `aprovada`), `concluirPublicacao(estado, { codigo, ok, etapa, agora })` (registra `publicada` ou `falhou`), `marcarDesatualizadas`, `gravarMarca`, `formatarAviso`.
 - Produz: `publicarCorrecao(correcao, deps) -> Promise<{ ok, etapa?, antes?, depois? }>` — etapas em ordem: build no branch → `check` → recusa se o diff tiver workflows fora de `correcao.workflows` → backup → `apply` → `check` → `gravarMarca` → acrescenta em `docs/operations/vigia_publicacoes.md` uma linha (data UTC, código, tenant, workflows, versão antes/depois, quem aprovou, rollback) num commit próprio → merge em `dev` (conflito = `{ ok: false, etapa: 'conflito_dev' }`, já publicado) → push de `dev` e das tags. `deps.rodar(comando, args)` injetável.
 - Produz: `criarServidor({ token, aoComando }) -> http.Server` — `POST /webhook/<token>`; token errado → 404; corpo inválido → 400; sempre responde rápido e processa o comando em fila (um por vez).
 
