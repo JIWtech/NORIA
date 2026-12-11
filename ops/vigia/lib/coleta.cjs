@@ -46,6 +46,16 @@ function extrairInstanteExecucao(execucao) {
   );
 }
 
+function ordenarExecucoesPorInstanteCrescente(execucoes) {
+  return [...execucoes].sort((a, b) => {
+    const dataA = extrairInstanteExecucao(a);
+    const dataB = extrairInstanteExecucao(b);
+    const msA = dataA ? dataA.getTime() : Infinity;
+    const msB = dataB ? dataB.getTime() : Infinity;
+    return msA - msB;
+  });
+}
+
 function maiorData(itens, extrairData) {
   let maiorMs = -Infinity;
   for (const item of itens) {
@@ -250,11 +260,15 @@ function criarClienteN8n({
       cursor = proximoCursor;
     }
 
+    // Ordena por instante crescente antes de fatiar os 50 detalhes,
+    // evitando que a marca d'água pule execuções mais antigas.
+    const novasOrdenadas = ordenarExecucoesPorInstanteCrescente(novas);
+
     // Busca detalhes apenas das execuções novas, uma por vez, respeitando o teto por chamada
     const resultado = [];
     let detalhesBuscados = 0;
 
-    for (const execucao of novas) {
+    for (const execucao of novasOrdenadas) {
       if (detalhesBuscados >= MAX_DETALHES_N8N || execucao?.id == null) {
         resultado.push({ ...execucao, data: null });
         continue;
@@ -394,8 +408,9 @@ function calcularTruncamento({ eventosBrutos, filaBruta, execucoesBrutas }) {
     if (ultimo) ultimosDasTruncadas.push(ultimo);
   }
   if (n8nTruncado) {
+    const ordenadas = ordenarExecucoesPorInstanteCrescente(execucoesComId);
     const ultimo = maiorData(
-      execucoesComId.slice(0, MAX_DETALHES_N8N),
+      ordenadas.slice(0, MAX_DETALHES_N8N),
       extrairInstanteExecucao,
     );
     if (ultimo) ultimosDasTruncadas.push(ultimo);

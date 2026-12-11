@@ -91,29 +91,132 @@ function lerEsquemaJson(caminhoEsquema, fsImpl) {
   return JSON.stringify(esquema);
 }
 
-// Clona o settings base incluindo o diretório do vigia em sandbox.filesystem.denyRead.
-function montarSettingsComVigiaHome(settingsBase, vigiaHome) {
+function adicionarUnico(lista, valor) {
+  if (typeof valor !== 'string') return;
+  const limpo = valor.trim();
+  if (limpo && !lista.includes(limpo)) {
+    lista.push(limpo);
+  }
+}
+
+function normalizarDiretorioRegra(caminho) {
+  return String(caminho).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+// Descobre o git-common-dir da worktree (arquivo .git + commondir ou diretório .git).
+function resolverGitCommonDirDaWorktree(worktree, fsImpl) {
+  const caminhoGit = path.join(worktree, '.git');
+  let info;
+  try {
+    info = fsImpl.statSync(caminhoGit);
+  } catch {
+    return null;
+  }
+
+  if (info.isDirectory()) {
+    return path.resolve(caminhoGit);
+  }
+  if (!info.isFile()) {
+    return null;
+  }
+
+  let conteudoGit;
+  try {
+    conteudoGit = fsImpl.readFileSync(caminhoGit, 'utf8');
+  } catch {
+    return null;
+  }
+
+  const match = /^\s*gitdir:\s*(.+?)\s*$/m.exec(conteudoGit);
+  if (!match || !match[1]) return null;
+  const gitDir = path.resolve(worktree, match[1].trim());
+
+  const caminhoCommonDir = path.join(gitDir, 'commondir');
+  try {
+    const commonBruto = fsImpl.readFileSync(caminhoCommonDir, 'utf8').trim();
+    if (commonBruto) {
+      return path.resolve(gitDir, commonBruto);
+    }
+  } catch {
+    // Sem commondir: o próprio gitDir é o diretório comum.
+  }
+  return gitDir;
+}
+
+function resolverRepoDir({ repoDir, env, gitCommonDir }) {
+  if (typeof repoDir === 'string' && repoDir.trim() !== '') {
+    return repoDir.trim();
+  }
+  if (env && typeof env.NORIA_VIGIA_REPO === 'string' && env.NORIA_VIGIA_REPO.trim() !== '') {
+    return env.NORIA_VIGIA_REPO.trim();
+  }
+  if (env && typeof env.NORIA_VIGIA_REPO_DIR === 'string' && env.NORIA_VIGIA_REPO_DIR.trim() !== '') {
+    return env.NORIA_VIGIA_REPO_DIR.trim();
+  }
+  if (typeof gitCommonDir === 'string' && gitCommonDir.trim() !== '') {
+    const normalizado = normalizarDiretorioRegra(gitCommonDir);
+    if (path.posix.basename(normalizado) === '.git') {
+      const pai = path.posix.dirname(normalizado);
+      if (pai && pai !== '.') return pai;
+    }
+  }
+  return '';
+}
+
+// Clona o settings base aplicando regras dinâmicas de leitura negada e escrita permitida.
+function montarSettingsIsolado(
+  settingsBase,
+  { vigiaHome, repoDir, simuladorDir, gitCommonDir },
+) {
   const copia = JSON.parse(JSON.stringify(settingsBase));
+  copia.permissions =
+    copia.permissions && typeof copia.permissions === 'object' ? copia.permissions : {};
   copia.sandbox = copia.sandbox && typeof copia.sandbox === 'object' ? copia.sandbox : {};
   copia.sandbox.filesystem =
     copia.sandbox.filesystem && typeof copia.sandbox.filesystem === 'object'
       ? copia.sandbox.filesystem
       : {};
 
-  const existentes = Array.isArray(copia.sandbox.filesystem.denyRead)
+  const denyPerms = Array.isArray(copia.permissions.deny)
+    ? copia.permissions.deny.filter((item) => typeof item === 'string' && item.trim() !== '')
+    : [];
+  const denyRead = Array.isArray(copia.sandbox.filesystem.denyRead)
     ? copia.sandbox.filesystem.denyRead.filter((item) => typeof item === 'string' && item.trim() !== '')
     : [];
+  const allowWrite = Array.isArray(copia.sandbox.filesystem.allowWrite)
+    ? copia.sandbox.filesystem.allowWrite.filter((item) => typeof item === 'string' && item.trim() !== '')
+    : [];
 
-  if (!existentes.includes(vigiaHome)) {
-    existentes.push(vigiaHome);
+  adicionarUnico(denyPerms, 'Read(/proc/**)');
+  adicionarUnico(denyRead, '/proc');
+  adicionarUnico(denyRead, vigiaHome);
+
+  if (typeof repoDir === 'string' && repoDir.trim() !== '') {
+    const dirLocal = `${normalizarDiretorioRegra(repoDir)}/.local`;
+    adicionarUnico(denyPerms, `Read(${dirLocal}/**)`);
+    adicionarUnico(denyRead, dirLocal);
   }
-  copia.sandbox.filesystem.denyRead = existentes;
+
+  adicionarUnico(allowWrite, simuladorDir);
+  adicionarUnico(allowWrite, gitCommonDir);
+
+  copia.permissions.deny = denyPerms;
+  copia.sandbox.filesystem.denyRead = denyRead;
+  copia.sandbox.filesystem.allowWrite = allowWrite;
   return copia;
 }
 
-// Gera settings temporário fora da worktree quando NORIA_VIGIA_HOME é informado.
-function prepararArquivoSettings({ worktree, vigiaHome, tempDir, fsImpl }) {
-  if (!vigiaHome) {
+// Gera settings temporário fora da worktree quando há caminhos dinâmicos de isolamento.
+function prepararArquivoSettings({
+  worktree,
+  vigiaHome,
+  repoDir,
+  simuladorDir,
+  gitCommonDir,
+  tempDir,
+  fsImpl,
+}) {
+  if (!vigiaHome && !repoDir && !simuladorDir && !gitCommonDir) {
     return {
       caminhoSettings: CAMINHO_SETTINGS_BASE,
       limpar: () => {},
@@ -132,7 +235,12 @@ function prepararArquivoSettings({ worktree, vigiaHome, tempDir, fsImpl }) {
     throw new Error('Arquivo base de settings do investigador inválido.');
   }
 
-  const settingsGerado = montarSettingsComVigiaHome(settingsBase, vigiaHome);
+  const settingsGerado = montarSettingsIsolado(settingsBase, {
+    vigiaHome,
+    repoDir,
+    simuladorDir,
+    gitCommonDir,
+  });
   const dirTemporario = fsImpl.mkdtempSync(path.join(dirBaseTemp, 'noria-vigia-settings-'));
   const caminhoTemporario = path.join(dirTemporario, 'settings.json');
   fsImpl.writeFileSync(caminhoTemporario, `${JSON.stringify(settingsGerado, null, 2)}\n`, {
@@ -218,8 +326,11 @@ function montarChamada({
   env = process.env,
   simMaxChamadas,
   vigiaHome,
+  repoDir,
+  gitCommonDir,
   tempDir,
   fsImpl = fs,
+  resolverGitCommonDir = resolverGitCommonDirDaWorktree,
 } = {}) {
   if (typeof worktree !== 'string' || worktree.trim() === '') {
     throw new Error('worktree obrigatório para montar chamada do investigador');
@@ -232,16 +343,35 @@ function montarChamada({
   }
 
   const esquemaJson = lerEsquemaJson(CAMINHO_ESQUEMA, fsImpl);
+  const envFiltrado = filtrarAmbiente(env, { simuladorDir, simMaxChamadas });
   const dirVigiaBruto =
     typeof vigiaHome === 'string' && vigiaHome.trim() !== ''
       ? vigiaHome.trim()
       : env && typeof env.NORIA_VIGIA_HOME === 'string'
         ? env.NORIA_VIGIA_HOME.trim()
         : '';
+  const gitCommonDirEfetivo =
+    typeof gitCommonDir === 'string' && gitCommonDir.trim() !== ''
+      ? gitCommonDir.trim()
+      : (typeof resolverGitCommonDir === 'function'
+          ? resolverGitCommonDir(worktree, fsImpl)
+          : null) || '';
+  const repoDirEfetivo = resolverRepoDir({
+    repoDir,
+    env,
+    gitCommonDir: gitCommonDirEfetivo,
+  });
+  const simuladorDirEfetivo =
+    typeof envFiltrado.NORIA_SIMULADOR_DIR === 'string'
+      ? envFiltrado.NORIA_SIMULADOR_DIR.trim()
+      : '';
 
   const { caminhoSettings, limpar } = prepararArquivoSettings({
     worktree,
     vigiaHome: dirVigiaBruto,
+    repoDir: repoDirEfetivo,
+    simuladorDir: simuladorDirEfetivo,
+    gitCommonDir: gitCommonDirEfetivo,
     tempDir,
     fsImpl,
   });
@@ -279,7 +409,7 @@ function montarChamada({
   return {
     comando: 'claude',
     args,
-    env: filtrarAmbiente(env, { simuladorDir, simMaxChamadas }),
+    env: envFiltrado,
     cwd: worktree,
     limpar,
   };

@@ -223,7 +223,7 @@ describe('criarClienteN8n', () => {
     );
     assert.equal(
       chamadas[2].url,
-      'https://n8n.exemplo.com/api/v1/executions/103?includeData=true',
+      'https://n8n.exemplo.com/api/v1/executions/101?includeData=true',
     );
     assert.equal(
       chamadas[3].url,
@@ -231,16 +231,16 @@ describe('criarClienteN8n', () => {
     );
     assert.equal(
       chamadas[4].url,
-      'https://n8n.exemplo.com/api/v1/executions/101?includeData=true',
+      'https://n8n.exemplo.com/api/v1/executions/103?includeData=true',
     );
     assert.ok(!chamadas.some((c) => c.url.includes('/executions/100')));
     assert.equal(maxDetalhesEmVoo, 1);
     assert.equal(chamadas[0].opcoes.headers['X-N8N-API-KEY'], 'chave-n8n-xyz');
     assert.deepEqual(
       execucoes.map((e) => e.id),
-      ['103', '102', '101'],
+      ['101', '102', '103'],
     );
-    assert.equal(execucoes[0].data.resultError.message, 'Erro na execução 103');
+    assert.equal(execucoes[0].data.resultError.message, 'Erro na execução 101');
   });
 
   test('limita busca de detalhes no n8n a 50 execuções e mantém as demais sem detalhe', async () => {
@@ -374,7 +374,7 @@ describe('criarClienteN8n', () => {
     assert.equal(paginaAtual, 1);
     assert.deepEqual(
       execucoes.map((e) => e.id),
-      ['exec-stopped-depois', 'exec-sem-stopped'],
+      ['exec-sem-stopped', 'exec-stopped-depois'],
     );
     assert.ok(!chamadas.some((c) => c.url.includes('cursor-ignorado')));
 
@@ -1069,6 +1069,120 @@ describe('coletarErros', () => {
     });
     assert.equal(ambosTruncados.truncado, true);
     assert.deepEqual(ambosTruncados.ateQuando, new Date(desde.getTime() + 50 * 1000));
+  });
+
+  test('n8n com mais de 50 erros em ordem decrescente da API ordena crescente antes de fatiar e recupera o restante depois', async () => {
+    const desde = new Date('2026-12-11T13:00:00.000Z');
+    // Ordem real da API do n8n: do mais novo (exec-55, +55s) para o mais antigo (exec-1, +1s).
+    const listaDecrescente = Array.from({ length: 55 }, (_, indice) => {
+      const numero = 55 - indice;
+      return {
+        id: `exec-${numero}`,
+        workflowId: 'wf-core',
+        stoppedAt: new Date(desde.getTime() + numero * 1000).toISOString(),
+      };
+    });
+
+    const detalhesBuscados = [];
+    const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/api/v1/executions?')) {
+        if (url.includes('cursor=p2')) {
+          return { body: { data: listaDecrescente.slice(30), nextCursor: null } };
+        }
+        return { body: { data: listaDecrescente.slice(0, 30), nextCursor: 'p2' } };
+      }
+
+      const matchDetalhe = url.match(/\/api\/v1\/executions\/([^?]+)\?includeData=true$/);
+      if (matchDetalhe) {
+        const id = decodeURIComponent(matchDetalhe[1]);
+        detalhesBuscados.push(id);
+        const origem = listaDecrescente.find((e) => e.id === id);
+        return {
+          body: {
+            ...origem,
+            data: {
+              resultError: {
+                message: `Erro ${id}`,
+                node: { name: 'Compositor' },
+              },
+            },
+          },
+        };
+      }
+      return { status: 404, ok: false, body: 'nao encontrado' };
+    });
+
+    const n8n = criarClienteN8n({
+      baseUrl: 'https://n8n.exemplo.com',
+      chave: 'chave-n8n',
+      fetchImpl,
+    });
+    const supabaseVazio = {
+      async select(tabela) {
+        if (tabela === 'tenants') return [];
+        return [];
+      },
+    };
+
+    const primeiraRodada = await coletarErros({ supabase: supabaseVazio, n8n, desde });
+
+    assert.equal(primeiraRodada.truncado, true);
+    // Marca d'água na 50ª execução mais antiga (+50s), não na mais nova (+55s).
+    assert.deepEqual(primeiraRodada.ateQuando, new Date(desde.getTime() + 50 * 1000));
+    assert.equal(detalhesBuscados.length, 50);
+    assert.equal(detalhesBuscados[0], 'exec-1');
+    assert.equal(detalhesBuscados[49], 'exec-50');
+    assert.ok(!detalhesBuscados.includes('exec-51'));
+    assert.ok(!detalhesBuscados.includes('exec-55'));
+
+    const oc1 = primeiraRodada.ocorrencias.find((o) => o.execucaoId === 'exec-1');
+    const oc50 = primeiraRodada.ocorrencias.find((o) => o.execucaoId === 'exec-50');
+    const oc55 = primeiraRodada.ocorrencias.find((o) => o.execucaoId === 'exec-55');
+    assert.equal(oc1.assinatura, 'n8n:wf-core:Compositor:Erro exec-1');
+    assert.equal(oc50.assinatura, 'n8n:wf-core:Compositor:Erro exec-50');
+    assert.equal(oc55.assinatura, 'n8n:wf-core:desconhecido:erro_sem_mensagem');
+
+    // Segunda rodada a partir de ateQuando (+50s) recupera exec-51..exec-55 com detalhe.
+    detalhesBuscados.length = 0;
+    const segundaRodada = await coletarErros({
+      supabase: supabaseVazio,
+      n8n,
+      desde: primeiraRodada.ateQuando,
+    });
+
+    assert.equal(segundaRodada.truncado, false);
+    assert.equal(segundaRodada.ateQuando, null);
+    assert.deepEqual(detalhesBuscados, ['exec-51', 'exec-52', 'exec-53', 'exec-54', 'exec-55']);
+    assert.equal(segundaRodada.ocorrencias.length, 5);
+    assert.equal(
+      segundaRodada.ocorrencias.find((o) => o.execucaoId === 'exec-55').assinatura,
+      'n8n:wf-core:Compositor:Erro exec-55',
+    );
+  });
+
+  test('coletarErros calcula ateQuando na 50ª execução mais antiga mesmo com cliente n8n devolvendo lista decrescente', async () => {
+    const desde = new Date('2026-12-11T13:00:00.000Z');
+    const execucoesDecrescentes = Array.from({ length: 55 }, (_, indice) => {
+      const numero = 55 - indice;
+      return {
+        id: `exec-${numero}`,
+        workflowId: 'wf-core',
+        stoppedAt: new Date(desde.getTime() + numero * 1000).toISOString(),
+        data: null,
+      };
+    });
+
+    const supabaseVazio = { select: async () => [] };
+    const { truncado, ateQuando } = await coletarErros({
+      supabase: supabaseVazio,
+      n8n: { execucoesComErro: async () => execucoesDecrescentes },
+      desde,
+    });
+
+    assert.equal(truncado, true);
+    assert.deepEqual(ateQuando, new Date(desde.getTime() + 50 * 1000));
+    // Garante que a lista recebida do cliente não foi mutada no lugar.
+    assert.equal(execucoesDecrescentes[0].id, 'exec-55');
   });
 });
 

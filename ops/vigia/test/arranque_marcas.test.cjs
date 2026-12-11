@@ -151,6 +151,166 @@ test('planejarMarcas rejeita headCommit ausente ou vazio', () => {
   );
 });
 
+test('planejarMarcas envia para divergentes quando conexões diferem mesmo com jsCode igual', () => {
+  const nos = [
+    { id: 'n1', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: {} },
+    { id: 'n2', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+  ];
+
+  const plano = planejarMarcas({
+    live: [
+      {
+        id: 'wf-conn-diff',
+        nodes: nos,
+        connections: {
+          Webhook: { main: [[{ node: 'Motor', type: 'main', index: 0 }]] },
+        },
+      },
+      {
+        id: 'wf-conn-active',
+        nodes: nos,
+        connections: {
+          Webhook: { main: [[{ node: 'Motor', type: 'main', index: 0 }]] },
+        },
+        activeVersion: {
+          nodes: nos,
+          connections: {
+            Webhook: { main: [[{ node: 'OutroNo', type: 'main', index: 0 }]] },
+          },
+        },
+      },
+    ],
+    builds: {
+      'wf-conn-diff': {
+        nodes: nos,
+        connections: {
+          Webhook: { main: [[{ node: 'Motor', type: 'main', index: 1 }]] },
+        },
+      },
+      'wf-conn-active': {
+        nodes: nos,
+        connections: {
+          Webhook: { main: [[{ node: 'Motor', type: 'main', index: 0 }]] },
+        },
+      },
+    },
+    headCommit: 'c0ffee1',
+  });
+
+  assert.deepEqual(plano, {
+    criar: [],
+    divergentes: ['wf-conn-diff', 'wf-conn-active'],
+  });
+});
+
+test('planejarMarcas envia para divergentes quando a lista de nós difere mesmo em nós sem jsCode', () => {
+  const plano = planejarMarcas({
+    live: [
+      {
+        id: 'wf-no-extra',
+        nodes: [
+          { id: 'n1', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+          { id: 'n2', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: {} },
+          { id: 'n3', name: 'SetExtra', type: 'n8n-nodes-base.set', parameters: {} },
+        ],
+        connections: {},
+      },
+    ],
+    builds: {
+      'wf-no-extra': {
+        nodes: [
+          { id: 'n1', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+          { id: 'n2', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: {} },
+        ],
+        connections: {},
+      },
+    },
+    headCommit: 'c0ffee2',
+  });
+
+  assert.deepEqual(plano, {
+    criar: [],
+    divergentes: ['wf-no-extra'],
+  });
+});
+
+test('planejarMarcas envia para divergentes quando nome ou tipo de um nó difere', () => {
+  const plano = planejarMarcas({
+    live: [
+      {
+        id: 'wf-nome-diff',
+        nodes: [
+          { id: 'n1', name: 'MotorRenomeado', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+        ],
+        connections: {},
+      },
+      {
+        id: 'wf-tipo-diff',
+        nodes: [
+          { id: 'n1', name: 'Motor', type: 'n8n-nodes-base.function', parameters: { jsCode: 'return 1;' } },
+        ],
+        connections: {},
+      },
+    ],
+    builds: {
+      'wf-nome-diff': {
+        nodes: [
+          { id: 'n1', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+        ],
+        connections: {},
+      },
+      'wf-tipo-diff': {
+        nodes: [
+          { id: 'n1', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+        ],
+        connections: {},
+      },
+    },
+    headCommit: 'c0ffee3',
+  });
+
+  assert.deepEqual(plano, {
+    criar: [],
+    divergentes: ['wf-nome-diff', 'wf-tipo-diff'],
+  });
+});
+
+test('planejarMarcas cria marca quando nós, nomes, tipos, conexões e jsCode batem independente da ordem', () => {
+  const plano = planejarMarcas({
+    live: [
+      {
+        id: 'wf-ok',
+        nodes: [
+          { id: 'n2', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;\r\n' } },
+          { id: 'n1', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: { path: 'x' } },
+        ],
+        connections: {
+          Motor: { main: [] },
+          Webhook: { main: [[{ index: 0, node: 'Motor', type: 'main' }]] },
+        },
+      },
+    ],
+    builds: {
+      'wf-ok': {
+        nodes: [
+          { id: 'n1', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: { path: 'y' } },
+          { id: 'n2', name: 'Motor', type: 'n8n-nodes-base.code', parameters: { jsCode: 'return 1;' } },
+        ],
+        connections: {
+          Webhook: { main: [[{ node: 'Motor', type: 'main', index: 0 }]] },
+          Motor: { main: [] },
+        },
+      },
+    },
+    headCommit: 'c0ffee4',
+  });
+
+  assert.deepEqual(plano, {
+    criar: [{ workflowId: 'wf-ok', commit: 'c0ffee4' }],
+    divergentes: [],
+  });
+});
+
 test('criarClienteN8nLeitura usa apenas GET com X-N8N-API-KEY, devolve null em 404 e oculta segredo em erro', async () => {
   const chamadas = [];
   const segredo = 'n8n_segredo_super_confidencial';

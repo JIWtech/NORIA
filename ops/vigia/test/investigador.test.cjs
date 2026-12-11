@@ -71,6 +71,7 @@ test('montarChamada não inclui variáveis proibidas mesmo que estejam em proces
     N8N_API_KEY: 'n8n-proibida',
     EVOLUTION_BASE_URL: 'https://evo.exemplo',
     EVOLUTION_API_KEY: 'evo-proibida',
+    NORIA_VIGIA_REPO: '/dados/repo',
     VARIAVEL_QUALQUER: 'nao-deve-vazar',
   };
 
@@ -82,47 +83,56 @@ test('montarChamada não inclui variáveis proibidas mesmo que estejam em proces
     env: ambienteComSegredos,
   });
 
-  assert.deepEqual(Object.keys(chamada.env).sort(), [
-    'CLAUDE_CODE_OAUTH_TOKEN',
-    'GEMINI_API_KEY',
-    'HOME',
-    'NORIA_SIMULADOR_DIR',
-    'PATH',
-    'SIM_MAX_CHAMADAS',
-  ]);
-  assert.equal(chamada.env.NORIA_SIMULADOR_DIR, '/srv/simulador');
-  assert.equal(chamada.env.SIM_MAX_CHAMADAS, '4');
-  assert.equal(chamada.env.ANTHROPIC_API_KEY, undefined);
-  assert.equal(chamada.env.SUPABASE_SERVICE_ROLE_KEY, undefined);
-  assert.equal(chamada.env.N8N_API_KEY, undefined);
-  assert.equal(chamada.env.EVOLUTION_API_KEY, undefined);
+  try {
+    assert.deepEqual(Object.keys(chamada.env).sort(), [
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'GEMINI_API_KEY',
+      'HOME',
+      'NORIA_SIMULADOR_DIR',
+      'PATH',
+      'SIM_MAX_CHAMADAS',
+    ]);
+    assert.equal(chamada.env.NORIA_SIMULADOR_DIR, '/srv/simulador');
+    assert.equal(chamada.env.SIM_MAX_CHAMADAS, '4');
+    assert.equal(chamada.env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(chamada.env.SUPABASE_SERVICE_ROLE_KEY, undefined);
+    assert.equal(chamada.env.N8N_API_KEY, undefined);
+    assert.equal(chamada.env.EVOLUTION_API_KEY, undefined);
+    assert.equal(chamada.env.NORIA_VIGIA_REPO, undefined);
+  } finally {
+    chamada.limpar();
+  }
 });
 
 test('montarChamada inclui --effort high, flags obrigatórias e não inclui --bare', () => {
-  const chamada = chamadaBase();
+  const chamada = chamadaBase({ simuladorDir: '' });
 
-  assert.equal(chamada.comando, 'claude');
-  assert.equal(chamada.cwd, '/tmp/worktree-f7k2');
-  assert.equal(chamada.args[0], '-p');
-  assert.match(chamada.args[1], /\/tmp\/pacote-f7k2\.json/);
-  assert.equal(chamada.args.includes('--bare'), false);
+  try {
+    assert.equal(chamada.comando, 'claude');
+    assert.equal(chamada.cwd, '/tmp/worktree-f7k2');
+    assert.equal(chamada.args[0], '-p');
+    assert.match(chamada.args[1], /\/tmp\/pacote-f7k2\.json/);
+    assert.equal(chamada.args.includes('--bare'), false);
 
-  assert.equal(valorFlag(chamada.args, '--model'), 'opus');
-  assert.equal(valorFlag(chamada.args, '--effort'), 'high');
-  assert.equal(valorFlag(chamada.args, '--permission-mode'), 'dontAsk');
-  assert.equal(valorFlag(chamada.args, '--permission-prompts'), 'none');
-  assert.equal(valorFlag(chamada.args, '--settings'), path.join(DIR_INVESTIGADOR, 'settings.json'));
-  assert.equal(
-    valorFlag(chamada.args, '--append-system-prompt-file'),
-    path.join(DIR_INVESTIGADOR, 'instrucoes.md'),
-  );
-  assert.equal(valorFlag(chamada.args, '--max-budget-usd'), '2.5');
-  assert.equal(valorFlag(chamada.args, '--output-format'), 'json');
+    assert.equal(valorFlag(chamada.args, '--model'), 'opus');
+    assert.equal(valorFlag(chamada.args, '--effort'), 'high');
+    assert.equal(valorFlag(chamada.args, '--permission-mode'), 'dontAsk');
+    assert.equal(valorFlag(chamada.args, '--permission-prompts'), 'none');
+    assert.equal(valorFlag(chamada.args, '--settings'), path.join(DIR_INVESTIGADOR, 'settings.json'));
+    assert.equal(
+      valorFlag(chamada.args, '--append-system-prompt-file'),
+      path.join(DIR_INVESTIGADOR, 'instrucoes.md'),
+    );
+    assert.equal(valorFlag(chamada.args, '--max-budget-usd'), '2.5');
+    assert.equal(valorFlag(chamada.args, '--output-format'), 'json');
 
-  const esquemaTexto = valorFlag(chamada.args, '--json-schema');
-  const esquema = JSON.parse(esquemaTexto);
-  assert.equal(esquema.type, 'object');
-  assert.equal(typeof esquema.properties, 'object');
+    const esquemaTexto = valorFlag(chamada.args, '--json-schema');
+    const esquema = JSON.parse(esquemaTexto);
+    assert.equal(esquema.type, 'object');
+    assert.equal(typeof esquema.properties, 'object');
+  } finally {
+    chamada.limpar();
+  }
 });
 
 function assertForaDe(caminho, diretorioBase) {
@@ -138,18 +148,22 @@ test('montarChamada usa caminhos absolutos fora da worktree e passa esquema como
   const worktree = path.join(os.tmpdir(), 'worktree-isolada-r1d');
   const chamada = chamadaBase({ worktree });
 
-  const caminhoSettings = valorFlag(chamada.args, '--settings');
-  const caminhoInstrucoes = valorFlag(chamada.args, '--append-system-prompt-file');
-  const esquemaTexto = valorFlag(chamada.args, '--json-schema');
+  try {
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    const caminhoInstrucoes = valorFlag(chamada.args, '--append-system-prompt-file');
+    const esquemaTexto = valorFlag(chamada.args, '--json-schema');
 
-  assert.equal(path.isAbsolute(caminhoSettings), true);
-  assert.equal(path.isAbsolute(caminhoInstrucoes), true);
-  assertForaDe(caminhoSettings, worktree);
-  assertForaDe(caminhoInstrucoes, worktree);
-  assert.equal(esquemaTexto.endsWith('.json'), false);
-  assert.doesNotThrow(() => JSON.parse(esquemaTexto));
-  assert.match(chamada.args[1], /no-ar\/\*/);
-  assert.match(chamada.args[1], /branch/i);
+    assert.equal(path.isAbsolute(caminhoSettings), true);
+    assert.equal(path.isAbsolute(caminhoInstrucoes), true);
+    assertForaDe(caminhoSettings, worktree);
+    assertForaDe(caminhoInstrucoes, worktree);
+    assert.equal(esquemaTexto.endsWith('.json'), false);
+    assert.doesNotThrow(() => JSON.parse(esquemaTexto));
+    assert.match(chamada.args[1], /no-ar\/\*/);
+    assert.match(chamada.args[1], /branch/i);
+  } finally {
+    chamada.limpar();
+  }
 });
 
 test('montarChamada gera settings temporário fora da worktree com NORIA_VIGIA_HOME em sandbox.filesystem.denyRead', () => {
@@ -207,6 +221,159 @@ test('montarChamada gera settings temporário fora da worktree com NORIA_VIGIA_H
         }),
       /fora da worktree/i,
     );
+  } finally {
+    if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
+});
+
+test('montarChamada nega Read(/proc/**) e Read(<repoDir>/.local/**) em permissions.deny e sandbox.filesystem.denyRead', () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-r2c-deny-'));
+  const worktree = path.join(dirBaseTemp, 'worktree-caso');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+
+  let chamada;
+  try {
+    chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r2c.json',
+      tetoUsd: 3,
+      simuladorDir: '/tmp/simulador',
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: '/home/vigia',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-ok',
+        GEMINI_API_KEY: 'gemini-key-ok',
+        NORIA_VIGIA_HOME: '/dados/vigia',
+        NORIA_VIGIA_REPO: '/dados/repo/',
+      },
+    });
+
+    assert.equal(chamada.env.NORIA_VIGIA_REPO, undefined);
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    const gerado = JSON.parse(fs.readFileSync(caminhoSettings, 'utf8'));
+
+    assert.ok(gerado.permissions.deny.includes('Read(/proc/**)'));
+    assert.ok(gerado.permissions.deny.includes('Read(/dados/repo/.local/**)'));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes('/proc'));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes('/dados/repo/.local'));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes('/dados/vigia'));
+  } finally {
+    if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
+});
+
+test('montarChamada inclui NORIA_SIMULADOR_DIR e git-common-dir da worktree em sandbox.filesystem.allowWrite', () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-r2c-write-'));
+  const repoDir = path.join(dirBaseTemp, 'repo');
+  const gitCommonDir = path.join(repoDir, '.git');
+  const gitWorktreeDir = path.join(gitCommonDir, 'worktrees', 'caso-1');
+  const worktree = path.join(dirBaseTemp, 'worktrees', 'caso-1');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+
+  fs.mkdirSync(gitWorktreeDir, { recursive: true });
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+  fs.writeFileSync(path.join(gitWorktreeDir, 'commondir'), '../..\n', 'utf8');
+  fs.writeFileSync(path.join(worktree, '.git'), `gitdir: ${gitWorktreeDir}\n`, 'utf8');
+
+  let chamada;
+  try {
+    chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r2c.json',
+      tetoUsd: 3,
+      simuladorDir: '/tmp/noria-simulador',
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: '/home/vigia',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-ok',
+        GEMINI_API_KEY: 'gemini-key-ok',
+      },
+    });
+
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    assertForaDe(caminhoSettings, worktree);
+    const gerado = JSON.parse(fs.readFileSync(caminhoSettings, 'utf8'));
+
+    assert.ok(Array.isArray(gerado.sandbox.filesystem.allowWrite));
+    assert.ok(gerado.sandbox.filesystem.allowWrite.includes('/tmp/noria-simulador'));
+    assert.ok(gerado.sandbox.filesystem.allowWrite.includes(path.resolve(gitCommonDir)));
+
+    const dirLocalEsperado = `${path.resolve(repoDir).replace(/\\/g, '/')}/.local`;
+    assert.ok(gerado.permissions.deny.includes(`Read(${dirLocalEsperado}/**)`));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes(dirLocalEsperado));
+  } finally {
+    if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
+});
+
+test('montarChamada aceita gitCommonDir explícito e NORIA_SIMULADOR_DIR via env em sandbox.filesystem.allowWrite', () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-r2c-explicit-'));
+  const worktree = path.join(dirBaseTemp, 'worktree-sem-git');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+
+  let chamada;
+  try {
+    chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r2c.json',
+      tetoUsd: 3,
+      gitCommonDir: '/dados/repo/.git',
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: '/home/vigia',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-ok',
+        GEMINI_API_KEY: 'gemini-key-ok',
+        NORIA_SIMULADOR_DIR: '/var/cache/simulador',
+      },
+    });
+
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    const gerado = JSON.parse(fs.readFileSync(caminhoSettings, 'utf8'));
+
+    assert.ok(gerado.sandbox.filesystem.allowWrite.includes('/var/cache/simulador'));
+    assert.ok(gerado.sandbox.filesystem.allowWrite.includes('/dados/repo/.git'));
+    assert.ok(gerado.permissions.deny.includes('Read(/dados/repo/.local/**)'));
+    assert.ok(gerado.sandbox.filesystem.denyRead.includes('/dados/repo/.local'));
+  } finally {
+    if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
+    fs.rmSync(dirBaseTemp, { recursive: true, force: true });
+  }
+});
+
+test('montarChamada detecta .git diretório direto na worktree para sandbox.filesystem.allowWrite', () => {
+  const dirBaseTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'teste-vigia-r2c-gitdir-'));
+  const worktree = path.join(dirBaseTemp, 'repo-direto');
+  const pastaGit = path.join(worktree, '.git');
+  const tempSettings = path.join(dirBaseTemp, 'temp-settings');
+  fs.mkdirSync(pastaGit, { recursive: true });
+  fs.mkdirSync(tempSettings, { recursive: true });
+
+  let chamada;
+  try {
+    chamada = montarChamada({
+      worktree,
+      pacoteArquivo: '/tmp/pacote-r2c.json',
+      tetoUsd: 2,
+      tempDir: tempSettings,
+      env: {
+        PATH: '/usr/bin:/bin',
+      },
+    });
+
+    const caminhoSettings = valorFlag(chamada.args, '--settings');
+    const gerado = JSON.parse(fs.readFileSync(caminhoSettings, 'utf8'));
+    assert.ok(gerado.sandbox.filesystem.allowWrite.includes(path.resolve(pastaGit)));
   } finally {
     if (chamada && typeof chamada.limpar === 'function') chamada.limpar();
     fs.rmSync(dirBaseTemp, { recursive: true, force: true });
@@ -612,9 +779,12 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
     'generativelanguage.googleapis.com',
   ]);
   assert.ok(Array.isArray(settings.sandbox.filesystem.denyRead));
+  assert.ok(settings.sandbox.filesystem.denyRead.includes('/proc'));
+  assert.ok(Array.isArray(settings.sandbox.filesystem.allowWrite));
 
   assert.ok(settings.permissions.deny.includes('Read(**/.env)'));
   assert.ok(settings.permissions.deny.includes('Read(**/.env.*)'));
+  assert.ok(settings.permissions.deny.includes('Read(/proc/**)'));
   assert.ok(settings.permissions.deny.includes('Bash(git push *)'));
   assert.ok(settings.permissions.deny.includes('Bash(node scripts/publish*)'));
   assert.ok(settings.permissions.deny.includes('Bash(curl *)'));

@@ -21,18 +21,30 @@ function exigirEnv(env, nome) {
   return valor.trim();
 }
 
-// Extrai mapa { [idOuNomeDoNo]: jsCodeNormalizado } para comparação estável dos nós de código.
-function extrairMapaJsCode(nodes) {
+function resumirNoParaComparacao(node) {
+  const temJsCode = typeof node.parameters?.jsCode === 'string';
+  return {
+    id: node.id ?? null,
+    name: node.name ?? null,
+    type: node.type ?? null,
+    jsCode: temJsCode ? normalize(node.parameters.jsCode) : null,
+  };
+}
+
+// Extrai estrutura estável de todos os nós (id, nome, tipo e jsCode normalizado), independente da ordem.
+function extrairEstruturaNos(nodes) {
   if (!Array.isArray(nodes)) return null;
   const mapa = {};
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
-    if (!node || typeof node !== 'object') continue;
-    if (typeof node.parameters?.jsCode !== 'string') continue;
+    if (!node || typeof node !== 'object') return null;
     const chave = node.id || node.name || `idx:${i}`;
-    mapa[chave] = normalize(node.parameters.jsCode);
+    const chaveUnica = Object.prototype.hasOwnProperty.call(mapa, chave)
+      ? `${chave}#${i}`
+      : chave;
+    mapa[chaveUnica] = resumirNoParaComparacao(node);
   }
-  return mapa;
+  return { total: nodes.length, nos: mapa };
 }
 
 function obterNosLive(workflowLive) {
@@ -41,6 +53,30 @@ function obterNosLive(workflowLive) {
     return workflowLive.activeVersion.nodes;
   }
   return Array.isArray(workflowLive.nodes) ? workflowLive.nodes : null;
+}
+
+function obterConexoesLive(workflowLive) {
+  if (!workflowLive || typeof workflowLive !== 'object') return null;
+  if (workflowLive.activeVersion && workflowLive.activeVersion.connections !== undefined) {
+    return workflowLive.activeVersion.connections ?? {};
+  }
+  return workflowLive.connections ?? {};
+}
+
+function obterConexoesBuild(workflowBuild) {
+  if (!workflowBuild || typeof workflowBuild !== 'object') return null;
+  return workflowBuild.connections ?? {};
+}
+
+function workflowsCompativeis(itemLive, itemBuild) {
+  const nosLive = extrairEstruturaNos(obterNosLive(itemLive));
+  const nosBuild = extrairEstruturaNos(itemBuild?.nodes);
+  if (!nosLive || !nosBuild) return false;
+  if (!equal(nosLive, nosBuild)) return false;
+
+  const conexoesLive = obterConexoesLive(itemLive);
+  const conexoesBuild = obterConexoesBuild(itemBuild);
+  return equal(conexoesLive, conexoesBuild);
 }
 
 // Compara workflows live do n8n com builds locais e decide quais recebem marca no-ar/<workflowId>.
@@ -69,9 +105,7 @@ function planejarMarcas({ live, builds, headCommit } = {}) {
       continue;
     }
 
-    const mapaLive = extrairMapaJsCode(obterNosLive(itemLive));
-    const mapaBuild = extrairMapaJsCode(itemBuild.nodes);
-    if (mapaLive && mapaBuild && equal(mapaLive, mapaBuild)) {
+    if (workflowsCompativeis(itemLive, itemBuild)) {
       criar.push({ workflowId, commit });
     } else {
       divergentes.push(workflowId);

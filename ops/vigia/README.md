@@ -33,7 +33,7 @@ Configure dois mounts persistentes no serviço:
 | `vigia-repo` | `/dados/repo` | Clone git do repositório NORIA (branches `vigia/*`, tags `no-ar/*`, backups de deploy em `.local/deploy_backups`) |
 | `vigia-home` | `/dados/vigia` | Estado local (`estado.json`, travas `.lock`) e chave SSH de deploy (em `/dados/vigia/ssh`). O sandbox do investigador bloqueia leitura deste diretório. |
 
-> A cópia do simulador (`NORIA_SIMULADOR_DIR`) deve ficar **fora** de `/dados/vigia` (o padrão em `/tmp` ou `/home/vigia/.noria-simulador` já funciona, pois o investigador precisa lê-la).
+> A cópia do simulador (`NORIA_SIMULADOR_DIR`) deve ficar **fora** de `/dados/vigia` (o padrão em `~/.noria-simulador` já funciona, pois o investigador precisa ler e gravar nela via `sandbox.filesystem.allowWrite`).
 
 ---
 
@@ -64,11 +64,11 @@ Configure dois mounts persistentes no serviço:
 | `EVOLUTION_BASE_URL` | Sim | URL base da Evolution API (preferir rede interna, ex.: `http://auton8n_evolution:8080`). |
 | `EVOLUTION_API_KEY` | Sim | API key da Evolution API. |
 | `EVOLUTION_INSTANCE` | Sim | Nome da instância Evolution dedicada ao número do robô. |
-| `NORIA_VIGIA_GRUPO_JID` | Sim | JID do grupo interno da equipe (ex.: `120363000000000000@g.us`). |
+| `NORIA_VIGIA_GRUPO_JID` | Sim | JID do grupo interno da equipe (ex.: `120363000000000000@g.us`). O `vigia.cjs` também aceita o alias legado `VIGIA_GRUPO_JID`. |
 | `NORIA_VIGIA_AUTORIZADOS` | Sim | Lista separada por vírgula dos telefones (com DDI/DDD) e/ou LIDs dos aprovadores (ex.: `5511900000001,5511900000002,123456789012345@lid`). Nunca commitar números reais no repositório. |
 | `NORIA_VIGIA_WEBHOOK_TOKEN` | Sim | Segredo aleatório longo (ex.: `openssl rand -hex 24`) exigido na rota `POST /webhook/<token>`. |
 
-### Tetos, diretórios e rede
+### Tetos, diretórios, caminhos e rede
 
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
@@ -76,10 +76,17 @@ Configure dois mounts persistentes no serviço:
 | `NORIA_VIGIA_TETO_DIA_USD` | Não | `20` | Teto diário (USD, dia UTC); ao atingir, envia aviso no grupo e pausa novas investigações até o dia seguinte. |
 | `SIM_MAX_CHAMADAS` | Não | `5` | Máximo de chamadas ao Gemini real por simulação do investigador. |
 | `NORIA_VIGIA_TIMEOUT_MS` | Não | `3000000` | Tempo limite por investigação em ms (padrão: 50 min). |
-| `NORIA_VIGIA_HOME` | Não | `/dados/vigia` | Diretório persistente do estado local (`estado.json` e travas). |
-| `NORIA_VIGIA_REPO` | Não | `/dados/repo` | Clone persistente do repositório (`servico.cjs` propaga automaticamente para `NORIA_VIGIA_REPO_DIR`). |
-| `NORIA_VIGIA_PORTA` | Não | `8787` | Porta HTTP do publicador. |
-| `NORIA_VIGIA_HOST` | Não | `0.0.0.0` | Interface de escuta do publicador dentro do contêiner. |
+| `NORIA_VIGIA_HOME` | Não | `/dados/vigia` | Diretório persistente do estado local (`estado.json` e travas); fora do contêiner, padrão `~/.noria-vigia`. Leitura negada no sandbox do investigador. |
+| `NORIA_VIGIA_REPO` | Não | `/dados/repo` | Clone persistente do repositório NORIA. Também usado para bloquear leitura de `<repoDir>/.local/**` pelo investigador. |
+| `NORIA_VIGIA_REPO_DIR` | Não | valor de `NORIA_VIGIA_REPO` | Alias legado de `NORIA_VIGIA_REPO` (propagado automaticamente por `servico.cjs`). |
+| `NORIA_VIGIA_PACOTES_DIR` | Não | `<tmpdir>/noria-vigia-pacotes` | Diretório dos pacotes temporários de caso passados ao investigador (deve ficar fora de `NORIA_VIGIA_HOME`). |
+| `NORIA_VIGIA_WORKTREES_DIR` | Não | `<tmpdir>/noria-vigia-worktrees` | Diretório base das worktrees temporárias criadas para investigação (deve ficar fora de `NORIA_VIGIA_HOME`). |
+| `NORIA_VIGIA_ESTADO_ARQUIVO` | Não | `<NORIA_VIGIA_HOME>/estado.json` | Caminho do arquivo JSON de estado local. |
+| `NORIA_VIGIA_TRAVA_ESTADO` | Não | `<NORIA_VIGIA_ESTADO_ARQUIVO>.lock` | Caminho do arquivo de trava curta usado para serializar leitura/gravação do estado local. |
+| `NORIA_SIMULADOR_DIR` | Não | `~/.noria-simulador` | Diretório da cópia local do simulador (atualizada pelo vigia e liberada em `sandbox.filesystem.allowWrite` para o investigador; deve ficar fora de `NORIA_VIGIA_HOME`). |
+| `NORIA_VIGIA_WORKFLOW_BASE` | Não | — | Opcional; ID de workflow padrão caso usado para consultar uma marca base fixa. |
+| `NORIA_VIGIA_PORTA` | Não | `8787` | Porta HTTP do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `3088`). |
+| `NORIA_VIGIA_HOST` | Não | `0.0.0.0` | Interface de escuta do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `127.0.0.1`). |
 | `GIT_SSH_COMMAND` | Recomendada | — | `ssh -i /dados/vigia/ssh/id_ed25519 -o UserKnownHostsFile=/dados/vigia/ssh/known_hosts -o IdentitiesOnly=yes` para usar a deploy key persistida no volume. |
 
 ---
@@ -109,6 +116,8 @@ npm --prefix /dados/repo/app ci
 ```
 
 > **Nota sobre `n8n/workflows/`:** os exports `n8n/workflows/*--<id>.json` são ignorados pelo git e servem de molde para `scripts/build_noria_workflows.cjs`. Após o clone novo em `/dados/repo`, copie os arquivos atuais de `n8n/workflows/` para `/dados/repo/n8n/workflows/` antes do passo de arranque.
+>
+> **Sem o clone inicial:** se o serviço subir antes do clone existir em `/dados/repo` (sem `/dados/repo/.git`), o processo não derruba o contêiner: o vigia apenas pula cada rodada agendada com log claro até o repositório estar clonado.
 
 ---
 
@@ -138,8 +147,8 @@ node /opt/noria/ops/vigia/arranque_marcas.cjs
 ```
 
 2. **Confira o plano impresso:**
-   - **Marcas a criar:** workflows cujo `jsCode` normalizado no n8n bate exatamente com o build do `HEAD`.
-   - **Divergentes:** workflows que diferem do `HEAD` (ou não existem no n8n). Eles **não** ganham marca até serem reconciliados manualmente.
+   - **Marcas a criar:** workflows cujo `jsCode` normalizado, conexões, lista de nós e nome/tipo de cada nó no n8n batem exatamente com o build do `HEAD`.
+   - **Divergentes:** workflows que diferem do `HEAD` em qualquer um desses pontos (ou não existem no n8n). Eles **não** ganham marca até serem reconciliados manualmente.
 3. **Criar as tags localmente:**
 
 ```bash
@@ -156,15 +165,23 @@ git push origin 'refs/tags/no-ar/*'
 
 ## 7. Teste de fumaça (Claude Code + sandbox)
 
-Ainda no terminal do contêiner, valide que a autenticação e o sandbox (`bubblewrap` + `socat`) sobem corretamente antes de confiar na primeira rodada agendada:
+Ainda no terminal do contêiner, valide que a autenticação, o ambiente mínimo (`env -i`) e o sandbox (`bubblewrap` + `socat`) sobem corretamente — incluindo escrita em `NORIA_SIMULADOR_DIR` e commit dentro de uma worktree (`git-common-dir` liberado em `sandbox.filesystem.allowWrite`) — antes de confiar na primeira rodada agendada:
 
 ```bash
 # 1. Confirmar que ANTHROPIC_API_KEY não está definida
 env | grep -i ANTHROPIC || echo "OK: ANTHROPIC_API_KEY ausente"
 
-# 2. Testar claude -p com o settings do investigador (sandbox.enabled + failIfUnavailable)
+# 2. Testar claude -p com env -i (somente variáveis mínimas, sem segredos do serviço)
+#    e com o settings gerado pelo investigador
 cd /dados/repo
-claude -p "Responda apenas OK" \
+env -i \
+  PATH="$PATH" \
+  HOME="$HOME" \
+  CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
+  GEMINI_API_KEY="$GEMINI_API_KEY" \
+  NORIA_SIMULADOR_DIR="${NORIA_SIMULADOR_DIR:-$HOME/.noria-simulador}" \
+  SIM_MAX_CHAMADAS="${SIM_MAX_CHAMADAS:-5}" \
+  claude -p "Responda apenas OK" \
   --model opus \
   --effort high \
   --permission-mode dontAsk \
@@ -172,7 +189,55 @@ claude -p "Responda apenas OK" \
   --settings /opt/noria/ops/vigia/investigador/settings.json \
   --max-budget-usd 0.5 \
   --output-format json
+
+# 3. Confirmar no Linux escrita no sandbox em NORIA_SIMULADOR_DIR e git-common-dir (commit na worktree)
+WT_FUMACA=$(mktemp -d /tmp/vigia-fumaca-wt-XXXXXX)
+git -C /dados/repo worktree add -b vigia/teste-fumaca "$WT_FUMACA" HEAD
+SETTINGS_FUMACA=$(node -e '
+  const { montarChamada } = require("/opt/noria/ops/vigia/lib/investigador.cjs");
+  const chamada = montarChamada({
+    worktree: process.argv[1],
+    pacoteArquivo: "/tmp/pacote-fumaca.json",
+    tetoUsd: 0.5,
+    simuladorDir: process.env.NORIA_SIMULADOR_DIR || `${process.env.HOME}/.noria-simulador`,
+    vigiaHome: process.env.NORIA_VIGIA_HOME || "/dados/vigia",
+    repoDir: process.env.NORIA_VIGIA_REPO || "/dados/repo",
+    env: process.env,
+  });
+  process.stdout.write(chamada.args[chamada.args.indexOf("--settings") + 1]);
+' "$WT_FUMACA")
+(
+  cd "$WT_FUMACA"
+  env -i \
+    PATH="$PATH" \
+    HOME="$HOME" \
+    CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
+    GEMINI_API_KEY="$GEMINI_API_KEY" \
+    NORIA_SIMULADOR_DIR="${NORIA_SIMULADOR_DIR:-$HOME/.noria-simulador}" \
+    SIM_MAX_CHAMADAS="${SIM_MAX_CHAMADAS:-5}" \
+    claude -p "Teste dois pontos no sandbox e responda OK: (1) crie e remova um arquivo temporario em \$NORIA_SIMULADOR_DIR via node; (2) faca git commit --allow-empty -m 'chore: teste fumaca sandbox'." \
+    --model opus \
+    --effort high \
+    --permission-mode dontAsk \
+    --permission-prompts none \
+    --settings "$SETTINGS_FUMACA" \
+    --max-budget-usd 0.5 \
+    --output-format json
+)
+rm -rf "$(dirname "$SETTINGS_FUMACA")"
+git -C /dados/repo worktree remove --force "$WT_FUMACA"
+git -C /dados/repo branch -D vigia/teste-fumaca
 ```
+
+### Isolamento do investigador e risco residual
+
+O arquivo de settings gerado em tempo de execução por `montarChamada` aplica:
+
+- **Leitura negada:** `Read(**/.env)`, `Read(**/.env.*)`, `Read(/proc/**)` e `Read(<repoDir>/.local/**)` em `permissions.deny`; `/proc`, `<repoDir>/.local` e `NORIA_VIGIA_HOME` em `sandbox.filesystem.denyRead`.
+- **Escrita permitida fora da worktree:** apenas `NORIA_SIMULADOR_DIR` e o `git-common-dir` (ex.: `/dados/repo/.git`), necessários para o simulador e para o `git commit` dentro da worktree.
+- **Ambiente mínimo:** apenas `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`, `NORIA_SIMULADOR_DIR` e `SIM_MAX_CHAMADAS` (nunca chaves do Supabase, n8n, Evolution ou `ANTHROPIC_API_KEY`).
+
+> **Risco residual conhecido:** o investigador roda sob o **mesmo usuário Linux (`vigia`)** do serviço principal (`servico.cjs`). Embora `Read(/proc/**)`, `Read(<repoDir>/.local/**)` e `NORIA_VIGIA_HOME` fiquem negados pelo Claude Code e pelo sandbox `bubblewrap`, processos do mesmo UID compartilham a fronteira de usuário do kernel. **Medida recomendada para depois:** executar o investigador sob um **UID Linux separado** (sem permissão de leitura nos arquivos do usuário do serviço).
 
 ### Se o `bubblewrap` (`bwrap`) falhar no contêiner
 
