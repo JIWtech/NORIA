@@ -154,6 +154,24 @@ O relatório termina com uma linha: "Responda esta mensagem para conversar sobre
    - Um semáforo de arquivo em `NORIA_VIGIA_HOME` limita a dois os processos `claude -p` simultâneos, somando investigações, ajustes e perguntas. As perguntas têm prioridade na fila, para não esperarem atrás de uma investigação de 50 minutos.
    - Antes de cada chamada, o teto da chamada é reservado no custo do dia. Ao terminar, a reserva é trocada pelo custo real. Assim, chamadas em paralelo não estouram o teto diário.
 
+## Mensagens enquanto a IA trabalha (pedido do João)
+
+O `claude -p` não recebe entrada no meio de uma execução. Por isso, o que chega enquanto a IA trabalha segue três regras:
+
+1. **Fila com confirmação.** A mensagem entra na fila da conversa e o robô confirma na hora, sem IA, citando a mensagem: "📝 anotado, <Nome>. Entra quando eu terminar". Quando a execução acaba, todas as mensagens acumuladas vão numa única chamada, em ordem e com o nome de cada autor.
+2. **`parar`.** Uma mensagem de um aprovador, dentro da conversa, cujo texto inteiro seja `parar`, `para` ou `cancela` (sem diferenciar maiúsculas) é reconhecida pelo serviço sem IA.
+   - O serviço encerra o processo `claude` em andamento daquela conversa, com o grupo de processos inteiro.
+   - Se era um ajuste, a correção antiga volta a `pendente`, conforme a decisão 1, e os commits parciais do ajuste ficam no branch e são ignorados, porque a correção aponta para o SHA antigo.
+   - O robô confirma: "⏹️ parei".
+   - As mensagens que estavam na fila seguem normalmente. Um texto mais longo, como "para, não é isso", é uma mensagem comum: entra na fila e a IA interpreta.
+3. **Pergunta em paralelo durante um ajuste.** Enquanto um ajuste roda num caso, uma mensagem nova desse caso é respondida numa cópia da sessão.
+   - A cópia é aberta com `claude -p --resume <sessão> --fork-session --effort low`, no modo pergunta (só leitura e sem Gemini), na mesma worktree.
+   - A cópia conhece a conversa até o início do ajuste, não o que ele está mudando. Por isso a resposta começa com "(enquanto ajusto)".
+   - Se a resposta da cópia pedir `ajustar`, o pedido entra na fila para depois do ajuste atual. Nunca roda um segundo ajuste em paralelo.
+   - O que foi perguntado e respondido na cópia entra como resumo, com autor, pergunta e resposta, no começo da próxima chamada da sessão principal, para a conversa não perder o fio.
+   - A cópia conta no limite de 2 processos `claude` e tem prioridade, como as perguntas.
+   - Se o limite estiver ocupado por duas execuções longas, a mensagem espera na fila com a confirmação "📝 anotado".
+
 ## O que fica para quem implementar
 
 - Onde guardar o mapa entre mensagens do robô e conversas: no `estado.json`, com expiração.
