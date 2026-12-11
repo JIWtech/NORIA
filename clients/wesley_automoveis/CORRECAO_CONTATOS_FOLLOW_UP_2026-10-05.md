@@ -50,7 +50,7 @@ Nao ha retroatividade: ativar nao dispara para todas as conversas antigas. Nao f
 
 ## Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/guias/production_deploy_checklist.md).
 
 ## Easypanel
 

@@ -94,7 +94,7 @@ O adaptador escolhe o motor pela `conversation_capability` e pela rota do tenant
   - **Seleção:** pela mesma identidade do roteador (tenant, slug `ic_salon`, instância `ic_saloon`).
   - **Cenários:** `clients/ic_saloon/simulador/cenarios.json`, com `pasta` em `tenants.cjs` porque o slug difere da pasta. `SIM_DETALHE=1` mostra cada chamada ao Gemini.
   - **Banco em memória:** passou a aceitar `not.`, `in` com aspas e `metadata->>campo`. A cópia agora traz o `name` do tenant, que entra no prompt.
-  - **Rodada real:** 11 cenários. Achou 6 problemas no Salon, já corrigidos; o registro está em `docs/operations/salon_simulacao_gemini_2026-12-01.md`.
+  - **Rodada real:** 11 cenários. Achou 6 problemas no Salon, já corrigidos; o registro está em `docs/operations/correcoes/salon_simulacao_gemini_2026-12-01.md`.
   - **Gasto:** alto nesta rodada (cerca de 150 chamadas), porque cada correção foi conferida.
 
 Cada etapa só começa com a anterior verde. As rodadas reais seguem a regra de gasto: só os cenários afetados, em sequência e dentro do teto.

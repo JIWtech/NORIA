@@ -14,4 +14,4 @@ Cada `<nome>.js` desta pasta é a fonte única de um trecho usado por mais de um
 
 Uma correção feita só dentro de um motor some no n8n, porque o build reescreve a região. Se a mudança vale só para um motor, tire a função do módulo e devolva uma cópia a cada motor, com o motivo no commit.
 
-O procedimento para mover mais funções está no [relatório da duplicação](../../../docs/operations/duplicacao_core_salon_2026-12-08.md). O relatório também lista as funções que ainda divergem entre os motores e qual versão está certa.
+O procedimento para mover mais funções está no [relatório da duplicação](../../../docs/operations/auditorias/duplicacao_core_salon_2026-12-08.md). O relatório também lista as funções que ainda divergem entre os motores e qual versão está certa.

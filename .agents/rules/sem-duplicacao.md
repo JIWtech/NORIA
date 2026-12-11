@@ -50,7 +50,7 @@ O motor de salão nasceu como cópia do motor compartilhado, por decisão de 12/
 - 17 divergem;
 - 3 são idênticas e ficaram fora de região.
 
-O [relatório da duplicação](../../docs/operations/duplicacao_core_salon_2026-12-08.md) lista cada divergência, a versão certa e as pendências.
+O [relatório da duplicação](../../docs/operations/auditorias/duplicacao_core_salon_2026-12-08.md) lista cada divergência, a versão certa e as pendências.
 
 - **Código dentro de uma região `shared_<nome>`.**
   - Edite o módulo `n8n/sources/shared/<nome>.js` e copie o mesmo texto para as regiões dos dois motores e de `n8n/code/whatsapp_conversation_core.generated.js`.

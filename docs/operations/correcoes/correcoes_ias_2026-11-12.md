@@ -1,6 +1,6 @@
 # Correções da auditoria das IAs — 12/11/2026
 
-Referência: [auditoria_funcionamento_ias_2026-11-12.md](auditoria_funcionamento_ias_2026-11-12.md) e [plano_acao_correcoes_ias_2026-11-12.md](plano_acao_correcoes_ias_2026-11-12.md). Tudo está em commits locais no branch `dev`, **não publicado**: nenhum workflow foi publicado no n8n, nenhuma migração foi aplicada e nenhum WhatsApp real foi enviado. Os exports em `n8n/workflows/` foram regenerados localmente (backup em `n8n/workflows/backup_pre_ondas_2026-11-12/`).
+Referência: [auditoria_funcionamento_ias_2026-11-12.md](../auditorias/auditoria_funcionamento_ias_2026-11-12.md) e [plano_acao_correcoes_ias_2026-11-12.md](../planos/plano_acao_correcoes_ias_2026-11-12.md). Tudo está em commits locais no branch `dev`, **não publicado**: nenhum workflow foi publicado no n8n, nenhuma migração foi aplicada e nenhum WhatsApp real foi enviado. Os exports em `n8n/workflows/` foram regenerados localmente (backup em `n8n/workflows/backup_pre_ondas_2026-11-12/`).
 
 ## Aplicado em produção (Supabase), com autorização
 
@@ -43,7 +43,7 @@ Referência: [auditoria_funcionamento_ias_2026-11-12.md](auditoria_funcionamento
 - `conversation_latest_events` (IA-16): índice e função; validada com 910 conversas da Núbia.
 - `broadcast_interval_floor_41min`: piso de 41 min, máximo padrão de 55 min e limite diário padrão de 30. Verificada nos tenants `clinica_nubia_oficial` e `ic_salon`.
 - As cinco migrações `20261109192247` a `20261109193722` (disparos) já estavam aplicadas; foram só versionadas no repositório.
-- Plano para proteger o número nos disparos: [plano_protecao_disparos_2026-11-12.md](plano_protecao_disparos_2026-11-12.md).
+- Plano para proteger o número nos disparos: [plano_protecao_disparos_2026-11-12.md](../planos/plano_protecao_disparos_2026-11-12.md).
 
 ## Revisão posterior (28 commits)
 

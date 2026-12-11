@@ -141,7 +141,7 @@ Falhas incertas de envio exigem reconciliacao, nunca reenvio automatico cego.
 
 ## Arquivos e rollback
 
-- Guia: docs/operations/whatsapp_conversation_core.md.
+- Guia: docs/operations/guias/whatsapp_conversation_core.md.
 - 02_restaurar_contexto_whatsapp.sql: contexto e personalidade.
 - 03_ativar_processamento_whatsapp.sql: reproduz ativacao JA aplicada por API.
 - prompt_canonico_v2.txt e business_facts_v2.json: fontes versionadas do cadastro.

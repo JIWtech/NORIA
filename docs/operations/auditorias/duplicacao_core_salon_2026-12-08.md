@@ -21,7 +21,7 @@ Como os números foram contados:
 
 - Só entram declarações `function` de topo, lidas pela AST do TypeScript. Funções aninhadas não entram.
 - A comparação é feita depois de normalizar CRLF para LF.
-- A regra [sem duplicação](../../.agents/rules/sem-duplicacao.md) citava 142 de 163, contadas de outro modo. A diferença não muda a conclusão.
+- A regra [sem duplicação](../../../.agents/rules/sem-duplicacao.md) citava 142 de 163, contadas de outro modo. A diferença não muda a conclusão.
 
 De `dev` para depois, o total sobe por dois motivos:
 
@@ -32,10 +32,10 @@ De `dev` para depois, o total sobe por dois motivos:
 
 Cada módulo de `n8n/sources/shared/<nome>.js` é a fonte de um trecho que os dois motores usam. Nos dois motores, o trecho aparece entre `// >>> shared_<nome>` e `// <<< shared_<nome>`. O mesmo vale para `n8n/code/whatsapp_conversation_core.generated.js`.
 
-- **Lista de módulos.** Os módulos projetados nos dois motores estão em `ENGINE_SHARED_MODULES`, em [scripts/lib/shared_regions.cjs](../../scripts/lib/shared_regions.cjs).
-- **Build.** O [build](../../scripts/build_noria_workflows.cjs) reescreve cada região a partir do módulo, com `projectSharedRegion`, antes de montar os workflows.
+- **Lista de módulos.** Os módulos projetados nos dois motores estão em `ENGINE_SHARED_MODULES`, em [scripts/lib/shared_regions.cjs](../../../scripts/lib/shared_regions.cjs).
+- **Build.** O [build](../../../scripts/build_noria_workflows.cjs) reescreve cada região a partir do módulo, com `projectSharedRegion`, antes de montar os workflows.
 - **Por que a cópia fica na fonte.** Assim a fonte continua autocontida para leitura e para os testes que carregam a fonte crua.
-- **Teste de deriva.** [scripts/test_shared_regions.cjs](../../scripts/test_shared_regions.cjs) falha quando:
+- **Teste de deriva.** [scripts/test_shared_regions.cjs](../../../scripts/test_shared_regions.cjs) falha quando:
   - uma região difere do módulo;
   - os dois motores não projetam o mesmo conjunto de módulos.
 
@@ -56,7 +56,7 @@ Uma correção que vale só para um motor não pode ficar dentro de uma região.
 
 1. Crie o módulo com o cabeçalho padrão, ou acrescente a função a um módulo do mesmo assunto.
 2. Ponha os marcadores nos três arquivos, em volta de um trecho contíguo e idêntico. Se precisar aproximar funções, mova só declarações de função. Nunca mova `let`/`const` em relação a outros comandos.
-3. Acrescente o nome a `ENGINE_SHARED_MODULES` e o arquivo à lista esperada em [scripts/test_build_noria_workflows.cjs](../../scripts/test_build_noria_workflows.cjs).
+3. Acrescente o nome a `ENGINE_SHARED_MODULES` e o arquivo à lista esperada em [scripts/test_build_noria_workflows.cjs](../../../scripts/test_build_noria_workflows.cjs).
 4. Procure testes que recortam a fonte por texto, como `indexOf('async function <nome>(')`. Confira se o recorte continua pegando o mesmo trecho.
 
    Aconteceu neste trabalho: dois testes do salão terminavam o recorte na função seguinte, que tinha mudado de lugar.
@@ -130,7 +130,7 @@ Nenhuma divergência foi unificada. Em quase todas, a diferença muda o texto en
 | `loadTenantContext` | Intencional, com uma lacuna | O salão recusa modos que não executa (`SALON_ENGINE_MODE_UNSUPPORTED`), não carrega `team_agents` e registra `reserveGeminiExtraCall`. **Lacuna:** o salão procura o canal por `external_id` exatamente igual à instância. O CORE aceita aliases e ignora maiúsculas (`channelMatchesInstance`, 78792af, IA-24). Nesse ponto, o certo é o CORE. | Levar `channelMatchesInstance` ao salão. |
 | `tenantBusinessHoursStatus` | Detalhe; salão é superconjunto | O salão acrescenta `business_hours.date_hours` (horário especial por data) e `business_hours.holidays` (MM-DD, fechado todo ano). Sem essas chaves, o resultado é igual ao do CORE. O certo é o salão. | Pôr a versão do salão no módulo `business_hours`, com `test_business_hours_p3` e `test_salon_holiday_hours`. |
 | `buildDateContext` | Detalhe; salão à frente | O salão entrega um calendário de 14 dias, o mapa "dia da semana → próxima data" e a saudação local. Isso corrige o modelo, que errava o dia da semana. Também recebe `now` por parâmetro. O certo é o salão. | O CORE pode adotar junto com o prompt que usa esses campos, com teste real. |
-| `buildFullCatalogReplyFromRows` | Intencional, com hardcode no CORE | No CORE, a abertura vem de `divaCatalogIntro`, que procura "miga", "amiga" e "diva" no texto do cliente. Isso é regra conversacional no código, contra a [regra CORE × EXT](../../.agents/rules/anti-hardcode-core-ext.md). O CORE também sempre mostra preço. O salão usa a prosa do Gemini, deixa o preço opcional e põe a categoria em negrito. O certo é o salão. | Migrar o CORE com teste real nos tenants do CORE. |
+| `buildFullCatalogReplyFromRows` | Intencional, com hardcode no CORE | No CORE, a abertura vem de `divaCatalogIntro`, que procura "miga", "amiga" e "diva" no texto do cliente. Isso é regra conversacional no código, contra a [regra CORE × EXT](../../../.agents/rules/anti-hardcode-core-ext.md). O CORE também sempre mostra preço. O salão usa a prosa do Gemini, deixa o preço opcional e põe a categoria em negrito. O certo é o salão. | Migrar o CORE com teste real nos tenants do CORE. |
 | `callGemini` | Intencional, com pontos a migrar | O salão foi reorganizado em 04/12: o `system_prompt` traz persona e política, o motor traz só o protocolo. Também usa catálogo por tag, raciocínio configurável por tenant e uma nova tentativa quando o Gemini volta vazio. O CORE mantém sinais por regex (`isBotFrustrationText`, `audienceSignals`, `explicitAgeFromText`), instruções de agendamento no motor e um comentário com número de cliente ("Clínica da Núbia… 16"). O salão segue melhor as regras CORE × EXT. | Não unificar sem teste real por tenant. |
 | `saveAppointmentRequest` | Detalhe; salão à frente | O salão trata vários pedidos por conversa, um por pessoa: se o mesmo turno se repete, devolve o pedido já gravado; nome completado vira alteração; há avaliação e sinal. No CORE, no modo contextual, criar com pedido aberto lança `APPOINTMENT_REQUEST_CHANGED`. Hipótese a verificar: uma repetição do mesmo turno no CORE também cairia nesse erro. O certo é o salão para o fluxo do salão. | Testar a repetição no CORE antes de decidir. |
 | `parseAppointmentRequestAction` | Detalhe; salão à frente | O salão usa `pending_confirmation` quando a IA omite o status na criação, normaliza `primeira_vez` e lê `sinal_exigido` e `avaliacao`. O certo é o salão. O status padrão pode valer também para o CORE. | Verificar com teste do CORE. |

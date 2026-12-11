@@ -50,7 +50,7 @@ A cópia de produção foi atualizada às 09h02 UTC, já com a v2.3 e o `09`. Os
 
 ## Validação depois das correções (07/12/2026, 10h)
 
-O [plano de 06/12](../../../docs/operations/plano_guarda_preco_e_mensagens_em_lote_2026-12-06.md) mudou três coisas no adaptador, nos commits `2286dff`, `17d7c73` e `f1748fa`:
+O [plano de 06/12](../../../docs/operations/planos/plano_guarda_preco_e_mensagens_em_lote_2026-12-06.md) mudou três coisas no adaptador, nos commits `2286dff`, `17d7c73` e `f1748fa`:
 - a guarda de preço aceita o nome do serviço com as palavras espalhadas na frase;
 - a reescrita depois de um preço reprovado recebe o nome e o valor oficiais;
 - o revisor lista em `unanswered_quotes` o que a mensagem da cliente pediu e o rascunho não respondeu.
@@ -140,7 +140,7 @@ O João autorizou subir o teto para 18 chamadas e 250 mil tokens. Foram usadas 1
 
 ### Depois do plano da segunda pessoa e do auditor (07/12, tarde)
 
-O [plano de 07/12](../../../docs/operations/plano_segunda_pessoa_e_auditor_2026-12-07.md) entrou nos commits `95801c3`, `0d7a394`, `2fcd360`, `10e8c38` e `f408b56`. Cada cenário rodou sozinho, no teto padrão, com a mesma cópia de produção.
+O [plano de 07/12](../../../docs/operations/planos/plano_segunda_pessoa_e_auditor_2026-12-07.md) entrou nos commits `95801c3`, `0d7a394`, `2fcd360`, `10e8c38` e `f408b56`. Cada cenário rodou sozinho, no teto padrão, com a mesma cópia de produção.
 
 | Cenário | Resultado | O que aconteceu |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ Conclusões:
 
 #### Depois do plano da pergunta do registro (07/12, fim da tarde)
 
-O [plano](../../../docs/operations/plano_pergunta_do_registro_2026-12-07.md) entrou nos commits `d5a2b00`, `925f352`, `19642eb` e `1208a7c`. Mudou só o adaptador; o motor ficou igual.
+O [plano](../../../docs/operations/planos/plano_pergunta_do_registro_2026-12-07.md) entrou nos commits `d5a2b00`, `925f352`, `19642eb` e `1208a7c`. Mudou só o adaptador; o motor ficou igual.
 
 - **Pergunta do registro:** quando o revisor não lista nada, o adaptador pergunta ao modelo do atendimento o que a mensagem pede além do registro.
 - **Correção do revisor:** num registro recusado por dia ou horário que a pessoa não disse, sai a correção do revisor, sem reescrita e sem segunda revisão.

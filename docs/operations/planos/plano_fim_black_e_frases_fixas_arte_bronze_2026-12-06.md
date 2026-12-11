@@ -10,7 +10,7 @@
 - **Parte A (Black):** só dados e prompt do tenant, em SQL versionado com rollback. Termina com o `04` rodando na madrugada de 11/12.
 - **Parte B (frases fixas):** muda o motor do salão (`clients/ic_saloon/`) e o roteador de comandos. Liga por uma chave em `tenant_settings.settings.appointment_request`, só na Arte Bronze. O I&C Salon e o Rharo continuam iguais.
 
-**Base:** os achados de [`clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-05.md`](../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-05.md) e as decisões do João e do Ian de 05 e 06/12.
+**Base:** os achados de [`clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-05.md`](../../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-05.md) e as decisões do João e do Ian de 05 e 06/12.
 
 **Stack:** SQL do Supabase, Node (`node:test`), código n8n gerado por `scripts/build_noria_workflows.cjs`, simulador em `scripts/simulador/`.
 

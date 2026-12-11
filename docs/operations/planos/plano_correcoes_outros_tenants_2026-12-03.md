@@ -50,7 +50,7 @@ Em 03/12/2026, o tenant NB Bronze registrou 5 respostas HTTP 500 por `statement_
 
 ### Divergência documental identificada
 - `supabase/migrations/033_stale_turn_terminal_evidence.sql` **não define** `public.magia_turn_suppression_status`; ela apenas a **chama** dentro de `public.magia_turn_terminal_evidence` (linha 82) e também chama `public.magia_turn_control_evidence` (linha 76).
-- A definição mais recente no repositório (aplicada em produção em 21/10/2026 conforme `docs/operations/estado_producao_core_2026-10-21.md:36`) está em **`supabase/migrations_pending_review/turn_control_fromme_manual_reply_v1.sql`**:
+- A definição mais recente no repositório (aplicada em produção em 21/10/2026 conforme `docs/archive/2026-10/estado_producao_core_2026-10-21.md:36`) está em **`supabase/migrations_pending_review/turn_control_fromme_manual_reply_v1.sql`**:
   - `public.magia_turn_control_evidence(uuid, text, uuid, text)` — linhas 54–131
   - `public.magia_turn_suppression_status(uuid, text, uuid)` — linhas 133–201
 
@@ -104,7 +104,7 @@ Criar nova migração idempotente **`supabase/migrations/20261203190000_turn_sup
 - Em todos os pontos de chamada no CORE — entrada de `runTurn` (`16596`, `16643`) e pré-envio em `sendChannelMessage` (`3728`, `3733`) — `sendAttempted` ainda é `false` e `magia_begin_turn_delivery` (`3742`) ainda **não** foi chamado.
 - O `catch` global (`17069-17153`) chama `magia_fail_turn(..., p_retryable: true)`, que agenda retry exponencial na fila (`phase = 'ready'`) sem duplicar envio WhatsApp (e, após esgotar `retry_max_attempts`, encaminha para `review`).
 - No caminho `services_v1` (NB Bronze, `runServicesTurnFinalize:6647-6754`), efeitos anteriores a `sendChannelMessage` (reserva em `schedulingReserve` e marcação de sinal em `servicesMarkPaymentReported`) possuem recuperação idempotente por `batchKeys`/`idempotency_key` (`servicesFindReceipt:6662`), evitando duplicação no retry.
-- Esse comportamento de recuperação automática já foi observado em produção em 26/11 (`docs/operations/analise_conversas_2026-11-26.md:87`).
+- Esse comportamento de recuperação automática já foi observado em produção em 26/11 (`docs/operations/auditorias/analise_conversas_2026-11-26.md:87`).
 
 ### Testes (PGlite)
 - Criar **`scripts/test_turn_suppression_status_performance.cjs`** (no padrão de `scripts/test_stale_turn_terminal_evidence.cjs` e `scripts/test_turn_fail_provider_rejected.cjs`, registrado em `scripts/lib/release_tests.cjs`) provando:

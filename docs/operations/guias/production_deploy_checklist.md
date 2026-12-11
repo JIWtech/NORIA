@@ -6,7 +6,7 @@ Publicação no n8n, migrações em produção e testes com WhatsApp real exigem
 
 - [ ] Identificar tenants, serviços e contratos afetados. Registrar a revisão aprovada, a validação local e os passos de reversão.
 - [ ] Conferir a versão ativa e os IDs do CORE, do motor e das EXT afetadas no n8n. Guardar os exports ativos em local restrito.
-- [ ] Comparar os [exports](../../n8n/workflows/) com as [fontes](../../n8n/sources/) e revisar o diff das alterações pretendidas. Preservar credenciais, webhooks e referências entre workflows.
+- [ ] Comparar os [exports](../../../n8n/workflows/) com as [fontes](../../../n8n/sources/) e revisar o diff das alterações pretendidas. Preservar credenciais, webhooks e referências entre workflows.
 - [ ] Conferir o histórico de migrações do ambiente e a ordem das mudanças autorizadas. Validar os impactos em RLS e escopo por tenant.
 - [ ] Para mudanças no painel, validar build, testes, autenticação e variáveis do ambiente.
 

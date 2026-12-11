@@ -1,6 +1,6 @@
 # Encerramento e nova sessao de atendimento
 
-> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../INDEX.md) para localizar os exports do NORIA.
+> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../INDEX.md) para localizar os exports do NORIA.
 
 ## Diagnostico de 22/09/2026
 
@@ -30,7 +30,7 @@ nao publica os workflows no n8n.
 
 ## Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../operations/guias/production_deploy_checklist.md).
 
 ## Validacao de aceite
 

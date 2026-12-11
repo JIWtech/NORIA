@@ -15,4 +15,4 @@ A **EXT Núbia v2** exige uma autorização auditada para reservar. A EXT decide
 
 ## Reversão
 
-Se a homologação falhar, preserve os artefatos atuais do ambiente. Para um corte autorizado, o rollback restaura em conjunto o conteúdo e o título do antigo motor, o roteador anterior e a EXT v2 anterior, conforme os backups. A versão do roteador e o contrato do workflow chamado precisam voltar juntos. Preserve reservas, recibos e filas existentes. Se a v2 tiver sido habilitada por configuração, use o procedimento de [retorno ao contrato 1.0](nubia_v2_cutover.md) para novos lotes e conclua os turnos já fixados na versão 2.0.
+Se a homologação falhar, preserve os artefatos atuais do ambiente. Para um corte autorizado, o rollback restaura em conjunto o conteúdo e o título do antigo motor, o roteador anterior e a EXT v2 anterior, conforme os backups. A versão do roteador e o contrato do workflow chamado precisam voltar juntos. Preserve reservas, recibos e filas existentes. Se a v2 tiver sido habilitada por configuração, use o procedimento de [retorno ao contrato 1.0](../../operations/nubia_v2_cutover.md) para novos lotes e conclua os turnos já fixados na versão 2.0.

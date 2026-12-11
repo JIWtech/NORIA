@@ -111,8 +111,8 @@ Todas as tabelas têm RLS ativo. O número entre parênteses é a quantidade de 
 |---|---|
 | Fontes n8n | `n8n/sources/` (core, retail, router, dispatch, EXTs) |
 | Motor de salão (I&C Salon, Rharo, Arte Bronze) | `n8n/sources/salon/`; dados e propostas de cada tenant em `clients/<tenant>/` |
-| Build e publicação | `scripts/build_noria_workflows.cjs`, `n8n/build_manifest.json`, `scripts/publish_exports_by_id.cjs`, `scripts/publish_retail_chain.cjs`, `docs/operations/production_deploy_checklist.md` |
-| Especificações | `docs/architecture/nubia_ext_v2_contract.md`, `docs/operations/retail_pipeline_v1.md`, `docs/operations/whatsapp_conversation_core.md` |
+| Build e publicação | `scripts/build_noria_workflows.cjs`, `n8n/build_manifest.json`, `scripts/publish_exports_by_id.cjs`, `scripts/publish_retail_chain.cjs`, `docs/operations/guias/production_deploy_checklist.md` |
+| Especificações | `docs/architecture/nubia_ext_v2_contract.md`, `docs/operations/retail_pipeline_v1.md`, `docs/operations/guias/whatsapp_conversation_core.md` |
 | Schema | `supabase/migrations/`, `supabase/migrations_pending_review/`, `supabase/README.md` |
 | Painel | `app/` (`npm --prefix app test`) |
 | Testes | `scripts/audit_anti_hardcode.cjs`, `scripts/validate_noria_release.cjs`, `scripts/test_noria_services_pipeline.cjs`, `scripts/test_nubia_extension_v2.cjs`, `scripts/test_noria_retail.cjs`, `scripts/test_retail_pipeline_core.cjs`, `n8n/sources/salon/*.test.cjs`, `clients/ic_saloon/*.test.cjs` |

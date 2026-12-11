@@ -30,7 +30,7 @@ Ausência de resposta no questionário não significa autorização para inventa
 ### 2.1 Fontes de negócio
 
 1. [Questionário respondido](questionario-clinica-nubia-beatriz-2026-10-02.pdf): 17 páginas, responsável Beatriz, data 02/10/2026, Núbia indicada como aprovadora. O campo final de aprovação não foi preenchido.
-2. [Plano anterior](PLANO_QUESTIONARIO_2026-10-02.md): análise inicial e pendências. Este plano mestre consolida e detalha a execução; o plano anterior fica preservado como registro.
+2. [Plano anterior](../../docs/archive/2026-10/clinica_nubia_PLANO_QUESTIONARIO_2026-10-02.md): análise inicial e pendências. Este plano mestre consolida e detalha a execução; o plano anterior fica preservado como registro no arquivo histórico.
 3. Solicitações explícitas do responsável no histórico: nome NB Bronze, isolamento entre tenants, textos completos e identificação do fluxo sempre que for indicada alteração de nó.
 4. Documentos anteriores, como `Movvy_Agendamento_Servicos.docx` e o `NB.docx` mencionado no histórico: referências legadas a reconciliar, não autoridades automáticas acima do questionário novo. `NB.docx` não foi localizado entre os arquivos listados nesta revisão; obter a versão vigente antes de usá-lo como fonte literal.
 

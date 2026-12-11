@@ -4,7 +4,7 @@
 
 Worktree `C:\noria-wt-bugs3`, branch `fix/bugs-p3-backend`. A árvore começou limpa. Foram alteradas fontes canônicas, testes e artefatos gerados locais. Não houve commit, push, publicação, instalação de dependências, migração, acesso a produção ou envio de WhatsApp.
 
-Referências lidas: `AGENTS.md`, `.agents/rules/*.md`, `.agents/context/estrutura-atual-2026-11-21.md` e `docs/operations/bugs_investigacao_2026-11-21.md`.
+Referências lidas: `AGENTS.md`, `.agents/rules/*.md`, `.agents/context/estrutura-atual-2026-11-21.md` e `docs/operations/auditorias/bugs_investigacao_2026-11-21.md`.
 
 ## 1. Previsão de reabertura
 

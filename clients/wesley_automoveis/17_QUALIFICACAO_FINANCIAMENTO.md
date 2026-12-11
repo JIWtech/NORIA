@@ -40,7 +40,7 @@ Diagnostico baseado no codigo da branch prod e no workflow anteriormente forneci
 
 ## Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/guias/production_deploy_checklist.md).
 
 ## Validacao
 

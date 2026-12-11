@@ -11,12 +11,12 @@
 
 **Base:** Node.js (`node --test`), motor salon (`clients/ic_saloon/`), Gemini (redator `gemini-3.5-flash-lite`, revisor `gemini-3.6-flash`).
 
-**Especificação:** [avaliação de 06/12](../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md), cenários `complexo_*` de `clients/arte_bronze/simulador/cenarios.json`.
+**Especificação:** [avaliação de 06/12](../../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md), cenários `complexo_*` de `clients/arte_bronze/simulador/cenarios.json`.
 
 ## Restrições globais
 
 - **Adaptador compartilhado:** o adaptador e a guarda servem I&C Salon, Rharo e Arte Bronze. Cada um recebe a mudança só na própria publicação.
-- **Regex só para parsing técnico:** separar as palavras do nome do catálogo é parsing. Decidir o que ficou sem resposta é do Gemini, no revisor. Siga as [regras CORE × EXT](../../.agents/rules/anti-hardcode-core-ext.md).
+- **Regex só para parsing técnico:** separar as palavras do nome do catálogo é parsing. Decidir o que ficou sem resposta é do Gemini, no revisor. Siga as [regras CORE × EXT](../../../.agents/rules/anti-hardcode-core-ext.md).
 - **Arquivos:** crie e altere arquivos só com Edit/Write. Comentários em português.
 - **Autorização explícita do João, a cada vez:**
   - publicar workflows;

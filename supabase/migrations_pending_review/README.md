@@ -5,10 +5,10 @@ Leitura local em 21/11/2026. Este índice descreve os 59 arquivos encontrados na
 ## Evidência e uso
 
 - [Retrato de estrutura](../../.agents/context/estrutura-atual-2026-11-21.md#3-banco-de-produção-schema-public) registra as migrações recentes até `20261121000901_product_catalog` e informa que há arquivos pendentes de revisão.
-- [Auditoria de arquitetura](../../docs/operations/auditoria_arquitetura_2026-11-21.md#ajustes-da-conferência) confirma deriva de nomes/versões entre o histórico de produção e arquivos locais, sem implicar mudança de banco.
+- [Auditoria de arquitetura](../../docs/operations/auditorias/auditoria_arquitetura_2026-11-21.md#ajustes-da-conferência) confirma deriva de nomes/versões entre o histórico de produção e arquivos locais, sem implicar mudança de banco.
 - O inventário de 24/10 abaixo documenta inspeção do banco naquela data para um subconjunto. Ele é evidência histórica, não estado atual garantido.
 - [Inventário de 24/10](../../docs/archive/reports/noria_post_publish_errors_and_migration_inventory_2026-10-24.md#4-inventário-de-migrações) e [aplicações autorizadas de 24/10](../../docs/archive/reports/noria_authorized_apply_2026-10-24.md) dão evidência nominal/funcional para alguns arquivos.
-- [Estado CORE de 21/10](../../docs/operations/estado_producao_core_2026-10-21.md#banco-supabase) registra aplicação de dois SQLs de dados/configuração.
+- [Estado CORE de 21/10](../../docs/archive/2026-10/estado_producao_core_2026-10-21.md#banco-supabase) registra aplicação de dois SQLs de dados/configuração.
 - Referências a scripts abaixo indicam cobertura local ou consumo de fixture; **não** comprovam aplicação em produção.
 
 Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por revisões, e rollback desfaz estado. Confira o estado remoto e o histórico antes de qualquer operação autorizada.
@@ -21,7 +21,7 @@ Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por rev
 | `031_appointment_requests_rollback.sql` | Rollback | Reverte funções/índice de 031; exige verificar pedidos pendentes e settings antes. | Nenhuma referência direta localizada. |
 | `032_kanban_column_presentation_rollback.sql` | Rollback | Reverte campos lidos pelo painel atual; arquivo exige publicar painel anterior primeiro. | Nenhuma referência direta localizada. |
 | `033_stale_turn_terminal_evidence_rollback.sql` | Rollback | Reverte a função 033 e remove prova antiga. | `scripts/test_stale_turn_terminal_evidence.cjs` |
-| `034_appointment_manage_actions_rollback.sql` | Rollback | Remove funções da proposta 034; nota diz não alterar agendamentos. Contexto: `.agents/context/noria-core-ext-salon-nubia-handoff.md`. | Nenhuma referência direta localizada. |
+| `034_appointment_manage_actions_rollback.sql` | Rollback | Remove funções da proposta 034; nota diz não alterar agendamentos. Contexto: `docs/archive/2026-11/noria-core-ext-salon-nubia-handoff_2026-11-11.md`. | Nenhuma referência direta localizada. |
 | `fase2_boundary.PROPOSAL.sql` | Proposta da Fase 2, não aplicada | Proposta para revisão de fronteiras/isolamento; sem evidência de aplicação. | `scripts/test_fase2_boundary_proposal.cjs` |
 | `fase2_boundary.ROLLBACK.PROPOSAL.sql` | Rollback proposto, não aplicado | Par da proposta; não representa rollback de produção. | `scripts/test_fase2_boundary_proposal.cjs` |
 | `20261017180000_genesis_inventory_vehicle_images.sql` | Aplicada, registro histórico | Inventário de 24/10 registra versão `20261020013518` e tabela existente; comentário SQL pedia revisão de mapeamento/hash. | Nenhuma referência direta localizada. |

@@ -93,7 +93,7 @@ mesmo com fila vazia; monitorar armazenamento/retencao.
 que o claim podia limpar uncertain ao receber outro inbound. As garantias de
 retencao abaixo descreviam somente o SQL antigo do repositorio e NAO valem
 para producao. A proposta alinhada, ainda nao aplicada, esta em
-`docs/operations/turn_queue_lifecycle_review.md`. As RPCs de delivery existem
+`docs/archive/2026-10/turn_queue_lifecycle_review.md`. As RPCs de delivery existem
 em producao; sua ausencia local era uma lacuna de sincronizacao.
 
 Fonte atual: `n8n/sources/noria_core.js`; regeneracao:

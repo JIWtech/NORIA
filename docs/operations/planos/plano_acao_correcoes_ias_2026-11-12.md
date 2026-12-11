@@ -1,6 +1,6 @@
 # Plano de ação — correções da auditoria das IAs (12/11/2026)
 
-Base: [auditoria_funcionamento_ias_2026-11-12.md](auditoria_funcionamento_ias_2026-11-12.md). Premissa: local = publicado. Spot-check feito: IA-21 (regex `A??O` em `noria_core.js:475` e `salon_engine.js:445`) e IA-19 (`messages.update` aceito em `whatsapp_normalize_entry.js:264`) confirmados no código.
+Base: [auditoria_funcionamento_ias_2026-11-12.md](../auditorias/auditoria_funcionamento_ias_2026-11-12.md). Premissa: local = publicado. Spot-check feito: IA-21 (regex `A??O` em `noria_core.js:475` e `salon_engine.js:445`) e IA-19 (`messages.update` aceito em `whatsapp_normalize_entry.js:264`) confirmados no código.
 
 ## Regras de execução (valem para todas as ondas)
 

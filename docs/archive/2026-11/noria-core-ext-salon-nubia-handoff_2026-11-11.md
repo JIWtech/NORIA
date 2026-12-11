@@ -1,6 +1,8 @@
 # Passagem de contexto para Claude e Gemini · NORIA CORE, Salon e Núbia
 
-Registro de continuidade de 11/11/2026. Leia também [AGENTS.md](../../AGENTS.md) e as [regras CORE × EXT](../rules/anti-hardcode-core-ext.md). Confirme o estado atual no MCP antes de usar qualquer versão, horário ou diagnóstico abaixo como referência para produção.
+> Registro histórico, substituído pelo [retrato de 21/11/2026](../../../.agents/context/estrutura-atual-2026-11-21.md).
+
+Registro de continuidade de 11/11/2026. Leia também [AGENTS.md](../../../AGENTS.md) e as [regras CORE × EXT](../../../.agents/rules/anti-hardcode-core-ext.md). Confirme o estado atual no MCP antes de usar qualquer versão, horário ou diagnóstico abaixo como referência para produção.
 
 ## Mensagem para o Claude
 
@@ -44,7 +46,7 @@ Revise os diffs por responsabilidade e integre em commits pequenos. Regenere a p
 | EXT Núbia v2 | `6jSiEH2ugboYSack` | `6752feb2-eac4-48b8-94eb-ce46f19b3b36` |
 | EXT Gênesis | `fXGorIlPbyf9Qtsp` | `2338fefd-6fe3-4ec3-bc43-9b7410133aac` |
 
-Os sete exports estão em [n8n/workflows](../../n8n/workflows/README.md). O diretório contém cópias locais conferidas com o n8n e os JSONs ficam fora do Git. JIW, recuperação de fotos e Royal 4x4 estavam despublicados. Os artefatos canônicos exigidos pelo build e pelos testes usados neste corte estão no worktree do Claude. Use o MCP para ler, publicar ou restaurar versões e preserve IDs, credenciais e conexões.
+Os sete exports estão em [n8n/workflows](../../../n8n/workflows/README.md). O diretório contém cópias locais conferidas com o n8n e os JSONs ficam fora do Git. JIW, recuperação de fotos e Royal 4x4 estavam despublicados. Os artefatos canônicos exigidos pelo build e pelos testes usados neste corte estão no worktree do Claude. Use o MCP para ler, publicar ou restaurar versões e preserve IDs, credenciais e conexões.
 
 ## Corte e banco de dados
 
@@ -86,7 +88,7 @@ Os sete exports estão em [n8n/workflows](../../n8n/workflows/README.md). O dire
 
 Na checagem anterior ao piloto, a fila estava `uncertain` com uma mensagem reivindicada e três pendentes, tentativa `uncertain` e nenhum ID de mensagem do provedor gravado. O erro registrado foi HTTP 400. O RPC `magia_resolve_turn_review` impede liberação ou retomada quando já existe tentativa. `magia_confirm_turn_delivery` exige recibo do provedor e evento de saída correspondente. A ausência de ID no banco não substitui a conferência no histórico da Evolution.
 
-Conferir na instância `clinica_nubia` o histórico do envio correspondente. Com prova de entrega, usar o caminho de confirmação e finalização do lote. Com prova de rejeição, avaliar uma ação operacional auditável para encerrar somente o lote antigo, preservando as mensagens pendentes. Nenhum RPC implantado verificado cobre essa segunda transição sem prova de entrega. Não forçar `phase=ready`, apagar registros, forjar recibo nem reenviar a resposta antiga. Referências no worktree em `docs/operations/turn_queue_lifecycle_review.md` e `docs/operations/nubia_v2_cutover.md`.
+Conferir na instância `clinica_nubia` o histórico do envio correspondente. Com prova de entrega, usar o caminho de confirmação e finalização do lote. Com prova de rejeição, avaliar uma ação operacional auditável para encerrar somente o lote antigo, preservando as mensagens pendentes. Nenhum RPC implantado verificado cobre essa segunda transição sem prova de entrega. Não forçar `phase=ready`, apagar registros, forjar recibo nem reenviar a resposta antiga. Referências no worktree em `docs/archive/2026-10/turn_queue_lifecycle_review.md` e `docs/operations/nubia_v2_cutover.md`.
 
 ## Resultado do piloto e ativação geral
 

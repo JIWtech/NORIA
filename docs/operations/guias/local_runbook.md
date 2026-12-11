@@ -17,7 +17,7 @@ npm --prefix app run dev -- --port 5174
 
 ## Trabalhar com workflows
 
-1. Confira as [fontes canônicas](../../n8n/sources/) e a [estrutura do CORE](whatsapp_conversation_core.md).
-2. Depois de editar fontes, execute `node scripts/build_noria_workflows.cjs` e confira o diff dos [exports](../../n8n/workflows/).
+1. Confira as [fontes canônicas](../../../n8n/sources/) e a [estrutura do CORE](whatsapp_conversation_core.md).
+2. Depois de editar fontes, execute `node scripts/build_noria_workflows.cjs` e confira o diff dos [exports](../../../n8n/workflows/).
 3. Se o teste precisar de n8n local, use uma instância de desenvolvimento. Confira as referências entre o CORE, o motor e as EXT pelos IDs dessa instância. Use dados sintéticos e serviços de teste.
-4. Selecione as regressões correspondentes em [scripts/](../../scripts/). Antes de rodar um script que usa credenciais, verifique quais serviços ele acessa.
+4. Selecione as regressões correspondentes em [scripts/](../../../scripts/). Antes de rodar um script que usa credenciais, verifique quais serviços ele acessa.

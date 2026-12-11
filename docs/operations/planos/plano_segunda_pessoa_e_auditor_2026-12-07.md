@@ -12,7 +12,7 @@
 
 **Tecnologias:** Node.js (`node:test`), nó de código do n8n, Gemini (`flash-lite` na redação e no auditor, `3.6-flash` no revisor).
 
-**Spec:** [avaliação, seção “Agendamento difícil: a cliente e a sogra”](../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md#agendamento-difícil-a-cliente-e-a-sogra-0712-10h38)
+**Spec:** [avaliação, seção “Agendamento difícil: a cliente e a sogra”](../../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md#agendamento-difícil-a-cliente-e-a-sogra-0712-10h38)
 
 ## Restrições globais
 
@@ -23,7 +23,7 @@
 - Sem texto conversacional fixo novo:
   - o seguimento é escrito pelo Gemini;
   - regex só para parsing técnico (marcações, cifras);
-  - a leitura semântica fica com o revisor ([regras CORE × EXT](../../.agents/rules/anti-hardcode-core-ext.md)).
+  - a leitura semântica fica com o revisor ([regras CORE × EXT](../../../.agents/rules/anti-hardcode-core-ext.md)).
 - Isolamento por tenant: nenhuma consulta nova. O seguimento usa só os dados do pedido do turno e a lista do revisor.
 - O adaptador e o motor são os mesmos do I&C Salon, do Rharo e da Arte Bronze, então a mudança vale para os três.
 - Depois de mudar o adaptador ou o motor, rode `node scripts/build_noria_workflows.cjs`. No manifesto, só podem mudar os hashes de `conversation_adapter.cjs` e `salon_engine.js`.

@@ -1,6 +1,6 @@
 # Sessoes independentes de atendimento
 
-> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../docs/INDEX.md) para localizar os exports do NORIA.
+> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../INDEX.md) para localizar os exports do NORIA.
 
 ## Diagnostico de 26/09/2026
 
@@ -35,7 +35,7 @@ e a RPC 018 bloqueava qualquer segunda reserva futura para o mesmo contato.
 
 ## Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../operations/guias/production_deploy_checklist.md).
 
 ## Validacao
 

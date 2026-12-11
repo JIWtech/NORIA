@@ -16,7 +16,7 @@
 
 **Tecnologias:** Node.js (`node:test`), nó de código do n8n, Gemini (`flash-lite` na redação, no auditor e na pergunta nova; `3.6-flash` no revisor).
 
-**Spec:** [avaliação, seção “`agendamento_dificil_sogra` de novo (07/12, 14h48)”](../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md). Dois problemas da rodada:
+**Spec:** [avaliação, seção “`agendamento_dificil_sogra` de novo (07/12, 14h48)”](../../../clients/arte_bronze/simulador/avaliacao_gemini_real_2026-12-06.md). Dois problemas da rodada:
 - **Turno 2:** o revisor devolveu `unanswered_quotes` vazio para “ela pode ir junto no mesmo horario?” e “ela é Dona Cida”, e a cliente recebeu só o recibo.
 - **Turno 3:** o redator registrou a Aparecida no sábado às 13:00, mas o sábado “de tarde” era só a alternativa se a quarta desse errado.
   - O revisor do registro recusou e escreveu uma `corrected_reply` boa, que o caminho de criação ignora.
@@ -32,7 +32,7 @@
 - Sem texto conversacional fixo novo:
   - a leitura do que ficou de fora é do Gemini;
   - o seguimento continua escrito pelo Gemini;
-  - regex só para parsing técnico ([regras CORE × EXT](../../.agents/rules/anti-hardcode-core-ext.md)).
+  - regex só para parsing técnico ([regras CORE × EXT](../../../.agents/rules/anti-hardcode-core-ext.md)).
 - Isolamento por tenant: nenhuma consulta nova. A pergunta usa só a mensagem atual, o contexto que o auditor já recebe e os dados do pedido do turno.
 - A chamada nova passa por `geminiExtra`, então conta no orçamento diário do tenant como as outras checagens.
 - O adaptador é o mesmo do I&C Salon, do Rharo e da Arte Bronze, então a mudança vale para os três.

@@ -1,6 +1,6 @@
 # WhatsApp: catalogo de fotos e diagnostico
 
-> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../INDEX.md) para localizar os exports do NORIA.
+> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../INDEX.md) para localizar os exports do NORIA.
 
 ## Verificado em 2026-09-21
 
@@ -18,9 +18,9 @@
 
 ## Referências
 
-- [CORE WhatsApp](whatsapp_conversation_core.md)
-- [Teste local de mídia](../../scripts/test_whatsapp_media.cjs)
-- [Checklist de publicação](production_deploy_checklist.md)
+- [CORE WhatsApp](../../operations/guias/whatsapp_conversation_core.md)
+- [Teste local de mídia](../../../scripts/test_whatsapp_media.cjs)
+- [Checklist de publicação](../../operations/guias/production_deploy_checklist.md)
 
 ## Credenciais
 

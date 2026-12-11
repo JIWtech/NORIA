@@ -1,10 +1,10 @@
 # Audio no Core WhatsApp
 
-> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../INDEX.md) para localizar os exports do NORIA.
+> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../INDEX.md) para localizar os exports do NORIA.
 
 ## Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../operations/guias/production_deploy_checklist.md).
 
 Nao requer nova chave, mudanca de modelo, webhook Base64, Telegram ou FFmpeg.
 Usa o modelo do tenant e as credenciais Evolution/Gemini ja existentes no n8n.

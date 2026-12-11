@@ -182,7 +182,7 @@ Já feito em 04/12/2026:
   - o v2.2 ficou guardado em `arte_bronze_v23_rollback`;
   - as duas notas do catálogo passaram a dizer “a equipe informa o valor do sinal”.
 - **Antes de aplicar, no simulador:** a v2.3 corrigiu a recusa da unha e a apresentação da primeira mensagem, sem regressão ([avaliação](simulador/avaliacao_gemini_real_2026-12-05.md)).
-- **Próximos passos:** o fim da Black e as frases fixas seguem o [plano de 06/12](../../docs/operations/plano_fim_black_e_frases_fixas_arte_bronze_2026-12-06.md).
+- **Próximos passos:** o fim da Black e as frases fixas seguem o [plano de 06/12](../../docs/operations/planos/plano_fim_black_e_frases_fixas_arte_bronze_2026-12-06.md).
 
 [`09_manutencao_360_black.sql`](09_manutencao_360_black.sql) marca a Manutenção Máquina 360 como preço da Black. A nota dizia “Valor fixo de R$ 90,00” e passou a dizer “Valor da promoção Black, válido até 10/12, para retorno de 3 a 15 dias.”. O rollback está em [`09_manutencao_360_black_rollback.sql`](09_manutencao_360_black_rollback.sql).
 

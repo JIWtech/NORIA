@@ -26,7 +26,7 @@ SaaS B2B multi-tenant para atendimento WhatsApp via Evolution API, CRM Kanban, a
 - Investigue a implementação e reproduza bugs com um teste que falha antes da correção. Para funcionalidades, escreva um plano curto e use TDD incremental.
 - Rode `npm test` em `app/` após alterações em frontend ou serviços. A suíte usa o executor de testes do Node.js. Para n8n, selecione os testes de regressão correspondentes em [scripts/](scripts/).
 - Revise o diff, verifique o isolamento entre tenants e registre os resultados, limitações e rollback quando aplicável. Preserve testes que expõem falhas.
-- Integre em `dev` e promova a versão aprovada para `prod` com a suíte completa verde. Faça um commit por incremento lógico e preserve o histórico compartilhado. Veja o [fluxo de versionamento](docs/operations/versioning_workflow.md).
+- Integre em `dev` e promova a versão aprovada para `prod` com a suíte completa verde. Faça um commit por incremento lógico e preserve o histórico compartilhado. Veja o [fluxo de versionamento](docs/operations/guias/versioning_workflow.md).
 
 ## Delegação no Codex
 

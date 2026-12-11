@@ -1,6 +1,6 @@
 # Relatório de alterações — 28/09/2026
 
-> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../INDEX.md) para localizar os exports do NORIA.
+> Registro histórico. Os nomes de workflows e comandos de publicação desta fase foram substituídos. Consulte o [índice atual](../../INDEX.md) para localizar os exports do NORIA.
 
 ## Objetivo do dia
 
@@ -102,7 +102,7 @@ O painel passou a ler os jobs pendentes e em processamento exclusivamente para
 - `supabase/migrations/019_follow_up_jobs.sql`
 - `supabase/migrations/020_nubia_follow_up_kanban.sql`
 - `supabase/migrations/021_follow_up_cancel_on_appointment.sql`
-- `docs/operations/whatsapp_follow_up.md`
+- `docs/operations/guias/whatsapp_follow_up.md`
 
 ## GitHub
 
@@ -124,4 +124,4 @@ Não foram executadas migrations nem testes reais de envio em produção.
 
 ## Referência de operação
 
-Consulte o [guia de follow-ups do NORIA](whatsapp_follow_up.md).
+Consulte o [guia de follow-ups do NORIA](../../operations/guias/whatsapp_follow_up.md).

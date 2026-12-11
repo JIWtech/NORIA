@@ -33,7 +33,7 @@ nao altera dados de tenants sem `sales_v1`. Ainda nao ativa o Wesley.
 
 ## 3. Referência de publicação
 
-Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/production_deploy_checklist.md).
+Para alterações no ambiente atual, siga o [checklist de publicação](../../docs/operations/guias/production_deploy_checklist.md).
 
 ## 4. Easypanel e painel
 

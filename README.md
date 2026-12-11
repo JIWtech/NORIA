@@ -19,24 +19,25 @@ Nesta instalação, o Antigravity usa o MCP de Supabase em `~/.gemini/config/mcp
 - `n8n/archive/root-exports/`: exports históricos antes soltos na raiz, incluindo
   suas codificações originais; não são fontes operacionais.
 - `scripts/`: ferramentas mantidas; `scripts/archive/` guarda patches históricos.
-- `docs/archive/`: imagens e diffs históricos antes soltos na raiz.
+- `docs/`: documentação organizada por assunto; veja o [índice](docs/INDEX.md).
+- `docs/archive/`: registros históricos, retratos substituídos e diffs antes soltos na raiz.
 
 ## Estado do projeto
 
 A plataforma reúne atendimento WhatsApp via Evolution API, conversas e envio manual no painel, CRM Kanban e agendamentos. O CORE do n8n compartilha o processamento dos turnos. As EXT aplicam as regras comerciais de cada operação com dados e configurações do Supabase.
 
-- [Estado do código e dos tenants](docs/status/current_project_state.md)
+- [Estrutura atual: arquitetura, workflows, banco e tenants](.agents/context/estrutura-atual-2026-11-21.md)
 - [Fontes canônicas](n8n/sources/) e [workflows exportados](n8n/workflows/)
 - [Gerador do NORIA CORE e das EXT mantidas pelo build](scripts/build_noria_workflows.cjs)
 
 ## Desenvolvimento local
 
-Consulte o [guia de ambiente local](docs/operations/local_runbook.md) para preparar a stack, executar os testes e trabalhar com os exports do n8n.
+Consulte o [guia de ambiente local](docs/operations/guias/local_runbook.md) para preparar a stack, executar os testes e trabalhar com os exports do n8n.
 
 ## Documentos principais
 
 - [Índice da documentação](docs/INDEX.md)
-- [Fluxo de versionamento](docs/operations/versioning_workflow.md)
+- [Fluxo de versionamento](docs/operations/guias/versioning_workflow.md)
 - [Supabase](supabase/README.md)
 
 ## Segredos e Credenciais
