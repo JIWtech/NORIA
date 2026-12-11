@@ -215,10 +215,11 @@ function prepararArquivoSettings({
   gitCommonDir,
   tempDir,
   fsImpl,
+  settingsBase = CAMINHO_SETTINGS_BASE,
 }) {
   if (!vigiaHome && !repoDir && !simuladorDir && !gitCommonDir) {
     return {
-      caminhoSettings: CAMINHO_SETTINGS_BASE,
+      caminhoSettings: settingsBase,
       limpar: () => {},
     };
   }
@@ -228,9 +229,11 @@ function prepararArquivoSettings({
     throw new Error('Diretório temporário de settings deve ficar fora da worktree.');
   }
 
-  let settingsBase;
+  const caminhoBase = settingsBase;
+  // eslint-disable-next-line no-param-reassign -- passa a guardar o conteúdo lido
+  settingsBase = undefined;
   try {
-    settingsBase = JSON.parse(fsImpl.readFileSync(CAMINHO_SETTINGS_BASE, 'utf8'));
+    settingsBase = JSON.parse(fsImpl.readFileSync(caminhoBase, 'utf8'));
   } catch {
     throw new Error('Arquivo base de settings do investigador inválido.');
   }
@@ -706,5 +709,14 @@ module.exports = {
   montarChamada,
   investigar,
   executarProcesso,
+  // Peças reaproveitadas pelas chamadas da conversa (conversa_claude.cjs).
+  filtrarAmbiente,
+  prepararArquivoSettings,
+  resolverRepoDir,
+  resolverGitCommonDirDaWorktree,
+  lerEsquemaJson,
+  DIR_INVESTIGADOR,
+  CAMINHO_INSTRUCOES,
+  CAMINHO_ESQUEMA,
   LIMITE_SAIDA_BYTES,
 };
