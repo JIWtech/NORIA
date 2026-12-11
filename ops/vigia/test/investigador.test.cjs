@@ -21,6 +21,8 @@ function relatorioValido(sobrescrever = {}) {
     tenant: 'clinica_nubia_oficial',
     sintoma: 'Contingência no pedido de agenda sem serviço.',
     causa: 'O compositor não pedia os dados de check_availability.missing.',
+    detalhe_tecnico: 'noria_core.js, compositor: ignora missing do check_availability.',
+    contexto: 'Cliente pediu horário sem dizer o serviço; 3 vezes desde ontem; só este tenant.',
     tipo: 'correcao',
     pergunta: null,
     correcao_resumo: 'Instrução do compositor + regra do auditor (noria_core.js).',
@@ -650,6 +652,38 @@ test('investigar devolve ok com relatório válido e custo', async () => {
   assert.equal(resultado.ok, true);
   assert.deepEqual(resultado.relatorio, esperado);
   assert.equal(resultado.custoUsd, 1.37);
+});
+
+test('investigar devolve sessionId da saída JSON', async () => {
+  const executar = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, session_id: 'sess-abc', total_cost_usd: 0.5, structured_output: relatorioValido() }),
+    stderr: '',
+  });
+  const resultado = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000 });
+  assert.equal(resultado.sessionId, 'sess-abc');
+
+  const semSessao = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, total_cost_usd: 0.5, structured_output: relatorioValido() }),
+    stderr: '',
+  });
+  assert.equal((await investigar({ chamada: chamadaBase(), executar: semSessao, timeoutMs: 1000 })).sessionId, null);
+});
+
+test('investigar usa o validador recebido', async () => {
+  const saida = { resposta: 'oi', acao: 'nenhuma' };
+  const executar = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, session_id: 's', total_cost_usd: 0.1, structured_output: saida }),
+    stderr: '',
+  });
+  const aceito = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000, validar: () => ({ ok: true, erros: [] }) });
+  assert.equal(aceito.ok, true);
+  assert.deepEqual(aceito.relatorio, saida);
+
+  const recusado = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000, validar: () => ({ ok: false, erros: ['x'] }) });
+  assert.equal(recusado.motivo, 'json_invalido');
 });
 
 test('executarProcesso inicia em grupo detached, encerra com -pid no cancelamento e aguarda close', async () => {

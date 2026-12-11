@@ -7,6 +7,8 @@
     "tenant",
     "sintoma",
     "causa",
+    "detalhe_tecnico",
+    "contexto",
     "tipo",
     "correcao_resumo",
     "pergunta",
@@ -29,6 +31,16 @@
     "causa": {
       "type": "string",
       "minLength": 1
+    },
+    "detalhe_tecnico": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600
+    },
+    "contexto": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600
     },
     "tipo": {
       "type": "string",

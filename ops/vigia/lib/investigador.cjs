@@ -518,7 +518,7 @@ function tentarLerJson(texto) {
 }
 
 // Interpreta e valida o JSON retornado pelo `claude -p --output-format json`.
-function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chamada) {
+function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chamada, validar = validarRelatorio) {
   const leitura = tentarLerJson(stdout);
 
   if (!leitura.ok) {
@@ -598,7 +598,7 @@ function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chama
     };
   }
 
-  const validacao = validarRelatorio(saida.structured_output);
+  const validacao = validar(saida.structured_output);
   if (!validacao.ok) {
     return {
       ok: false,
@@ -616,6 +616,8 @@ function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chama
     ok: true,
     relatorio: saida.structured_output,
     custoUsd,
+    // A conversa retoma esta sessão com claude --resume.
+    sessionId: typeof saida.session_id === 'string' && saida.session_id ? saida.session_id : null,
   };
 }
 
@@ -625,6 +627,7 @@ async function investigar({
   executar = executarProcesso,
   timeoutMs = TIMEOUT_PADRAO_MS,
   esperaEncerramentoMs = ESPERA_ENCERRAMENTO_MS,
+  validar = validarRelatorio,
 } = {}) {
   if (!chamada || typeof chamada !== 'object' || typeof chamada.comando !== 'string') {
     throw new Error('chamada inválida para investigar');
@@ -685,7 +688,7 @@ async function investigar({
       };
     }
 
-    return interpretarSaida(desfecho.resultado, chamada);
+    return interpretarSaida(desfecho.resultado, chamada, validar);
   } finally {
     clearTimeout(temporizador);
     clearTimeout(temporizadorEspera);

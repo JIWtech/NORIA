@@ -183,6 +183,8 @@ function criarRelatorioValido(parcial = {}) {
     tenant: 'nb_bronze',
     sintoma: 'Contingência ao agendar.',
     causa: 'Faltou pedir o serviço.',
+    detalhe_tecnico: 'noria_core.js: compositor.',
+    contexto: 'Pedido de horário; 1 vez.',
     tipo: 'correcao',
     pergunta: null,
     correcao_resumo: 'Ajuste no compositor.',

@@ -9,6 +9,8 @@ const CAMPOS_PERMITIDOS = new Set([
   'tenant',
   'sintoma',
   'causa',
+  'detalhe_tecnico',
+  'contexto',
   'tipo',
   'correcao_resumo',
   'pergunta',
@@ -64,7 +66,7 @@ function validarRelatorio(obj) {
     }
   }
 
-  for (const campo of ['tenant', 'sintoma', 'causa']) {
+  for (const campo of ['tenant', 'sintoma', 'causa', 'detalhe_tecnico', 'contexto']) {
     if (!ehTextoNaoVazio(obj[campo])) {
       erros.push(`campo obrigatorio ausente ou vazio: ${campo}`);
     }
@@ -160,7 +162,7 @@ function formatarLinhaCorrecao(relatorio, sanitizarLivre) {
 }
 
 // Formata a mensagem do relatório para o grupo seguindo o modelo do desenho.
-function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
+function formatarMensagem({ grupo, relatorio, correcao, custoUsd, pedidoPor } = {}) {
   if (!relatorio || typeof relatorio !== 'object') {
     throw new Error('relatorio obrigatório para formatar mensagem');
   }
@@ -182,6 +184,8 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
     cabecalho.join(' · '),
     `O que o cliente viu: ${sanitizarLivre(relatorio.sintoma)}`,
     `Causa: ${sanitizarLivre(relatorio.causa)}`,
+    `Detalhe técnico: ${sanitizarLivre(relatorio.detalhe_tecnico)}`,
+    `Contexto: ${sanitizarLivre(relatorio.contexto)}`,
   ];
 
   if (relatorio.tipo === 'decisao_negocio' && relatorio.pergunta) {
@@ -218,6 +222,11 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
   if (relatorio.tipo === 'correcao' && !relatorio.precisa_humano && correcao && correcao.codigo) {
     linhas.push(`Responda: publicar ${correcao.codigo}  ·  recusar ${correcao.codigo}`);
   }
+
+  if (typeof pedidoPor === 'string' && pedidoPor.trim()) {
+    linhas.push(`Ajuste pedido por ${sanitizarLivre(pedidoPor.trim())}.`);
+  }
+  linhas.push('Responda esta mensagem para conversar sobre o caso.');
 
   return ocultarSegredos(linhas.join('\n'), segredos);
 }
