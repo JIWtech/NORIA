@@ -291,18 +291,234 @@ describe('criarClienteN8n', () => {
     assert.equal(execucoes[54].data, null);
 
     // Garante que mapearExecucaoN8n usa 'erro_sem_mensagem' para execuções sem detalhe
+    // e que o teto de 50 detalhes marca truncado com ateQuando na 50ª execução detalhada
     const supabaseVazio = { select: async () => [] };
     const n8nFixo = { execucoesComErro: async () => execucoes };
-    const { ocorrencias } = await coletarErros({
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({
       supabase: supabaseVazio,
       n8n: n8nFixo,
       desde,
     });
 
+    assert.equal(truncado, true);
+    assert.deepEqual(ateQuando, new Date(desde.getTime() + 50 * 1000));
     const oc50 = ocorrencias.find((o) => o.execucaoId === 'exec-50');
     const oc51 = ocorrencias.find((o) => o.execucaoId === 'exec-51');
+    assert.equal(oc50.tenant, null);
     assert.equal(oc50.assinatura, 'n8n:wf-core:Compositor:Falha exec-50');
+    assert.equal(oc51.tenant, null);
     assert.equal(oc51.assinatura, 'n8n:wf-core:desconhecido:erro_sem_mensagem');
+  });
+
+  test('filtra execuções do n8n por stoppedAt quando presente, com fallback para startedAt', async () => {
+    const desde = new Date('2026-12-11T12:00:00.000Z');
+    const paginas = [
+      {
+        data: [
+          {
+            id: 'exec-stopped-depois',
+            workflowId: 'wf-core',
+            startedAt: '2026-12-11T11:55:00.000Z',
+            stoppedAt: '2026-12-11T12:05:00.000Z',
+          },
+          {
+            id: 'exec-sem-stopped',
+            workflowId: 'wf-core',
+            startedAt: '2026-12-11T12:03:00.000Z',
+          },
+          {
+            id: 'exec-antiga',
+            workflowId: 'wf-core',
+            startedAt: '2026-12-11T11:50:00.000Z',
+            stoppedAt: '2026-12-11T11:59:00.000Z',
+          },
+        ],
+        nextCursor: 'cursor-ignorado',
+      },
+    ];
+
+    let paginaAtual = 0;
+    const { fetchImpl, chamadas } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/api/v1/executions?')) {
+        const body = paginas[paginaAtual];
+        paginaAtual += 1;
+        return { body };
+      }
+      const matchDetalhe = url.match(/\/api\/v1\/executions\/([^?]+)\?includeData=true$/);
+      if (matchDetalhe) {
+        const id = decodeURIComponent(matchDetalhe[1]);
+        const origem = paginas[0].data.find((e) => e.id === id);
+        return {
+          body: {
+            ...origem,
+            data: {
+              resultError: {
+                message: `Erro ${id}`,
+                node: { name: 'NoFiltro' },
+              },
+            },
+          },
+        };
+      }
+      return { status: 404, ok: false, body: 'nao encontrado' };
+    });
+
+    const n8n = criarClienteN8n({
+      baseUrl: 'https://n8n.exemplo.com',
+      chave: 'chave-n8n',
+      fetchImpl,
+    });
+
+    const execucoes = await n8n.execucoesComErro(desde);
+
+    assert.equal(paginaAtual, 1);
+    assert.deepEqual(
+      execucoes.map((e) => e.id),
+      ['exec-stopped-depois', 'exec-sem-stopped'],
+    );
+    assert.ok(!chamadas.some((c) => c.url.includes('cursor-ignorado')));
+
+    const supabaseVazio = { select: async () => [] };
+    const { ocorrencias } = await coletarErros({
+      supabase: supabaseVazio,
+      n8n: { execucoesComErro: async () => execucoes },
+      desde,
+    });
+
+    const ocStopped = ocorrencias.find((o) => o.execucaoId === 'exec-stopped-depois');
+    const ocStarted = ocorrencias.find((o) => o.execucaoId === 'exec-sem-stopped');
+    assert.deepEqual(ocStopped.quando, new Date('2026-12-11T12:05:00.000Z'));
+    assert.deepEqual(ocStarted.quando, new Date('2026-12-11T12:03:00.000Z'));
+  });
+
+  test('falha HTTP 404 no detalhe de uma execução vira ocorrência sem detalhe sem derrubar a coleta', async () => {
+    const desde = new Date('2026-12-11T12:00:00.000Z');
+    const lista = [
+      { id: 'exec-ok-1', workflowId: 'wf-core', stoppedAt: '2026-12-11T12:10:00.000Z' },
+      { id: 'exec-404', workflowId: 'wf-core', stoppedAt: '2026-12-11T12:08:00.000Z' },
+      { id: 'exec-ok-2', workflowId: 'wf-ext', stoppedAt: '2026-12-11T12:06:00.000Z' },
+    ];
+
+    const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/api/v1/executions?')) {
+        return { body: { data: lista, nextCursor: null } };
+      }
+      if (url.endsWith('/api/v1/executions/exec-404?includeData=true')) {
+        return { status: 404, ok: false, body: 'nao encontrado' };
+      }
+      const matchDetalhe = url.match(/\/api\/v1\/executions\/([^?]+)\?includeData=true$/);
+      if (matchDetalhe) {
+        const id = decodeURIComponent(matchDetalhe[1]);
+        const origem = lista.find((e) => e.id === id);
+        return {
+          body: {
+            ...origem,
+            data: {
+              resultError: {
+                message: `Falha ${id}`,
+                node: { name: 'Compositor' },
+              },
+            },
+          },
+        };
+      }
+      return { status: 404, ok: false, body: 'nao encontrado' };
+    });
+
+    const n8n = criarClienteN8n({
+      baseUrl: 'https://n8n.exemplo.com',
+      chave: 'chave-n8n',
+      fetchImpl,
+    });
+
+    const supabaseVazio = { select: async () => [] };
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({
+      supabase: supabaseVazio,
+      n8n,
+      desde,
+    });
+
+    assert.equal(truncado, false);
+    assert.equal(ateQuando, null);
+    assert.equal(ocorrencias.length, 3);
+
+    const ocOk1 = ocorrencias.find((o) => o.execucaoId === 'exec-ok-1');
+    const oc404 = ocorrencias.find((o) => o.execucaoId === 'exec-404');
+    const ocOk2 = ocorrencias.find((o) => o.execucaoId === 'exec-ok-2');
+
+    assert.equal(ocOk1.assinatura, 'n8n:wf-core:Compositor:Falha exec-ok-1');
+    assert.equal(oc404.origem, 'n8n');
+    assert.equal(oc404.tenant, null);
+    assert.equal(oc404.assinatura, 'n8n:wf-core:desconhecido:erro_sem_mensagem');
+    assert.equal(oc404.detalhe.message, null);
+    assert.equal(ocOk2.assinatura, 'n8n:wf-ext:Compositor:Falha exec-ok-2');
+  });
+
+  test('tempo esgotado no detalhe de uma execução vira ocorrência sem detalhe e segue coletando as demais', async () => {
+    const desde = new Date('2026-12-11T12:00:00.000Z');
+    const lista = [
+      { id: 'exec-lenta', workflowId: 'wf-core', stoppedAt: '2026-12-11T12:10:00.000Z' },
+      { id: 'exec-rapida', workflowId: 'wf-core', stoppedAt: '2026-12-11T12:08:00.000Z' },
+    ];
+    const fetchTimeout = criarFetchQueEstouraTempo();
+
+    async function fetchImpl(url, opcoes = {}) {
+      if (url.endsWith('/api/v1/executions/exec-lenta?includeData=true')) {
+        return fetchTimeout(url, opcoes);
+      }
+      if (url.includes('/api/v1/executions?')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { data: lista, nextCursor: null };
+          },
+        };
+      }
+      if (url.endsWith('/api/v1/executions/exec-rapida?includeData=true')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              ...lista[1],
+              data: {
+                resultError: {
+                  message: 'Erro rapido',
+                  node: { name: 'Auditor' },
+                },
+              },
+            };
+          },
+        };
+      }
+      return { ok: false, status: 404, async json() { return {}; } };
+    }
+
+    const n8n = criarClienteN8n({
+      baseUrl: 'https://n8n.exemplo.com',
+      chave: 'chave-n8n',
+      fetchImpl,
+      timeoutMs: 20,
+    });
+
+    const supabaseVazio = { select: async () => [] };
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({
+      supabase: supabaseVazio,
+      n8n,
+      desde,
+    });
+
+    assert.equal(truncado, false);
+    assert.equal(ateQuando, null);
+    assert.equal(ocorrencias.length, 2);
+
+    const ocLenta = ocorrencias.find((o) => o.execucaoId === 'exec-lenta');
+    const ocRapida = ocorrencias.find((o) => o.execucaoId === 'exec-rapida');
+    assert.equal(ocLenta.tenant, null);
+    assert.equal(ocLenta.assinatura, 'n8n:wf-core:desconhecido:erro_sem_mensagem');
+    assert.equal(ocRapida.tenant, null);
+    assert.equal(ocRapida.assinatura, 'n8n:wf-core:Auditor:Erro rapido');
   });
 
   test('erro HTTP do n8n nunca expõe a chave secreta', async () => {
@@ -352,9 +568,10 @@ describe('criarClienteN8n', () => {
 });
 
 describe('coletarErros', () => {
-  test('monta queries com filtro de data e or codificado via encodeURIComponent', async () => {
+  test('monta queries com filtro de data, tenants select=id,slug e ai_error.neq."" codificado', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const { fetchImpl, chamadas } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) return { body: [] };
       if (url.includes('/rest/v1/channel_events')) return { body: [] };
       if (url.includes('/rest/v1/conversation_turn_queue')) return { body: [] };
       if (url.includes('/api/v1/executions')) return { body: { data: [], nextCursor: null } };
@@ -372,20 +589,25 @@ describe('coletarErros', () => {
       fetchImpl,
     });
 
-    const { ocorrencias, truncado } = await coletarErros({ supabase, n8n, desde });
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({ supabase, n8n, desde });
 
     assert.deepEqual(ocorrencias, []);
     assert.equal(truncado, false);
+    assert.equal(ateQuando, null);
+
+    const urlTenants = chamadas.find((c) => c.url.includes('/tenants')).url;
     const urlEventos = chamadas.find((c) => c.url.includes('/channel_events')).url;
     const urlFila = chamadas.find((c) => c.url.includes('/conversation_turn_queue')).url;
 
     const isoCodificado = encodeURIComponent('2026-12-11T13:00:00.000Z');
     const orCodificado = encodeURIComponent(
-      '(ai_error.neq.,ai_provider.in.(services_contingency,services_delivery_cancelled))',
+      '(ai_error.neq."",ai_provider.in.(services_contingency,services_delivery_cancelled))',
     );
 
+    assert.equal(urlTenants, 'https://exemplo.supabase.co/rest/v1/tenants?select=id,slug');
     assert.ok(urlEventos.includes(`created_at=gt.${isoCodificado}`));
     assert.ok(urlEventos.includes(`or=${orCodificado}`));
+    assert.ok(decodeURIComponent(urlEventos).includes('ai_error.neq.""'));
     assert.ok(urlEventos.includes('order=created_at.asc'));
     assert.ok(urlEventos.includes('limit=1000'));
 
@@ -395,9 +617,85 @@ describe('coletarErros', () => {
     assert.ok(urlFila.includes('limit=1000'));
   });
 
+  test('traduz tenant_id para slug via tabela tenants em eventos sem tenant_slug e na fila', async () => {
+    const desde = new Date('2026-12-11T13:00:00.000Z');
+    const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) {
+        return {
+          body: [
+            { id: 'tid-nb', slug: 'nb-bronze' },
+            { id: 'tid-odonto', slug: 'clinica-odonto' },
+          ],
+        };
+      }
+      if (url.includes('/channel_events')) {
+        return {
+          body: [
+            {
+              id: 'ev-sem-slug',
+              tenant_id: 'tid-nb',
+              tenant_slug: null,
+              external_conversation_id: 'chat-nb',
+              created_at: '2026-12-11T13:10:00.000Z',
+              ai_provider: 'gemini',
+              ai_error: 'GEMINI_TIMEOUT: demorou',
+              message_text: 'Oi',
+            },
+          ],
+        };
+      }
+      if (url.includes('/conversation_turn_queue')) {
+        return {
+          body: [
+            {
+              tenant_id: 'tid-odonto',
+              channel_type: 'whatsapp',
+              chat_id: 'chat-odonto',
+              phase: 'review',
+              updated_at: '2026-12-11T13:12:00.000Z',
+            },
+          ],
+        };
+      }
+      return { body: { data: [], nextCursor: null } };
+    });
+
+    const supabase = criarClienteSupabase({
+      url: 'https://exemplo.supabase.co',
+      chave: 'chave-sb',
+      fetchImpl,
+    });
+    const n8n = criarClienteN8n({
+      baseUrl: 'https://n8n.exemplo.com',
+      chave: 'chave-n8n',
+      fetchImpl,
+    });
+
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({ supabase, n8n, desde });
+
+    assert.equal(truncado, false);
+    assert.equal(ateQuando, null);
+    assert.equal(ocorrencias.length, 2);
+
+    const evento = ocorrencias.find((o) => o.origem === 'evento');
+    const fila = ocorrencias.find((o) => o.origem === 'fila');
+    assert.equal(evento.tenant, 'nb-bronze');
+    assert.equal(evento.assinatura, 'nb-bronze:GEMINI_TIMEOUT');
+    assert.equal(fila.tenant, 'clinica-odonto');
+    assert.equal(fila.assinatura, 'clinica-odonto:turno_em_revisao');
+  });
+
   test('eventos de dois tenants com o mesmo código geram duas assinaturas distintas', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) {
+        return {
+          body: [
+            { id: 'tid-nb', slug: 'nb-bronze' },
+            { id: 'tid-odonto', slug: 'clinica-odonto' },
+          ],
+        };
+      }
       if (url.includes('/channel_events')) {
         return {
           body: [
@@ -460,6 +758,9 @@ describe('coletarErros', () => {
   test('ai_error vazio não entra quando ai_provider não é contingência nem cancelamento', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) {
+        return { body: [{ id: 'tid-nb', slug: 'nb-bronze' }] };
+      }
       if (url.includes('/channel_events')) {
         return {
           body: [
@@ -522,6 +823,9 @@ describe('coletarErros', () => {
   test('coleta turnos em revisão na fila e execuções com erro no n8n', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) {
+        return { body: [{ id: 'tid-nb', slug: 'nb-bronze' }] };
+      }
       if (url.includes('/channel_events')) return { body: [] };
       if (url.includes('/conversation_turn_queue')) {
         return {
@@ -601,27 +905,30 @@ describe('coletarErros', () => {
       fetchImpl,
     });
 
-    const { ocorrencias, truncado } = await coletarErros({ supabase, n8n, desde });
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({ supabase, n8n, desde });
 
     assert.equal(truncado, false);
+    assert.equal(ateQuando, null);
     assert.equal(ocorrencias.length, 3);
 
     const fila = ocorrencias.find((o) => o.origem === 'fila');
-    assert.equal(fila.tenant, 'tid-nb');
-    assert.equal(fila.assinatura, 'tid-nb:turno_em_revisao');
+    assert.equal(fila.tenant, 'nb-bronze');
+    assert.equal(fila.assinatura, 'nb-bronze:turno_em_revisao');
     assert.equal(fila.conversa, '5521999990009@s.whatsapp.net');
     assert.deepEqual(fila.quando, new Date('2026-12-11T13:20:00.000Z'));
 
     const exec50 = ocorrencias.find((o) => o.execucaoId === 'exec-50');
     assert.equal(exec50.origem, 'n8n');
+    assert.equal(exec50.tenant, null);
     assert.equal(exec50.assinatura, 'n8n:wf-core:Compositor:Falha ao chamar Gemini');
 
     const exec49 = ocorrencias.find((o) => o.execucaoId === 'exec-49');
     assert.equal(exec49.origem, 'n8n');
+    assert.equal(exec49.tenant, null);
     assert.equal(exec49.assinatura, 'n8n:wf-ext:ExtensaoServicos:Erro de contrato');
   });
 
-  test('marca truncado como true quando alguma consulta do Supabase retorna 1000 linhas', async () => {
+  test('marca truncado como true e calcula ateQuando quando consulta do Supabase retorna 1000 linhas', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const milEventos = Array.from({ length: 1000 }, (_, indice) => ({
       id: `ev-${indice + 1}`,
@@ -635,6 +942,9 @@ describe('coletarErros', () => {
     }));
 
     const { fetchImpl } = criarFetchSomenteLeitura((url) => {
+      if (url.includes('/rest/v1/tenants')) {
+        return { body: [{ id: 'tid-nb', slug: 'nb-bronze' }] };
+      }
       if (url.includes('/channel_events')) return { body: milEventos };
       if (url.includes('/conversation_turn_queue')) return { body: [] };
       return { body: { data: [], nextCursor: null } };
@@ -651,10 +961,114 @@ describe('coletarErros', () => {
       fetchImpl,
     });
 
-    const { ocorrencias, truncado } = await coletarErros({ supabase, n8n, desde });
+    const { ocorrencias, truncado, ateQuando } = await coletarErros({ supabase, n8n, desde });
 
     assert.equal(truncado, true);
     assert.equal(ocorrencias.length, 1000);
+    assert.deepEqual(ateQuando, new Date(desde.getTime() + 1000 * 1000));
+  });
+
+  test('ateQuando usa o menor último instante entre as fontes truncadas e ignora fontes não truncadas', async () => {
+    const desde = new Date('2026-12-11T13:00:00.000Z');
+    const milEventos = Array.from({ length: 1000 }, (_, indice) => ({
+      id: `ev-${indice + 1}`,
+      tenant_id: 'tid-nb',
+      external_conversation_id: `chat-${indice + 1}`,
+      created_at: new Date(desde.getTime() + (indice + 1) * 1000).toISOString(),
+      ai_provider: 'services_contingency',
+      ai_error: '',
+      message_text: 'Oi',
+    }));
+    // Fila truncada termina mais cedo (1000 * 500ms = 500s após desde)
+    const milFila = Array.from({ length: 1000 }, (_, indice) => ({
+      tenant_id: 'tid-nb',
+      channel_type: 'whatsapp',
+      chat_id: `fila-${indice + 1}`,
+      phase: 'review',
+      updated_at: new Date(desde.getTime() + (indice + 1) * 500).toISOString(),
+    }));
+
+    const supabase = {
+      async select(tabela) {
+        if (tabela === 'tenants') return [{ id: 'tid-nb', slug: 'nb-bronze' }];
+        if (tabela === 'channel_events') return milEventos;
+        if (tabela === 'conversation_turn_queue') return milFila;
+        return [];
+      },
+    };
+    // n8n NÃO truncado com execução bem mais antiga (10s após desde) não deve puxar ateQuando
+    const n8n = {
+      async execucoesComErro() {
+        return [
+          {
+            id: 'exec-unica',
+            workflowId: 'wf-core',
+            stoppedAt: new Date(desde.getTime() + 10 * 1000).toISOString(),
+            data: { resultError: { message: 'Falha isolada', node: { name: 'NoA' } } },
+          },
+        ];
+      },
+    };
+
+    const { truncado, ateQuando } = await coletarErros({ supabase, n8n, desde });
+
+    assert.equal(truncado, true);
+    assert.deepEqual(ateQuando, new Date(desde.getTime() + 1000 * 500));
+  });
+
+  test('teto de 50 detalhes do n8n marca truncado e entra no mínimo de ateQuando; 50 exatos não trunca', async () => {
+    const desde = new Date('2026-12-11T13:00:00.000Z');
+    const criarExecucoes = (qtd, passoMs) =>
+      Array.from({ length: qtd }, (_, indice) => ({
+        id: `exec-${indice + 1}`,
+        workflowId: 'wf-core',
+        stoppedAt: new Date(desde.getTime() + (indice + 1) * passoMs).toISOString(),
+        data:
+          indice < 50
+            ? { resultError: { message: `Erro ${indice + 1}`, node: { name: 'NoA' } } }
+            : null,
+      }));
+
+    const supabaseVazio = {
+      async select(tabela) {
+        if (tabela === 'tenants') return [{ id: 'tid-nb', slug: 'nb-bronze' }];
+        return [];
+      },
+    };
+
+    const exatos50 = await coletarErros({
+      supabase: supabaseVazio,
+      n8n: { execucoesComErro: async () => criarExecucoes(50, 1000) },
+      desde,
+    });
+    assert.equal(exatos50.truncado, false);
+    assert.equal(exatos50.ateQuando, null);
+
+    // 55 execuções do n8n (50ª em +50s) junto com 1000 eventos (1000º em +1000s) -> ateQuando = +50s
+    const milEventos = Array.from({ length: 1000 }, (_, indice) => ({
+      id: `ev-${indice + 1}`,
+      tenant_id: 'tid-nb',
+      external_conversation_id: `chat-${indice + 1}`,
+      created_at: new Date(desde.getTime() + (indice + 1) * 1000).toISOString(),
+      ai_provider: 'services_contingency',
+      ai_error: '',
+      message_text: 'Oi',
+    }));
+    const supabaseTruncado = {
+      async select(tabela) {
+        if (tabela === 'tenants') return [{ id: 'tid-nb', slug: 'nb-bronze' }];
+        if (tabela === 'channel_events') return milEventos;
+        return [];
+      },
+    };
+
+    const ambosTruncados = await coletarErros({
+      supabase: supabaseTruncado,
+      n8n: { execucoesComErro: async () => criarExecucoes(55, 1000) },
+      desde,
+    });
+    assert.equal(ambosTruncados.truncado, true);
+    assert.deepEqual(ambosTruncados.ateQuando, new Date(desde.getTime() + 50 * 1000));
   });
 });
 
@@ -703,5 +1117,44 @@ describe('agruparPorAssinatura', () => {
     assert.equal(grupos[0].ocorrencias, 4);
     assert.equal(grupos[0].exemplos.length, 3);
     assert.deepEqual(grupos[0].ultimo, new Date('2026-12-11T13:25:00.000Z'));
+  });
+
+  test('agrupa ocorrências do n8n preservando tenant null sem colidir com string "null"', () => {
+    const ocorrencias = [
+      {
+        origem: 'n8n',
+        tenant: null,
+        assinatura: 'n8n:wf-core:Compositor:Falha',
+        execucaoId: '1',
+        quando: new Date('2026-12-11T13:05:00.000Z'),
+        detalhe: { workflowId: 'wf-core' },
+      },
+      {
+        origem: 'n8n',
+        tenant: null,
+        assinatura: 'n8n:wf-core:Compositor:Falha',
+        execucaoId: '2',
+        quando: new Date('2026-12-11T13:15:00.000Z'),
+        detalhe: { workflowId: 'wf-core' },
+      },
+      {
+        origem: 'evento',
+        tenant: 'null',
+        assinatura: 'n8n:wf-core:Compositor:Falha',
+        quando: new Date('2026-12-11T13:10:00.000Z'),
+        detalhe: { id: 3 },
+      },
+    ];
+
+    const grupos = agruparPorAssinatura(ocorrencias);
+
+    assert.equal(grupos.length, 2);
+    const grupoN8n = grupos.find((g) => g.tenant === null);
+    const grupoString = grupos.find((g) => g.tenant === 'null');
+    assert.ok(grupoN8n);
+    assert.ok(grupoString);
+    assert.equal(grupoN8n.ocorrencias, 2);
+    assert.deepEqual(grupoN8n.ultimo, new Date('2026-12-11T13:15:00.000Z'));
+    assert.equal(grupoString.ocorrencias, 1);
   });
 });

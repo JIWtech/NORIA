@@ -39,6 +39,48 @@ function extrairDataOpcional(valor) {
   return Number.isNaN(data.getTime()) ? null : data;
 }
 
+function extrairInstanteExecucao(execucao) {
+  return (
+    extrairDataOpcional(execucao?.stoppedAt) ||
+    extrairDataOpcional(execucao?.startedAt)
+  );
+}
+
+function maiorData(itens, extrairData) {
+  let maiorMs = -Infinity;
+  for (const item of itens) {
+    const data = extrairData(item);
+    if (!data) continue;
+    const ms = data.getTime();
+    if (ms > maiorMs) maiorMs = ms;
+  }
+  return maiorMs === -Infinity ? null : new Date(maiorMs);
+}
+
+function construirMapaTenants(linhasTenants) {
+  const mapa = new Map();
+  if (!Array.isArray(linhasTenants)) return mapa;
+  for (const row of linhasTenants) {
+    if (row?.id == null) continue;
+    const slug = typeof row?.slug === 'string' ? row.slug.trim() : '';
+    if (slug) {
+      mapa.set(String(row.id), slug);
+    }
+  }
+  return mapa;
+}
+
+function resolverTenantSlug(row, slugPorTenantId) {
+  if (row?.tenant_id != null) {
+    const slugMapeado = slugPorTenantId?.get(String(row.tenant_id));
+    if (slugMapeado) return slugMapeado;
+  }
+  const slugLinha = typeof row?.tenant_slug === 'string' ? row.tenant_slug.trim() : '';
+  if (slugLinha) return slugLinha;
+  const tenantId = row?.tenant_id != null ? String(row.tenant_id).trim() : '';
+  return tenantId || 'desconhecido';
+}
+
 function normalizarTimeoutMs(valor) {
   if (valor === undefined) return TIMEOUT_PADRAO_MS;
   if (typeof valor !== 'number' || !Number.isFinite(valor) || valor <= 0) {
@@ -118,6 +160,26 @@ function criarClienteSupabase({
   return Object.freeze({ select });
 }
 
+async function buscarDetalheExecucao({ base, id, headers, fetchImpl, timeoutMs }) {
+  const endpoint = `${base}/api/v1/executions/${encodeURIComponent(String(id))}?includeData=true`;
+  try {
+    const resposta = await fetchComTimeout({
+      fetchImpl,
+      url: endpoint,
+      opcoes: { method: 'GET', headers },
+      timeoutMs,
+      servico: 'n8n',
+    });
+    if (!resposta.ok) {
+      return null;
+    }
+    const detalhe = await resposta.json();
+    return detalhe && typeof detalhe === 'object' ? detalhe : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Cliente somente leitura (GET) para listar execuções com erro no n8n.
  */
@@ -166,7 +228,7 @@ function criarClienteN8n({
       let passouDeDesde = false;
 
       for (const execucao of lista) {
-        const quando = extrairDataOpcional(execucao?.startedAt || execucao?.stoppedAt);
+        const quando = extrairInstanteExecucao(execucao);
         if (!quando) continue;
         if (quando.getTime() > desdeMs) {
           novas.push(execucao);
@@ -198,22 +260,17 @@ function criarClienteN8n({
         continue;
       }
 
-      const endpointDetalhe = `${base}/api/v1/executions/${encodeURIComponent(String(execucao.id))}?includeData=true`;
-      const respostaDetalhe = await fetchComTimeout({
+      detalhesBuscados += 1;
+      const detalhe = await buscarDetalheExecucao({
+        base,
+        id: execucao.id,
+        headers,
         fetchImpl,
-        url: endpointDetalhe,
-        opcoes: { method: 'GET', headers },
         timeoutMs: limiteTempoMs,
-        servico: 'n8n',
       });
 
-      if (!respostaDetalhe.ok) {
-        throw new Error(`Falha ao consultar execuções no n8n: HTTP ${respostaDetalhe.status}`);
-      }
-
-      const detalhe = await respostaDetalhe.json();
-      resultado.push({ ...execucao, ...detalhe });
-      detalhesBuscados += 1;
+      // Falha no detalhe (404, tempo esgotado, etc.) gera ocorrência sem detalhe sem derrubar a coleta
+      resultado.push(detalhe ? { ...execucao, ...detalhe } : { ...execucao, data: null });
     }
 
     return resultado;
@@ -235,14 +292,14 @@ function extrairCodigoEvento(aiError, aiProvider) {
   return null;
 }
 
-function mapearEvento(row, desdeMs) {
+function mapearEvento(row, desdeMs, slugPorTenantId) {
   const codigo = extrairCodigoEvento(row?.ai_error, row?.ai_provider);
   if (!codigo) return null;
 
   const quando = extrairDataOpcional(row?.created_at);
   if (!quando || quando.getTime() <= desdeMs) return null;
 
-  const tenant = row.tenant_slug || row.tenant_id || 'desconhecido';
+  const tenant = resolverTenantSlug(row, slugPorTenantId);
   const ocorrencia = {
     origem: 'evento',
     tenant,
@@ -262,13 +319,13 @@ function mapearEvento(row, desdeMs) {
   return ocorrencia;
 }
 
-function mapearFila(row, desdeMs) {
+function mapearFila(row, desdeMs, slugPorTenantId) {
   if (row?.phase && row.phase !== 'review') return null;
 
   const quando = extrairDataOpcional(row?.updated_at);
   if (!quando || quando.getTime() <= desdeMs) return null;
 
-  const tenant = row.tenant_id || 'desconhecido';
+  const tenant = resolverTenantSlug(row, slugPorTenantId);
   const ocorrencia = {
     origem: 'fila',
     tenant,
@@ -287,7 +344,7 @@ function mapearFila(row, desdeMs) {
 }
 
 function mapearExecucaoN8n(exec, desdeMs) {
-  const quando = extrairDataOpcional(exec?.startedAt || exec?.stoppedAt);
+  const quando = extrairInstanteExecucao(exec);
   if (!quando || quando.getTime() <= desdeMs) return null;
 
   const erro = exec?.data?.resultError || exec?.data?.resultData?.error || {};
@@ -298,7 +355,7 @@ function mapearExecucaoN8n(exec, desdeMs) {
 
   const ocorrencia = {
     origem: 'n8n',
-    tenant: 'n8n',
+    tenant: null,
     assinatura: `n8n:${workflowId}:${no}:${primeiraLinha}`,
     quando,
     detalhe: {
@@ -314,6 +371,45 @@ function mapearExecucaoN8n(exec, desdeMs) {
 }
 
 /**
+ * Calcula se alguma fonte truncou e a marca d'água segura (menor último instante entre fontes truncadas).
+ */
+function calcularTruncamento({ eventosBrutos, filaBruta, execucoesBrutas }) {
+  const eventosTruncado = eventosBrutos.length >= LIMITE_CONSULTA_SUPABASE;
+  const filaTruncada = filaBruta.length >= LIMITE_CONSULTA_SUPABASE;
+  const execucoesComId = execucoesBrutas.filter((exec) => exec?.id != null);
+  const n8nTruncado = execucoesComId.length > MAX_DETALHES_N8N;
+
+  const truncado = eventosTruncado || filaTruncada || n8nTruncado;
+  if (!truncado) {
+    return { truncado: false, ateQuando: null };
+  }
+
+  const ultimosDasTruncadas = [];
+  if (eventosTruncado) {
+    const ultimo = maiorData(eventosBrutos, (row) => extrairDataOpcional(row?.created_at));
+    if (ultimo) ultimosDasTruncadas.push(ultimo);
+  }
+  if (filaTruncada) {
+    const ultimo = maiorData(filaBruta, (row) => extrairDataOpcional(row?.updated_at));
+    if (ultimo) ultimosDasTruncadas.push(ultimo);
+  }
+  if (n8nTruncado) {
+    const ultimo = maiorData(
+      execucoesComId.slice(0, MAX_DETALHES_N8N),
+      extrairInstanteExecucao,
+    );
+    if (ultimo) ultimosDasTruncadas.push(ultimo);
+  }
+
+  if (ultimosDasTruncadas.length === 0) {
+    return { truncado: true, ateQuando: null };
+  }
+
+  const menorMs = Math.min(...ultimosDasTruncadas.map((data) => data.getTime()));
+  return { truncado: true, ateQuando: new Date(menorMs) };
+}
+
+/**
  * Coleta ocorrências de erro em channel_events, conversation_turn_queue e n8n.
  */
 async function coletarErros({ supabase, n8n, desde }) {
@@ -322,7 +418,7 @@ async function coletarErros({ supabase, n8n, desde }) {
   const desdeIsoCodificado = encodeURIComponent(desdeData.toISOString());
 
   const filtroOrEventos = encodeURIComponent(
-    '(ai_error.neq.,ai_provider.in.(services_contingency,services_delivery_cancelled))',
+    '(ai_error.neq."",ai_provider.in.(services_contingency,services_delivery_cancelled))',
   );
   const queryEventos = [
     'select=id,tenant_id,tenant_slug,external_conversation_id,created_at,ai_provider,ai_error,message_text',
@@ -340,23 +436,27 @@ async function coletarErros({ supabase, n8n, desde }) {
     `limit=${LIMITE_CONSULTA_SUPABASE}`,
   ].join('&');
 
-  const [eventosBrutos, filaBruta, execucoesBrutas] = await Promise.all([
+  const [tenantsBrutos, eventosBrutos, filaBruta, execucoesBrutas] = await Promise.all([
+    supabase.select('tenants', 'select=id,slug'),
     supabase.select('channel_events', queryEventos),
     supabase.select('conversation_turn_queue', queryFila),
     n8n.execucoesComErro(desdeData),
   ]);
 
-  const truncado =
-    eventosBrutos.length >= LIMITE_CONSULTA_SUPABASE ||
-    filaBruta.length >= LIMITE_CONSULTA_SUPABASE;
+  const slugPorTenantId = construirMapaTenants(tenantsBrutos);
+  const { truncado, ateQuando } = calcularTruncamento({
+    eventosBrutos,
+    filaBruta,
+    execucoesBrutas,
+  });
 
   const ocorrencias = [];
   for (const row of eventosBrutos) {
-    const oc = mapearEvento(row, desdeMs);
+    const oc = mapearEvento(row, desdeMs, slugPorTenantId);
     if (oc) ocorrencias.push(oc);
   }
   for (const row of filaBruta) {
-    const oc = mapearFila(row, desdeMs);
+    const oc = mapearFila(row, desdeMs, slugPorTenantId);
     if (oc) ocorrencias.push(oc);
   }
   for (const exec of execucoesBrutas) {
@@ -364,7 +464,7 @@ async function coletarErros({ supabase, n8n, desde }) {
     if (oc) ocorrencias.push(oc);
   }
 
-  return { ocorrencias, truncado };
+  return { ocorrencias, truncado, ateQuando };
 }
 
 /**
@@ -374,13 +474,15 @@ function agruparPorAssinatura(ocorrencias) {
   const grupos = new Map();
 
   for (const ocorrencia of ocorrencias) {
-    const chave = `${ocorrencia.tenant}\0${ocorrencia.assinatura}`;
+    const tenant = ocorrencia.tenant ?? null;
+    const chaveTenant = tenant === null ? '\x01null' : String(tenant);
+    const chave = `${chaveTenant}\0${ocorrencia.assinatura}`;
     const quando = paraData(ocorrencia.quando, 'ocorrencia.quando');
     const existente = grupos.get(chave);
 
     if (!existente) {
       grupos.set(chave, {
-        tenant: ocorrencia.tenant,
+        tenant,
         assinatura: ocorrencia.assinatura,
         ocorrencias: 1,
         exemplos: [ocorrencia],
