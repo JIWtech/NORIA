@@ -10,6 +10,7 @@ const TAMANHO_CODIGO = 4;
 const MAX_TENTATIVAS_CODIGO = 1000;
 const MAX_TENTATIVAS_TRAVA = 40;
 const ATRASO_TRAVA_MS = 25;
+const MAX_EXEMPLOS_PENDENTES = 3;
 // Status em que o código já foi consumido.
 const STATUS_USADOS = new Set(['aprovada', 'publicada', 'falhou', 'recusada']);
 
@@ -56,6 +57,39 @@ function chaveAssinatura(tenant, assinatura) {
 function chaveDiaUtc(agora) {
   validarData(agora);
   return agora.toISOString().slice(0, 10);
+}
+
+function normalizarDataIso(valor, padraoIso) {
+  if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+    return valor.toISOString();
+  }
+  if (typeof valor === 'string' && valor.trim()) {
+    const data = new Date(valor);
+    if (!Number.isNaN(data.getTime())) return data.toISOString();
+  }
+  return padraoIso;
+}
+
+function clonarExemploSeguro(exemplo) {
+  if (exemplo === null || exemplo === undefined) return exemplo;
+  return JSON.parse(JSON.stringify(exemplo));
+}
+
+function mesclarExemplos(existentes, novos, limite = MAX_EXEMPLOS_PENDENTES) {
+  const resultado = [];
+  if (Array.isArray(existentes)) {
+    for (const item of existentes) {
+      if (resultado.length >= limite) break;
+      resultado.push(clonarExemploSeguro(item));
+    }
+  }
+  if (Array.isArray(novos)) {
+    for (const item of novos) {
+      if (resultado.length >= limite) break;
+      resultado.push(clonarExemploSeguro(item));
+    }
+  }
+  return resultado;
 }
 
 function assinaturaNaJanela(registro, agora) {
@@ -277,8 +311,10 @@ function gerarCodigo(existentes = new Set(), { sortearIndice = (max) => crypto.r
   throw new Error('Não foi possível gerar um código de aprovação único');
 }
 
-function avaliarAssinatura(estado, { assinatura, tenant, ocorrencias, agora }) {
+function avaliarAssinatura(estado, { assinatura, tenant, ocorrencias, agora, exemplos, ultimo }) {
   validarData(agora);
+  const agoraIso = agora.toISOString();
+  const ultimaIso = normalizarDataIso(ultimo, agoraIso);
   const chave = chaveAssinatura(tenant, assinatura);
   const quantidade = Number.isFinite(ocorrencias) ? ocorrencias : 0;
   const atual = estado.assinaturas[chave];
@@ -286,23 +322,27 @@ function avaliarAssinatura(estado, { assinatura, tenant, ocorrencias, agora }) {
   // A janela de 24 h conta a partir de vistaEm, gravado somente após investigação concluída.
   if (assinaturaNaJanela(atual, agora)) {
     atual.ocorrencias += quantidade;
-    atual.ultimaEm = agora.toISOString();
+    atual.ultimaEm = ultimaIso;
     return { nova: false };
   }
 
-  // Assinatura ainda pendente de investigação: acumula ocorrências sem marcar vistaEm.
+  // Assinatura ainda pendente de investigação: acumula ocorrências e preserva exemplos sem marcar vistaEm.
   if (atual && !atual.vistaEm) {
     atual.ocorrencias += quantidade;
-    atual.ultimaEm = agora.toISOString();
+    atual.ultimaEm = ultimaIso;
+    if (!atual.primeiraEm) atual.primeiraEm = agoraIso;
+    atual.exemplos = mesclarExemplos(atual.exemplos, exemplos);
     return { nova: true };
   }
 
   estado.assinaturas[chave] = {
     assinatura,
-    tenant,
+    tenant: tenant ?? null,
     ocorrencias: quantidade,
     vistaEm: null,
-    ultimaEm: agora.toISOString(),
+    primeiraEm: agoraIso,
+    ultimaEm: ultimaIso,
+    exemplos: mesclarExemplos([], exemplos),
   };
   return { nova: true };
 }
@@ -316,17 +356,48 @@ function confirmarInvestigada(estado, { assinatura, tenant, agora }) {
   if (atual) {
     atual.vistaEm = agoraIso;
     atual.ultimaEm = atual.ultimaEm || agoraIso;
+    atual.exemplos = [];
     return atual;
   }
 
   estado.assinaturas[chave] = {
     assinatura,
-    tenant,
+    tenant: tenant ?? null,
     ocorrencias: 0,
     vistaEm: agoraIso,
     ultimaEm: agoraIso,
+    exemplos: [],
   };
   return estado.assinaturas[chave];
+}
+
+// Lista assinaturas ainda não investigadas (vistaEm === null) em ordem FIFO.
+function listarAssinaturasPendentes(estado) {
+  if (!estado || !ehObjetoPlano(estado.assinaturas)) return [];
+  const pendentes = [];
+  for (const registro of Object.values(estado.assinaturas)) {
+    if (!registro || registro.vistaEm !== null || typeof registro.assinatura !== 'string') continue;
+    pendentes.push({
+      assinatura: registro.assinatura,
+      tenant: registro.tenant ?? null,
+      ocorrencias: Number.isFinite(registro.ocorrencias) ? registro.ocorrencias : 0,
+      vistaEm: null,
+      primeiraEm: registro.primeiraEm || registro.ultimaEm || null,
+      ultimaEm: registro.ultimaEm || null,
+      exemplos: Array.isArray(registro.exemplos)
+        ? registro.exemplos.map(clonarExemploSeguro)
+        : [],
+    });
+  }
+
+  return pendentes.sort((a, b) => {
+    const tempoA = a.primeiraEm ? new Date(a.primeiraEm).getTime() : 0;
+    const tempoB = b.primeiraEm ? new Date(b.primeiraEm).getTime() : 0;
+    if (tempoA !== tempoB) return tempoA - tempoB;
+    return chaveAssinatura(a.tenant, a.assinatura).localeCompare(
+      chaveAssinatura(b.tenant, b.assinatura),
+    );
+  });
 }
 
 function criarCorrecao(
@@ -431,14 +502,15 @@ function marcarDesatualizadas(estado, workflowsPublicados) {
   return afetadas;
 }
 
-// Marca uma correção desatualizada como substituída para que não entre em loop de re-investigação.
-function substituirDesatualizada(estado, { codigoAntigo, codigoNovo }) {
+// Marca uma correção desatualizada como substituída (com novo código ou null se sem substituto).
+function substituirDesatualizada(estado, { codigoAntigo, codigoNovo = null }) {
   const antigo = normalizarCodigo(codigoAntigo);
-  const novo = normalizarCodigo(codigoNovo);
-  if (!novo) {
-    throw new Error('Código da nova correção é obrigatório');
+  const temSubstituto = codigoNovo !== null && codigoNovo !== undefined;
+  const novo = temSubstituto ? normalizarCodigo(codigoNovo) : null;
+  if (temSubstituto && !novo) {
+    throw new Error('Código da nova correção é inválido');
   }
-  if (antigo === novo) {
+  if (novo && antigo === novo) {
     throw new Error('Código substituto deve ser diferente do código antigo');
   }
   const correcao = buscarCorrecaoPorCodigo(estado, antigo);
@@ -482,6 +554,7 @@ module.exports = {
   atualizarEstado,
   avaliarAssinatura,
   confirmarInvestigada,
+  listarAssinaturasPendentes,
   criarCorrecao,
   decidirCorrecao,
   concluirPublicacao,

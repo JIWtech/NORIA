@@ -702,3 +702,92 @@ test('atualizarEstado libera a trava e não salva estado quando a função lanç
   assert.equal(fs.existsSync(travaArquivo), false);
   assert.equal(carregarEstado(arquivo).pontoControle, 'inicial');
 });
+
+test('substituirDesatualizada aceita codigoNovo null e encerra como substituida com substituidaPor null (R2-A item 3)', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  criarCorrecao(estado, {
+    assinatura: 'nb_bronze:erro_resolvido',
+    tenant: 'nb_bronze',
+    branch: 'vigia/20261210-1000-1',
+    base: 'abc1234',
+    workflows: ['wf_core'],
+    agora: BASE_DATA,
+    gerarCodigo: () => 'OLD9',
+  });
+  marcarDesatualizadas(estado, ['wf_core']);
+
+  // String vazia continua inválida.
+  assert.throws(
+    () => substituirDesatualizada(estado, { codigoAntigo: 'OLD9', codigoNovo: '   ' }),
+    /inválido|obrigatório/i,
+  );
+
+  // null encerra sem substituto.
+  const encerrada = substituirDesatualizada(estado, { codigoAntigo: 'OLD9', codigoNovo: null });
+  assert.equal(encerrada.status, 'substituida');
+  assert.equal(encerrada.substituidaPor, null);
+
+  const tentativa = decidirCorrecao(estado, {
+    codigo: 'OLD9',
+    acao: 'publicar',
+    agora: somarMs(BASE_DATA, HORA_MS),
+  });
+  assert.equal(tentativa.ok, false);
+  assert.equal(tentativa.motivo, 'desatualizado');
+});
+
+test('avaliarAssinatura persiste exemplos enquanto vistaEm é null e listarAssinaturasPendentes devolve fila FIFO (R2-A item 5)', () => {
+  const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
+  const exemplo1 = { origem: 'evento', tenant: 'nb_bronze', detalhe: { ai_error: 'erro_1' } };
+  const exemplo2 = { origem: 'evento', tenant: 'nb_bronze', detalhe: { ai_error: 'erro_2' } };
+  const exemplo3 = { origem: 'evento', tenant: 'nb_bronze', detalhe: { ai_error: 'erro_3' } };
+  const exemplo4 = { origem: 'evento', tenant: 'nb_bronze', detalhe: { ai_error: 'erro_4' } };
+
+  avaliarAssinatura(estado, {
+    tenant: 'nb_bronze',
+    assinatura: 'nb_bronze:primeiro',
+    ocorrencias: 2,
+    exemplos: [exemplo1, exemplo2],
+    ultimo: BASE_DATA,
+    agora: BASE_DATA,
+  });
+
+  avaliarAssinatura(estado, {
+    tenant: 'arte_bronze',
+    assinatura: 'arte_bronze:segundo',
+    ocorrencias: 1,
+    exemplos: [{ origem: 'fila', tenant: 'arte_bronze', detalhe: { phase: 'review' } }],
+    ultimo: somarMs(BASE_DATA, 60 * 1000),
+    agora: somarMs(BASE_DATA, 60 * 1000),
+  });
+
+  // Nova ocorrência da primeira assinatura acumula exemplos até o limite de 3 sem alterar ordem FIFO.
+  avaliarAssinatura(estado, {
+    tenant: 'nb_bronze',
+    assinatura: 'nb_bronze:primeiro',
+    ocorrencias: 2,
+    exemplos: [exemplo3, exemplo4],
+    ultimo: somarMs(BASE_DATA, 120 * 1000),
+    agora: somarMs(BASE_DATA, 120 * 1000),
+  });
+
+  const pendentes = estadoModulo.listarAssinaturasPendentes(estado);
+  assert.equal(pendentes.length, 2);
+  assert.equal(pendentes[0].assinatura, 'nb_bronze:primeiro');
+  assert.equal(pendentes[0].ocorrencias, 4);
+  assert.equal(pendentes[0].exemplos.length, 3);
+  assert.equal(pendentes[1].assinatura, 'arte_bronze:segundo');
+  assert.equal(pendentes[1].exemplos.length, 1);
+
+  // Confirmar a primeira remove-a da fila de pendentes e limpa os exemplos guardados.
+  confirmarInvestigada(estado, {
+    tenant: 'nb_bronze',
+    assinatura: 'nb_bronze:primeiro',
+    agora: somarMs(BASE_DATA, 180 * 1000),
+  });
+  assert.deepEqual(estado.assinaturas['nb_bronze::nb_bronze:primeiro'].exemplos, []);
+
+  const restantes = estadoModulo.listarAssinaturasPendentes(estado);
+  assert.equal(restantes.length, 1);
+  assert.equal(restantes[0].assinatura, 'arte_bronze:segundo');
+});
