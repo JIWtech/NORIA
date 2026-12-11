@@ -53,7 +53,7 @@ Três peças, com poderes separados.
 - Instruções do ciclo num arquivo próprio (`--append-system-prompt-file`), seguindo o fluxo de 04/12: separar decisão de negócio de erro real, reproduzir no simulador com o Gemini real dentro dos tetos (`SIM_MAX_CHAMADAS`), teste que falha antes, correção na fonte canônica, gerador, testes de regressão, `audit_anti_hardcode`.
 - Trabalha numa worktree criada a partir da marca do que está no ar (ver Marca do que está no ar) e commita num branch `vigia/<código>`. Não faz push.
 - Isolamento: sandbox ligado (`failIfUnavailable`), rede liberada só para a API da Anthropic, a do Gemini e o Supabase. Sem chave do n8n, sem Evolution, sem chave de serviço do Supabase.
-- Leitura do banco com um papel só de leitura (ver Autorizações).
+- Não acessa o banco. O vigia entrega o pacote do caso (eventos da conversa, configuração do tenant, execução do n8n) e atualiza antes a cópia do simulador; o investigador roda o simulador com `--sem-atualizar`. A worktree dele não tem `.env`, e o sandbox bloqueia a leitura do `.env` do vigia. Ele recebe só o token do Claude e a `GEMINI_API_KEY` (a mesma do atendimento, por isso o simulador roda uma simulação por vez e dentro dos tetos).
 - Devolve um relatório estruturado: tenant, o que o cliente viu, causa, tipo (correção ou decisão de negócio), arquivos alterados, testes, resultado no Gemini real, workflows afetados, custo.
 
 ### 3. Publicador (sem IA)
@@ -84,7 +84,7 @@ Responda: publicar F7K2  ·  recusar F7K2
 ## Autorizações e mudanças de regra que dependem do João
 
 - Autenticação do Claude: na fase de testes, o plano do João via `claude setup-token` (token de 1 ano em `CLAUDE_CODE_OAUTH_TOKEN`, gerado e colado por ele na VPS; não usar `--bare`, que ignora esse token, nem deixar `ANTHROPIC_API_KEY` no ambiente, que tem precedência em `-p`). O consumo divide o limite com o uso interativo dele; quando o limite acabar, o vigia avisa no grupo e tenta na próxima janela. Se virar operação contínua, reavaliar a chave de API (paga por uso), já que a documentação descreve o login da assinatura para "uso comum".
-- Papel só de leitura no Supabase de produção (migração) e a dependência `pg` para usá-lo. Alternativa sem dependência: a definir na implementação, sem usar a chave de serviço.
+- Chaves: nenhuma nova. O `.env` que já existe é reaproveitado, mas cada peça recebe só o que precisa: o vigia, `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (apenas leituras, em código sem IA) e `N8N_BASE_URL`/`N8N_API_KEY` para listar execuções; o publicador, a chave do n8n e o push; o investigador, nenhuma das duas.
 - Instância Evolution para o número do robô e o grupo da equipe; números dos três aprovadores. Tudo em variáveis de ambiente na VPS, fora do repositório.
 - Exceção registrada às regras do CLAUDE.md/AGENTS.md: o robô envia WhatsApp só para o grupo interno sem autorização a cada envio, e `publicar <código>` de um número autorizado vale como a autorização explícita da publicação.
 - Instalação na VPS e criação das tags iniciais, depois de o trabalho local estar validado.
