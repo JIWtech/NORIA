@@ -32,7 +32,7 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`18_sem_maravilhosa.sql`](18_sem_maravilhosa.sql) | **Aplicada em 12/12/2026.** v3.2, pedido do João: “maravilhosa” sai do prompt (só fica a proibição), da saudação de primeira vez (agora “Oi, amiga!”) e do campo `tone`. |
 | [`19_intensificacao_maquina_equipe.sql`](19_intensificacao_maquina_equipe.sql) | **Aplicada em 12/12/2026.** v3.3: pergunta sobre a Intensificação de máquina passa para a equipe, sem o preço da Intensificação no lugar. |
 | [`20_whatsapp_sem_dois_pontos.sql`](20_whatsapp_sem_dois_pontos.sql) | **Aplicada em 12/12/2026.** v3.4: saudação de primeira vez em fala de WhatsApp, sem dois-pontos (prompt, legenda da tabela e confirmações). A abertura da promoção do mês e a tabela passam a sair em toda primeira pergunta de preço. |
-| [`21_saudacao_inteira.sql`](21_saudacao_inteira.sql) | **Proposta, não aplicada.** v3.5: corrige a 20, que fez o redator responder só “Oi, amiga, boa tarde!” para cliente nova. |
+| [`21_saudacao_inteira.sql`](21_saudacao_inteira.sql) | **Aplicada em 12/12/2026.** v3.5: corrige a 20, que fez o redator responder só “Oi, amiga, boa tarde!” para cliente nova. |
 
 ### Tom da Thaís e flyer novo (v3.1 a v3.3, 12/12/2026)
 
@@ -74,10 +74,14 @@ Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas d
   - O redator (`gemini-3.5-flash-lite`) às vezes respondia só o valor, sem a abertura e sem a tabela, também na v3.3. A orientação do flyer da tabela passou a trazer a frase exata da abertura, e o prompt ganhou um exemplo de preço sem a tag.
   - Gemini real antes de aplicar: abertura e tabela em 16 de 16 primeiras perguntas de preço; segunda pergunta só em texto, sem reenviar a tabela.
   - Teto de teste do prompt: 10.800 caracteres.
-- **Saudação inteira (21, proposta):** com a produção na v3.4, o redator respondeu só “Oi, amiga, boa tarde!” (3 de 3), copiando o exemplo que a 20 pôs na regra. A 21 tira esse exemplo e o da cliente já conhecida (“Me fala, como posso te ajudar?”). Gemini real: saudação inteira em 4 de 4.
+- **Saudação inteira (21, aplicada às 19:56 UTC, md5 `be3d474a…` → `097441a6…`):** com a produção na v3.4, o redator respondeu só “Oi, amiga, boa tarde!” (3 de 3), copiando o exemplo que a 20 pôs na regra.
+  - A 21 tira esse exemplo e o da cliente já conhecida (“Me fala, como posso te ajudar?”).
+  - Gemini real antes de aplicar: saudação inteira em 4 de 4. Com a cópia atualizada depois de aplicar: 2 de 2.
+  - Nenhuma cliente real escreveu entre a 20 e a 21.
+  - Flyers conferidos com a produção na v3.4 (tabela com comparativo, comparativo sozinho e endereço): os três saíram.
 - **Lição:** o redator flash-lite copia ao pé da letra qualquer exemplo entre aspas do prompt. Exemplo novo precisa ser a resposta inteira desejada, e toda mudança de prompt precisa rodar o primeiro contato também.
 - **Rollback, na ordem inversa:**
-  1. `21_saudacao_inteira_rollback.sql` (se aplicada);
+  1. `21_saudacao_inteira_rollback.sql`;
   2. `20_whatsapp_sem_dois_pontos_rollback.sql` (volta prompt, saudação, flyers e os objetos `appointment_request` e `payment` inteiros);
   3. `19_intensificacao_maquina_equipe_rollback.sql`;
   4. `18_sem_maravilhosa_rollback.sql`;
