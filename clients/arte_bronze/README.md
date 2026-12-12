@@ -56,6 +56,9 @@ Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas d
   5. SQL 19 (→ `8bb4e5de…`, 10.408 caracteres).
 
   Nenhum workflow foi republicado: só mudaram a configuração e o catálogo do tenant.
+  - Conferência às 19:00 UTC (`publish_exports_by_id.cjs check --only=s8PSiFqzw3mMfrjG`): a versão ativa `ce9d2ec3` é igual ao export do `dev`.
+  - O gerador também não muda esse export.
+  - O `dev` foi enviado ao GitHub em seguida (`cfd468d..d7e3c94`).
 - **Gemini real com a configuração de produção (cópia atualizada depois das SQLs):** 9 mensagens de cliente.
   - Cliente nova: “Oi, amiga!” com o texto da Thaís.
   - Preço da 360: comparativo e tabela nova.
