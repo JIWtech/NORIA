@@ -25,7 +25,11 @@ const FIXOS = {
   confirmation_message: 'Prontinho, maravilhosa! Sinal confirmado e seu horário está garantido: {servicos}, {data}, às {hora} ☀️🤎\nChegue 10 minutinhos antes, venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha.',
   fallback_message: 'Recebi sua mensagem, minha maravilhosa! Já vou pedir para a equipe continuar seu atendimento por aqui 🤎',
 };
-const SAUDACAO = 'Olá, minha maravilhosa! Eu me chamo Thaís e estou aqui para cuidar de você.';
+// Saudação de primeira vez como estava em produção antes da 18 (leitura, 12/12/2026).
+const SAUDACAO = 'Olá, minha maravilhosa! Eu me chamo Thaís e estou aqui para cuidar de você e te deixar com aquela marquinha linda! 🤎\n\n'
+  + 'Aqui no espaço, além de contar com um ambiente climatizado e um café de cortesia especial, a montagem do biquíni é feita individualmente, do jeitinho que você gosta e valorizando a sua beleza.\n\n'
+  + 'Como funciona o nosso atendimento? Nós fazemos a montagem do biquíni, aplicamos o produto ativador no corpo todo e você vai direto para a máquina escolhida para relaxar e conquistar seu bronze dos sonhos.\n\n'
+  + 'Como você está conhecendo o espaço agora, me conta: qual é o seu nome, minha linda?';
 // Como em produção em 12/12/2026 (leitura).
 const TOM = 'Descontraída e carinhosa; fala no feminino com a cliente, chama de “minha maravilhosa” e usa emojis com leveza.';
 const SQL18 = '18_sem_maravilhosa.sql';
@@ -231,6 +235,83 @@ test('19 manda a Intensificação de máquina para a equipe; só essa linha entr
   const semDezoito = await setup();
   await semDezoito.exec(read(SQL));
   await assert.rejects(semDezoito.exec(read('19_intensificacao_maquina_equipe.sql')), /ARTE_BRONZE_V33_PRECONDITION/);
+});
+
+// Pedido do João (12/12/2026), sobre “Oi, amiga! Boa tarde! ❤️ Me chamo Thaís. Como você está conhecendo o espaço agora, me
+// fala: qual é o seu nome?”: “tá muito com cara de IA ainda e tá usando dois pontos”. Os dois-pontos vinham do exemplo de tom,
+// da saudação e da legenda da tabela; a saudação era só “base” e o Gemini a reescrevia.
+const SQL20 = '20_whatsapp_sem_dois_pontos.sql';
+const ROLLBACK20 = '20_whatsapp_sem_dois_pontos_rollback.sql';
+const NOVA_SAUDACAO = 'Oi, amiga! Aqui é a Thaís, e eu vou cuidar de você para te deixar com aquela marquinha linda 🤎\n\n'
+  + 'O espaço é climatizado, tem café de cortesia e a montagem do biquíni é feita individualmente, do jeitinho que você gosta.\n\n'
+  + 'A gente monta o biquíni, aplica o ativador no corpo todo e você vai direto para a máquina que escolher, é só relaxar e pegar o bronze.\n\n'
+  + 'Como é a sua primeira vez aqui, qual é o seu nome?';
+async function ateV33() {
+  const db = await setup();
+  for (const file of [SQL, SQL18, '19_intensificacao_maquina_equipe.sql']) await db.exec(read(file));
+  return db;
+}
+test('20 tira dois-pontos e cara de IA da saudação, do exemplo de tom, da legenda da tabela e das confirmações', async () => {
+  const db = await ateV33();
+  const antes = await estado(db);
+  await db.exec(read(SQL20));
+  const depois = await estado(db);
+  const s = depois.settings;
+  assert.equal(s.prompt_revision, 'arte_bronze_recepcao_v3_4_sem_dois_pontos');
+  assert.equal(s.first_contact_greeting, NOVA_SAUDACAO);
+  // Tudo que a cliente recebe como texto fixo, sem dois-pontos e sem duas exclamações (fora o modelo do sinal, que é da Thaís).
+  const tabela = s.flyers.find(f => f.id === 'tabela_precos');
+  const textos = [s.first_contact_greeting, tabela.caption, ...Object.values(fixos(s))];
+  for (const texto of textos) {
+    assert.doesNotMatch(texto, /:/, texto);
+    assert.ok((texto.match(/!/g) || []).length <= 1, texto);
+  }
+  assert.equal(tabela.caption, 'Qual máquina você prefere? E qual dia e horário ficam bons para você? 🤎');
+  assert.equal(s.appointment_request.confirmation_template.split('\n')[0],
+    'Prontinho, amiga! Seu horário de {servicos} está confirmado para {data}, às {hora} ☀️🤎');
+  assert.equal(s.payment.confirmation_message.split('\n')[0],
+    'Prontinho, amiga! Sinal confirmado e seu horário de {servicos} está garantido para {data}, às {hora} ☀️🤎');
+  // As outras linhas das confirmações, o modelo do sinal e os outros flyers ficam iguais.
+  const semPrimeira = t => t.split('\n').slice(1);
+  assert.deepEqual(semPrimeira(s.appointment_request.confirmation_template), semPrimeira(antes.settings.appointment_request.confirmation_template));
+  assert.deepEqual(semPrimeira(s.payment.confirmation_message), semPrimeira(antes.settings.payment.confirmation_message));
+  assert.equal(s.appointment_request.deposit_request_template, antes.settings.appointment_request.deposit_request_template);
+  assert.deepEqual(s.flyers.filter(f => f.id !== 'tabela_precos'), antes.settings.flyers.filter(f => f.id !== 'tabela_precos'));
+  // Prompt: no exemplo de tom, nenhuma fala da Thaís com dois-pontos; a saudação vai como está; regra contra dois-pontos.
+  const prompt = s.system_prompt;
+  const falas = prompt.split('\n').filter(linha => linha.startsWith('Thaís: "'));
+  assert.ok(falas.length >= 3 && falas.every(linha => !linha.slice(8).includes(':')), JSON.stringify(falas));
+  assert.match(prompt, /mande a SAUDACAO DE PRIMEIRA VEZ como está/);
+  assert.match(prompt, /- Nada de dois-pontos nem de duas exclamações na mesma mensagem\./);
+  assert.ok(prompt.length < LIMITE, String(prompt.length));
+  // As regras a partir de O ESPAÇO não mudam.
+  assert.equal(corpoRegras(prompt), corpoRegras(antes.settings.system_prompt));
+  assert.deepEqual([depois.businessHours, depois.catalogo], [antes.businessHours, antes.catalogo]);
+  const { system_prompt: _p, prompt_revision: _r, first_contact_greeting: _g, flyers: _f, appointment_request: _a, payment: _pg,
+    arte_bronze_v34_rollback: _b, ...resto } = s;
+  const { system_prompt: _p0, prompt_revision: _r0, first_contact_greeting: _g0, flyers: _f0, appointment_request: _a0, payment: _pg0,
+    ...restoAntes } = antes.settings;
+  assert.deepEqual(resto, restoAntes);
+});
+
+test('rollback do 20 volta exatamente a v3.3; o 20 recusa rodar duas vezes e fora da v3.3', async () => {
+  const db = await ateV33();
+  const v33 = await estado(db);
+  await db.exec(read(SQL20));
+  await db.exec(read(ROLLBACK20));
+  assert.deepEqual(await estado(db), v33);
+  await db.exec(read(SQL20));
+  await assert.rejects(db.exec(read(SQL20)), /ARTE_BRONZE_V34_PRECONDITION/);
+  await db.exec('rollback');
+  const semDezenove = await setup();
+  await semDezenove.exec(read(SQL));
+  await semDezenove.exec(read(SQL18));
+  await assert.rejects(semDezenove.exec(read(SQL20)), /ARTE_BRONZE_V34_PRECONDITION/);
+  await semDezenove.exec('rollback');
+  const outraSaudacao = await ateV33();
+  await outraSaudacao.exec(`update tenant_settings set settings = jsonb_set(settings, '{first_contact_greeting}', '"Oi, amiga!"')
+    where tenant_id = '${tenant}'`);
+  await assert.rejects(outraSaudacao.exec(read(SQL20)), /ARTE_BRONZE_V34_TEXTO_DRIFT/);
 });
 
 test('rollback do 16 volta exatamente a v3', async () => {
