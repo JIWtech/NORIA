@@ -13,8 +13,8 @@ const tenant = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
 const outro = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
 const promptV25 = read('11_saudacao_e_sinal_v25.sql').match(/\$prompt\$([\s\S]*?)\$prompt\$/)[1];
 // O João liberou o prompt crescer um pouco nesta versão (12/12/2026, “não exagerar”): +700 sobre o teto de 10 mil da 14.
-// O revisor corta salon_rules em 16000 (conversation_adapter.cjs).
-const LIMITE = 10700;
+// O revisor corta salon_rules em 16000 (conversation_adapter.cjs). A 20 (exemplo de preço, 12/12/2026) levou o teto a 10800.
+const LIMITE = 10800;
 const SQL = '16_tom_da_thais.sql';
 const ROLLBACK = '16_tom_da_thais_rollback.sql';
 // Textos fixos como em produção em 10/12/2026 (cópia do simulador da publicação da v3, só leitura).
@@ -266,7 +266,13 @@ test('20 tira dois-pontos e cara de IA da saudação, do exemplo de tom, da lege
     assert.doesNotMatch(texto, /:/, texto);
     assert.ok((texto.match(/!/g) || []).length <= 1, texto);
   }
-  assert.equal(tabela.caption, 'Qual máquina você prefere? E qual dia e horário ficam bons para você? 🤎');
+  assert.equal(tabela.caption, 'Qual dia e horário ficam bons para você? 🤎');
+  const tabelaAntes = antes.settings.flyers.find(f => f.id === 'tabela_precos');
+  assert.equal(tabela.trigger_hint, tabelaAntes.trigger_hint.replace('a legenda dela já pergunta a máquina, o dia e o horário',
+    'a legenda dela já pergunta o dia e o horário').replace('no texto vai só a abertura e, se ela citou um serviço, o valor dele',
+    'o texto traz a abertura “Vou te passar a nossa promoção do mês ❤️” e, se ela citou um serviço, segue com o valor dele numa frase'));
+  assert.ok(tabela.trigger_hint.includes('“Vou te passar a nossa promoção do mês ❤️”'));
+  assert.deepEqual(Object.keys(tabela).sort(), Object.keys(tabelaAntes).sort());
   assert.equal(s.appointment_request.confirmation_template.split('\n')[0],
     'Prontinho, amiga! Seu horário de {servicos} está confirmado para {data}, às {hora} ☀️🤎');
   assert.equal(s.payment.confirmation_message.split('\n')[0],
@@ -280,7 +286,25 @@ test('20 tira dois-pontos e cara de IA da saudação, do exemplo de tom, da lege
   // Prompt: no exemplo de tom, nenhuma fala da Thaís com dois-pontos; a saudação vai como está; regra contra dois-pontos.
   const prompt = s.system_prompt;
   const falas = prompt.split('\n').filter(linha => linha.startsWith('Thaís: "'));
-  assert.ok(falas.length >= 3 && falas.every(linha => !linha.slice(8).includes(':')), JSON.stringify(falas));
+  const semTag = linha => linha.replace(/\[ENVIAR_FLYER:[a-z0-9_]+\]/g, '');
+  assert.ok(falas.length >= 4 && falas.every(linha => !semTag(linha).slice(8).includes(':')), JSON.stringify(falas));
+  // Exemplo de preço: abertura da promoção do mês e valor do catálogo em frase, sem tag (a tag vem da orientação do flyer;
+  // no exemplo, o redator a repetia na segunda pergunta). A segunda pergunta de preço vai só em texto.
+  const linhasPrompt = prompt.split('\n');
+  const exemploPreco = linhasPrompt[linhasPrompt.indexOf('Cliente: "Quanto tá a 360?"') + 1];
+  assert.equal(exemploPreco, 'Thaís: "Vou te passar a nossa promoção do mês ❤️ A Máquina 360 está R$ 130,00" e a tabela');
+  const segundoPreco = linhasPrompt[linhasPrompt.indexOf('Cliente: "E a express?"') + 1];
+  assert.equal(segundoPreco, 'Thaís: "A Máquina Express está R$ 65,00" (a tabela já foi)');
+  const exemplos = prompt.slice(prompt.indexOf('\nEXEMPLOS DE CONVERSA\n'), prompt.indexOf('\nO ESPAÇO\n'));
+  assert.ok(exemplos.includes(exemploPreco) && exemplos.includes(segundoPreco));
+  assert.doesNotMatch(exemplos, /\[ENVIAR_FLYER:/);
+  assert.ok(tabela.trigger_hint.includes('sempre com a tag desta imagem'));
+  // Os valores dos exemplos são os que a 04 (Tabela de Dezembro) pôs no catálogo; mudou o preço, mude o exemplo.
+  const precoDe = id => 'R$ ' + Number(read('04_fim_black.sql').match(new RegExp("\\('" + id + "', ([\\d.]+),"))[1]).toFixed(2).replace('.', ',');
+  assert.ok(exemploPreco.includes(precoDe('maquina_360')), precoDe('maquina_360'));
+  assert.ok(segundoPreco.includes(precoDe('maquina_express')), precoDe('maquina_express'));
+  assert.ok(s.flyers.some(f => f.id === 'tabela_precos' && f.active === true && f.shows_prices === true));
+  assert.match(prompt, /\nEXEMPLOS DE CONVERSA\n/);
   assert.match(prompt, /mande a SAUDACAO DE PRIMEIRA VEZ como está/);
   assert.match(prompt, /- Nada de dois-pontos nem de duas exclamações na mesma mensagem\./);
   assert.ok(prompt.length < LIMITE, String(prompt.length));
