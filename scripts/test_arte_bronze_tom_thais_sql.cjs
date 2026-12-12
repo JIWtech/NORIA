@@ -201,6 +201,38 @@ test('rollback do 18 volta exatamente a v3.1; o 18 recusa rodar duas vezes e sob
   await assert.rejects(diferente.exec(read(SQL18)), /ARTE_BRONZE_V321_PROMPT_DRIFT/);
 });
 
+// Gemini real com a produção (12/12/2026, depois da 17): “Quanto é a intensificação de máquina?” recebeu os R$ 30,00 da
+// Intensificação. O item saiu do flyer e do catálogo; a pergunta vai para a equipe, sem preço de outro serviço.
+const LINHA_COMBO = '- perguntarem por outro tipo de bronze (não confirme nem negue), o que vem no Combo Chora Boy (mande o vídeo) ou o que muda nele além de duração e preço;';
+const LINHA_INTENSIFICACAO = '- perguntarem pela Intensificação de máquina, que saiu da tabela (não é a Intensificação: não dê o valor nem a descrição desta no lugar);';
+test('19 manda a Intensificação de máquina para a equipe; só essa linha entra no prompt', async () => {
+  const db = await setup();
+  await db.exec(read(SQL));
+  await db.exec(read(SQL18));
+  const antes = await estado(db);
+  await db.exec(read('19_intensificacao_maquina_equipe.sql'));
+  const depois = await estado(db);
+  assert.equal(depois.settings.prompt_revision, 'arte_bronze_recepcao_v3_3_intensificacao_maquina');
+  const prompt = depois.settings.system_prompt;
+  assert.equal(prompt, antes.settings.system_prompt.replace(LINHA_COMBO, LINHA_COMBO + '\n' + LINHA_INTENSIFICACAO));
+  // A linha nova fica na lista de passagem para a equipe.
+  const equipe = prompt.slice(prompt.indexOf('\nEQUIPE\n'));
+  assert.ok(equipe.includes(LINHA_INTENSIFICACAO));
+  assert.ok(prompt.length < LIMITE, String(prompt.length));
+  const { system_prompt: _p, prompt_revision: _r, arte_bronze_v33_rollback: backup, ...resto } = depois.settings;
+  const { system_prompt: _p0, prompt_revision: _r0, ...restoAntes } = antes.settings;
+  assert.deepEqual(resto, restoAntes);
+  assert.deepEqual(backup, { system_prompt: antes.settings.system_prompt, prompt_revision: antes.settings.prompt_revision });
+  await db.exec(read('19_intensificacao_maquina_equipe_rollback.sql'));
+  assert.deepEqual(await estado(db), antes);
+  await db.exec(read('19_intensificacao_maquina_equipe.sql'));
+  await assert.rejects(db.exec(read('19_intensificacao_maquina_equipe.sql')), /ARTE_BRONZE_V33_PRECONDITION/);
+  await db.exec('rollback');
+  const semDezoito = await setup();
+  await semDezoito.exec(read(SQL));
+  await assert.rejects(semDezoito.exec(read('19_intensificacao_maquina_equipe.sql')), /ARTE_BRONZE_V33_PRECONDITION/);
+});
+
 test('rollback do 16 volta exatamente a v3', async () => {
   const db = await setup();
   const antes = await estado(db);
