@@ -514,9 +514,12 @@ function marcarDesatualizadas(estado, workflowsPublicados) {
   const afetadas = [];
 
   for (const correcao of estado.correcoes) {
-    if (correcao.status !== 'pendente' || !Array.isArray(correcao.workflows)) continue;
+    if (!Array.isArray(correcao.workflows)) continue;
+    if (correcao.status !== 'pendente' && correcao.status !== 'em_ajuste') continue;
     if (correcao.workflows.some((wf) => publicados.has(wf))) {
-      correcao.status = 'desatualizada';
+      // Em ajuste o status fica até o fim do ajuste, que então a desatualiza.
+      if (correcao.status === 'em_ajuste') correcao.desatualizarAoFim = true;
+      else correcao.status = 'desatualizada';
       afetadas.push(correcao);
     }
   }
@@ -549,6 +552,15 @@ function encerrarAjuste(estado, { codigo, codigoNovo = null }) {
     throw new Error(`Correção ${antigo} não está em ajuste`);
   }
   delete correcao.ajusteEm;
+  // Outra correção do mesmo workflow foi publicada durante o ajuste: o caso volta reinvestigado.
+  if (correcao.desatualizarAoFim) {
+    delete correcao.desatualizarAoFim;
+    if (codigoNovo !== null && codigoNovo !== undefined) {
+      throw new Error(`Correção ${antigo} ficou desatualizada durante o ajuste`);
+    }
+    correcao.status = 'desatualizada';
+    return correcao;
+  }
   if (codigoNovo === null || codigoNovo === undefined) {
     correcao.status = 'pendente';
     return correcao;
@@ -563,7 +575,8 @@ function liberarAjustesInterrompidos(estado) {
   const liberadas = [];
   for (const correcao of estado.correcoes) {
     if (correcao.status === 'em_ajuste') {
-      correcao.status = 'pendente';
+      correcao.status = correcao.desatualizarAoFim ? 'desatualizada' : 'pendente';
+      delete correcao.desatualizarAoFim;
       delete correcao.ajusteEm;
       liberadas.push(correcao.codigo);
     }

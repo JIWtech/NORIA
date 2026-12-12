@@ -321,11 +321,12 @@ O relatório automático continua igual: a cada caso novo, o vigia manda sozinho
 - **Perguntas** rodam com Opus e esforço baixo, só leitura: sem editar arquivos, sem rodar código, sem o Gemini.
 - **Ajustes** (pedidos que mudam código ou exigem rodar teste ou simulação) rodam com Opus e esforço alto, na mesma sessão do caso. A correção antiga fica em ajuste, e `publicar` nela é recusado até o fim. Com commit novo, sai um relatório novo com outro código e a antiga vira substituída. Sem mudança, ou com falha, a antiga volta a valer como estava.
 - Durante um ajuste, uma pergunta nova roda numa cópia da sessão e a resposta vem com o prefixo `(enquanto ajusto) `. A sessão principal fica sabendo da conversa no passo seguinte.
-- **`parar`** (ou `para`, `cancela`), respondendo à conversa, interrompe o que está rodando: `⏹️ parei.`. Num ajuste, a correção volta a pendente.
+- **`parar`** (ou `para`, `cancela`), respondendo à conversa, interrompe o que está rodando, inclusive perguntas paralelas: `⏹️ parei.`. Num ajuste, a correção volta a pendente. As mensagens que já tinham recebido "anotado" seguem e são respondidas em seguida. O `parar` chega na hora mesmo durante uma publicação.
+- Se outra correção do mesmo workflow for publicada durante um ajuste, o ajuste não gera correção nova: o caso fica desatualizado e volta reinvestigado.
 - **A conversa nunca publica.** Publicar continua só com `publicar CÓDIGO`.
 - A conversa de um caso vale 24 h depois da última mensagem, ou até a correção ser publicada, recusada, substituída ou ficar desatualizada. Depois disso a IA avisa que a conversa venceu, e a worktree do caso é removida na rodada seguinte do vigia.
 
-**Custos:** cada resposta tem teto de `NORIA_VIGIA_TETO_CONVERSA_USD` (padrão US$ 1). Cada ajuste tem teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. Tudo soma no teto diário `NORIA_VIGIA_TETO_DIA_USD`. Ao atingir o teto do dia, a IA avisa uma vez (`Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.`) e só volta a responder no dia seguinte.
+**Custos:** cada resposta tem teto de `NORIA_VIGIA_TETO_CONVERSA_USD` (padrão US$ 1). Cada ajuste tem teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. Tudo soma no teto diário `NORIA_VIGIA_TETO_DIA_USD`. Uma chamada interrompida pelo `parar` ou por tempo esgotado não informa o gasto real, então conta o teto inteiro dela. Ao atingir o teto do dia, a IA avisa uma vez (`Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.`) e só volta a responder no dia seguinte.
 
 **Como descobrir os IDs do robô (`NORIA_VIGIA_ROBO_IDS`):**
 

@@ -253,6 +253,33 @@ test('criarServidor responde rápido e processa dois comandos simultâneos em se
   );
 });
 
+test('criarServidor não deixa conversa esperando atrás de uma publicação na fila', async () => {
+  const ordem = [];
+  let liberarPublicacao;
+  const publicacao = new Promise((resolve) => { liberarPublicacao = resolve; });
+  const aoComando = async (payload) => {
+    ordem.push(`inicio:${payload.id}`);
+    if (payload.id === 'publicar') await publicacao;
+    ordem.push(`fim:${payload.id}`);
+  };
+  aoComando.ehImediato = (payload) => payload.id === 'parar';
+  let servidorRef;
+  await comServidor({ token: 'tok-rapido', aoComando }, async (porta, servidor) => {
+    servidorRef = servidor;
+    await fazerRequisicao({ porta, caminho: '/webhook/tok-rapido', corpo: { id: 'publicar' } });
+    await fazerRequisicao({ porta, caminho: '/webhook/tok-rapido', corpo: { id: 'parar' } });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(ordem, ['inicio:publicar', 'inicio:parar', 'fim:parar']);
+    let drenou = false;
+    const espera = servidorRef.aguardarFila().then(() => { drenou = true; });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(drenou, false);
+    liberarPublicacao();
+    await espera;
+    assert.deepEqual(ordem, ['inicio:publicar', 'inicio:parar', 'fim:parar', 'fim:publicar']);
+  });
+});
+
 test('criarServidor continua processando a fila mesmo quando um comando falha', async () => {
   const erros = [];
   let fimSegundo;
@@ -602,6 +629,21 @@ test('publicador entrega conversa ao conversador e comando ao fluxo de publicaç
   assert.equal(recebidas.length, 1);
   const decisao = dubleEstado.chamadas.find((c) => c.tipo === 'decidirCorrecao');
   assert.equal(decisao.codigo, 'F7K2');
+});
+
+test('processador marca conversa como imediata só quando há conversador', () => {
+  const base = {
+    estadoArquivo: '/tmp/estado.json',
+    grupoJid: '120363000000000000@g.us',
+    autorizados: ['5511999999999'],
+    whatsapp: { enviarTexto: async () => ({ id: null }) },
+    ...criarDubleEstado([]),
+  };
+  const comConversa = criarProcessadorComandos({ ...base, conversador: { receber: async () => {} } });
+  assert.equal(comConversa.ehImediato(payloadCitandoRobo('parar')), true);
+  assert.equal(comConversa.ehImediato(criarPayloadGrupo({ texto: 'publicar F7K2' })), false);
+  const semConversa = criarProcessadorComandos(base);
+  assert.equal(semConversa.ehImediato(payloadCitandoRobo('parar')), false);
 });
 
 test('sem conversador a conversa é ignorada', async () => {

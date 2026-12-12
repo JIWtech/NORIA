@@ -139,6 +139,27 @@ test('conversa guarda a assinatura do caso e troca de código após ajuste', () 
   assert.throws(() => estadoMod.trocarCodigoConversa(est, { id: 'NAO', codigo: 'X' }), /conversa/);
 });
 
+test('correção em ajuste atingida por publicação fica desatualizada ao fim do ajuste', () => {
+  const est = comConversa();
+  estadoMod.iniciarAjuste(est, { codigo: 'AB2C', agora: T0 });
+  const workflows = est.correcoes[0].workflows;
+  const afetadas = estadoMod.marcarDesatualizadas(est, workflows);
+  assert.deepEqual(afetadas.map((c) => c.codigo), ['AB2C']);
+  assert.equal(est.correcoes[0].status, 'em_ajuste');
+  assert.equal(est.correcoes[0].desatualizarAoFim, true);
+  assert.equal(est.conversas.AB2C.encerrada, 'desatualizada');
+  estadoMod.encerrarAjuste(est, { codigo: 'AB2C', codigoNovo: null });
+  assert.equal(est.correcoes[0].status, 'desatualizada');
+  assert.equal(est.correcoes[0].desatualizarAoFim, undefined);
+
+  // Queda no meio desse ajuste: a recuperação também a deixa desatualizada.
+  const est2 = comConversa();
+  estadoMod.iniciarAjuste(est2, { codigo: 'AB2C', agora: T0 });
+  estadoMod.marcarDesatualizadas(est2, ['wf1']);
+  estadoMod.liberarAjustesInterrompidos(est2);
+  assert.equal(est2.correcoes[0].status, 'desatualizada');
+});
+
 test('tocarConversa atualiza ultimaEm e sessionId', () => {
   const est = comConversa();
   estadoMod.tocarConversa(est, { id: 'AB2C', agora: horas(3), sessionId: 'sess-2' });

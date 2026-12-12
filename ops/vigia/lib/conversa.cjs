@@ -26,6 +26,7 @@ const JANELA_24H_MS = 24 * 60 * 60 * 1000;
 const FUSO_MS = -3 * 60 * 60 * 1000;
 const HORAS_RETRATO_PADRAO = 24;
 const STATUS_CORRECAO_ENCERRADA = new Set(['publicada', 'recusada', 'substituida', 'vencida']);
+const MOTIVOS_SEM_CUSTO_CONHECIDO = new Set(['cancelado', 'tempo']);
 
 function textoAnotado(nome) {
   return `📝 anotado, ${nome}. Entra quando eu terminar.`;
@@ -100,7 +101,7 @@ function criarConversador(deps) {
   }
 
   function obterMemoria(id) {
-    if (!memoria.has(id)) memoria.set(id, { ocupada: null, fila: [], paralelas: 0 });
+    if (!memoria.has(id)) memoria.set(id, { ocupada: null, fila: [], paralelas: 0, controllersParalelas: new Set() });
     return memoria.get(id);
   }
 
@@ -166,6 +167,9 @@ function criarConversador(deps) {
       const custo = resultado?.custoUsd;
       if (typeof custo === 'number' && Number.isFinite(custo) && custo > 0) {
         atualizar((e) => est.registrarCusto(e, { usd: custo, agora: agora() }));
+      } else if (MOTIVOS_SEM_CUSTO_CONHECIDO.has(resultado?.motivo)) {
+        // Processo morto (parar ou tempo) não informa o gasto: conta o teto reservado, para o teto do dia valer.
+        atualizar((e) => est.registrarCusto(e, { usd: tetoUsd, agora: agora() }));
       }
       return resultado;
     } finally {
@@ -256,6 +260,10 @@ function criarConversador(deps) {
     }
   }
 
+  function correcaoDesatualizada(codigo) {
+    return Boolean(lerEstado().correcoes.find((c) => c.codigo === codigo)?.desatualizarAoFim);
+  }
+
   function liberarCorrecao(codigo) {
     if (!codigo) return;
     try {
@@ -304,6 +312,14 @@ function criarConversador(deps) {
       }
       guardarSessao(id, resultado.sessionId);
 
+      // Outra correção do mesmo workflow foi publicada durante o ajuste: nada de correção nova.
+      if (codigo && correcaoDesatualizada(codigo)) {
+        concluido = true;
+        atualizar((e) => est.encerrarAjuste(e, { codigo, codigoNovo: null }));
+        await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
+        return;
+      }
+
       const relatorio = resultado.relatorio;
       if (relatorio.branch !== conversa.branch) {
         await enviar(formatarAviso('ajuste_falhou', { codigo, motivo: 'branch_divergente' }), { conversaId: id });
@@ -317,15 +333,25 @@ function criarConversador(deps) {
         return;
       }
 
-      const workflows = await deps.calcularWorkflowsAfetados(conversa.base, commitNovo);
+      const workflowsBrutos = await deps.calcularWorkflowsAfetados(conversa.base, commitNovo);
+      const workflows = Array.isArray(workflowsBrutos)
+        ? workflowsBrutos.filter((w) => typeof w === 'string' && w)
+        : [];
+      // Commit que não toca workflow não se publica: a correção atual continua valendo.
+      if (workflows.length === 0) {
+        await enviar(formatarAviso('ajuste_sem_mudanca', { codigo }), { conversaId: id });
+        return;
+      }
       const nova = atualizar((e) => {
+        const atual = codigo ? e.correcoes.find((c) => c.codigo === codigo) : null;
+        if (atual?.desatualizarAoFim) return null;
         const criada = est.criarCorrecao(e, {
           assinatura: conversa.assinatura ?? correcaoAtual?.assinatura ?? null,
           tenant: conversa.tenant,
           branch: conversa.branch,
           base: conversa.base,
           commit: commitNovo,
-          workflows: Array.isArray(workflows) ? workflows.filter((w) => typeof w === 'string' && w) : [],
+          workflows,
           agora: agora(),
           gerarCodigo: deps.gerarCodigo || est.gerarCodigo,
         });
@@ -333,6 +359,11 @@ function criarConversador(deps) {
         est.trocarCodigoConversa(e, { id, codigo: criada.codigo });
         return criada;
       });
+      if (!nova) {
+        // Desatualizada entre o fim do claude e a criação: o finally a encerra como desatualizada.
+        await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
+        return;
+      }
       concluido = true;
       const texto = formatarMensagem({ relatorio, correcao: nova, custoUsd: resultado.custoUsd, pedidoPor: pedido.autorNome });
       await enviar(texto, { conversaId: id });
@@ -379,30 +410,34 @@ function criarConversador(deps) {
 
   async function paralela(id, m) {
     const mem = obterMemoria(id);
+    const controller = new AbortController();
     mem.paralelas += 1;
+    mem.controllersParalelas.add(controller);
     try {
       const conversa = lerConversa(id);
       const resposta = await perguntar(id, conversa, {
         modo: 'paralela',
         prioridade: 'alta',
         mensagens: [mensagemDaEquipe(m)],
-        signal: new AbortController().signal,
+        signal: controller.signal,
         m,
         avisoInicial: m,
         consumirResumos: false,
       });
-      if (!resposta) return;
+      // Depois de um `parar`, nem a resposta nem um pedido de ajuste da paralela seguem.
+      if (!resposta || controller.signal.aborted) return;
       await enviarResposta(resposta.resposta, m, id, PREFIXO_PARALELA);
       atualizar((e) => est.adicionarResumoParalelo(e, {
         id, autor: m.autor.nome, pergunta: m.texto, resposta: resposta.resposta,
       }));
-      if (resposta.acao === 'ajustar' && conversa.tipo === 'caso') {
+      if (resposta.acao === 'ajustar' && conversa.tipo === 'caso' && !controller.signal.aborted) {
         // Um ajuste de cada vez: este entra depois do atual.
         mem.fila.push({ tipo: 'ajuste', instrucao: resposta.instrucao_ajuste, autorNome: m.autor.nome, mensagens: [], m });
         if (!mem.ocupada) iniciarCiclo(id, null, null);
       }
     } finally {
       mem.paralelas -= 1;
+      mem.controllersParalelas.delete(controller);
       soltarMemoriaSeOciosa(id);
     }
   }
@@ -445,9 +480,11 @@ function criarConversador(deps) {
 
     const mem = obterMemoria(id);
     if (REGEX_PARAR.test(String(m.texto).trim())) {
-      if (mem.ocupada) {
-        mem.fila = [];
-        mem.ocupada.controller.abort();
+      if (mem.ocupada || mem.controllersParalelas.size > 0) {
+        // Para o que roda (inclusive paralelas) e os ajustes que esperavam; mensagens anotadas seguem.
+        mem.fila = mem.fila.filter((item) => item.tipo !== 'ajuste');
+        mem.ocupada?.controller.abort();
+        for (const controller of mem.controllersParalelas) controller.abort();
         await enviar(TEXTO_PAREI, { citar: citacao(m), conversaId: id });
       } else {
         soltarMemoriaSeOciosa(id);

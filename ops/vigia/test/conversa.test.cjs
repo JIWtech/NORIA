@@ -388,6 +388,96 @@ test('9. parar aborta a execução, volta o ajuste a pendente; sem execução re
   assert.equal(amb.envios.at(-1).texto, 'Nada rodando agora.');
 });
 
+test('9b. parar mantém as mensagens já anotadas na fila', async () => {
+  const amb = criarAmbiente({
+    respostas: [
+      respostaCancelavel,
+      respostaOk({ resposta: 'respondo o Ian', acao: 'nenhuma' }),
+    ],
+  });
+  await amb.conversador.receber(msg('primeira'));
+  await ate(() => amb.chamadas.length === 1);
+  await amb.conversador.receber(msg('e isso?', { autor: { nome: 'Ian', numero: '5521900000002' } }));
+  await amb.conversador.receber(msg('parar'));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(amb.chamadas.length, 2);
+  assert.deepEqual(amb.chamadas[1].chamada.mensagens, [{ nome: 'Ian', texto: 'e isso?' }]);
+  assert.equal(amb.envios.at(-1).texto, 'respondo o Ian');
+});
+
+test('9c. parar também aborta a paralela, que não dispara ajuste depois', async () => {
+  const paralela = adiado();
+  let sinalParalela = null;
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }, { sessionId: 'sess-p' }),
+      respostaCancelavel,
+      (chamada, { signal }) => { sinalParalela = signal; return paralela.promise; },
+    ],
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await ate(() => amb.chamadas.length === 2);
+  await amb.conversador.receber(msg('faz X também?', { autor: { nome: 'Wesley', numero: '5521900000003' } }));
+  await ate(() => amb.chamadas.length === 3);
+  await amb.conversador.receber(msg('parar'));
+  await ate(() => amb.envios.some((e) => e.texto === '⏹️ parei.'));
+  assert.equal(sinalParalela.aborted, true);
+  // Mesmo que o claude da paralela devolva um pedido de ajuste, nada novo começa.
+  paralela.resolve(respostaOk({ resposta: 'faço depois', acao: 'ajustar', instrucao_ajuste: 'X' }));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(amb.chamadas.length, 3);
+  assert.equal(amb.envios.some((e) => e.texto.startsWith('(enquanto ajusto)')), false);
+  assert.equal(amb.lerEstado().correcoes[0].status, 'pendente');
+});
+
+test('6d. ajuste com commit que não toca workflow não troca a correção', async () => {
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }),
+      respostaOk(relatorioAjuste()),
+    ],
+    opcoes: { calcularWorkflowsAfetados: async () => [] },
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await amb.conversador.aguardarOcioso();
+  const est = amb.lerEstado();
+  assert.equal(est.correcoes.length, 1);
+  assert.equal(est.correcoes[0].status, 'pendente');
+  assert.match(amb.envios.at(-1).texto, /sem mudança/);
+});
+
+test('6e. correção desatualizada durante o ajuste não gera correção nova', async () => {
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }),
+      () => {
+        estadoMod.atualizarEstado(amb.deps.estadoArquivo, (est) => estadoMod.marcarDesatualizadas(est, ['wf0']));
+        return respostaOk(relatorioAjuste());
+      },
+    ],
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await amb.conversador.aguardarOcioso();
+  const est = amb.lerEstado();
+  assert.equal(est.correcoes.length, 1);
+  assert.equal(est.correcoes[0].status, 'desatualizada');
+  assert.equal(amb.envios.at(-1).texto, TEXTO_DESATUALIZADA);
+});
+
+test('11c. ajuste cancelado conta o teto reservado no custo do dia', async () => {
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }, { custoUsd: 0.1 }),
+      respostaCancelavel,
+    ],
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await ate(() => amb.chamadas.length === 2);
+  await amb.conversador.receber(msg('parar'));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(estadoMod.custoDoDia(amb.lerEstado(), AGORA), 5.1);
+});
+
 test('10. mensagem durante ajuste roda como paralela; resumo vai à próxima chamada; ajustar entra na fila', async () => {
   const ajuste = adiado();
   const amb = criarAmbiente({

@@ -112,8 +112,20 @@ function criarServidor({ token, aoComando, maxBytes = MAX_BYTES_PADRAO, aoErro }
 
   const tokenEsperado = token.trim();
   let fila = Promise.resolve();
+  // Conversa (inclusive o `parar`) não espera publicação: roda fora da fila serial.
+  const imediatos = new Set();
 
   function enfileirar(payload) {
+    if (typeof aoComando.ehImediato === 'function' && aoComando.ehImediato(payload)) {
+      const tarefa = Promise.resolve()
+        .then(() => aoComando(payload))
+        .catch((erro) => {
+          if (typeof aoErro === 'function') aoErro(erro);
+        })
+        .finally(() => imediatos.delete(tarefa));
+      imediatos.add(tarefa);
+      return;
+    }
     fila = fila
       .then(() => aoComando(payload))
       .catch((erro) => {
@@ -161,7 +173,7 @@ function criarServidor({ token, aoComando, maxBytes = MAX_BYTES_PADRAO, aoErro }
     responderJson(res, 202, { ok: true });
   });
   // Resolve quando todos os comandos já aceitos terminarem (usado no desligamento).
-  servidor.aguardarFila = () => fila;
+  servidor.aguardarFila = () => Promise.all([fila, ...imediatos]).then(() => undefined);
   return servidor;
 }
 
@@ -241,7 +253,9 @@ function criarProcessadorComandos(deps = {}) {
     await whatsapp.enviarTexto(grupoJid, mensagem);
   }
 
-  return async function processarPayload(payload) {
+  const temConversador = Boolean(conversador && typeof conversador.receber === 'function');
+
+  async function processarPayload(payload) {
     const mensagem = lerMensagemFn(payload, { grupoJid, autorizados, roboIds });
     if (!mensagem) return { ignorado: true };
     if (mensagem.tipo === 'conversa') {
@@ -364,7 +378,15 @@ function criarProcessadorComandos(deps = {}) {
       etapa: resultado?.etapa ?? null,
       desatualizadas,
     };
+  }
+
+  // O servidor roda na hora (fora da fila de publicação) o que for conversa com o robô.
+  processarPayload.ehImediato = (payload) => {
+    if (!temConversador) return false;
+    const mensagem = lerMensagemFn(payload, { grupoJid, autorizados, roboIds });
+    return Boolean(mensagem && mensagem.tipo === 'conversa');
   };
+  return processarPayload;
 }
 
 // Correção 'aprovada' só existe durante uma publicação. Se o serviço subir e achar alguma, a publicação
