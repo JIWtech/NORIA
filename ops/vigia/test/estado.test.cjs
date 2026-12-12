@@ -27,6 +27,7 @@ const criarDirTemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noria-vigia-es
 const HORA_MS = 60 * 60 * 1000;
 const BASE_DATA = new Date('2026-12-11T12:00:00.000Z');
 const somarMs = (data, ms) => new Date(data.getTime() + ms);
+const SHA_TESTE = 'c'.repeat(40);
 
 test('carregarEstado devolve estado inicial quando o arquivo não existe', () => {
   const dir = criarDirTemp();
@@ -35,6 +36,8 @@ test('carregarEstado devolve estado inicial quando o arquivo não existe', () =>
     pontoControle: null,
     assinaturas: {},
     correcoes: [],
+    conversas: {},
+    mensagensRobo: {},
   });
 });
 
@@ -69,7 +72,7 @@ test('salvarEstado grava de forma atômica (temporário + rename) e carregarEsta
   };
 
   salvarEstado(arquivo, estado);
-  assert.deepEqual(carregarEstado(arquivo), estado);
+  assert.deepEqual(carregarEstado(arquivo), { ...estado, conversas: {}, mensagensRobo: {} });
   // Nenhum arquivo temporário deve sobrar no diretório.
   assert.deepEqual(fs.readdirSync(path.dirname(arquivo)), ['estado.json']);
 
@@ -194,6 +197,7 @@ test('criarCorrecao cria correção pendente com campos esperados e evita códig
     tenant: 'nb_bronze',
     branch: 'vigia/F7K2',
     base: 'abc1234',
+    commit: SHA_TESTE,
     workflows,
     agora: BASE_DATA,
     gerarCodigo: (existentes) => {
@@ -210,6 +214,7 @@ test('criarCorrecao cria correção pendente com campos esperados e evita códig
     tenant: 'nb_bronze',
     branch: 'vigia/F7K2',
     base: 'abc1234',
+    commit: SHA_TESTE,
     workflows: ['core-servicos'],
     criadaEm: BASE_DATA.toISOString(),
     status: 'pendente',
@@ -222,6 +227,7 @@ test('criarCorrecao cria correção pendente com campos esperados e evita códig
     tenant: 'ic_salon',
     branch: 'vigia/K9M3',
     base: 'def5678',
+    commit: SHA_TESTE,
     workflows: ['ext-ic-salon'],
     agora: somarMs(BASE_DATA, 1000),
     gerarCodigo: (existentes) => {
@@ -239,6 +245,7 @@ test('decidirCorrecao publica a pendente mais antiga e recusa código inexistent
     tenant: 'nb_bronze',
     branch: 'vigia/F7K2',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'F7K2',
@@ -268,6 +275,7 @@ test('decidirCorrecao recusa código vencido após 24 h', () => {
     tenant: 'nb_bronze',
     branch: 'vigia/F7K2',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'F7K2',
@@ -290,6 +298,7 @@ test('decidirCorrecao retorna fora_de_ordem ao publicar a segunda pendente com a
     tenant: 'nb_bronze',
     branch: 'vigia/AAAA',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'AAAA',
@@ -299,6 +308,7 @@ test('decidirCorrecao retorna fora_de_ordem ao publicar a segunda pendente com a
     tenant: 'ic_salon',
     branch: 'vigia/BBBB',
     base: 'def',
+    commit: SHA_TESTE,
     workflows: ['wf-2'],
     agora: somarMs(BASE_DATA, HORA_MS),
     gerarCodigo: () => 'BBBB',
@@ -338,6 +348,7 @@ test('decidirCorrecao permite publicar a segunda pendente quando a primeira já 
     tenant: 'nb_bronze',
     branch: 'vigia/AAAA',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'AAAA',
@@ -347,6 +358,7 @@ test('decidirCorrecao permite publicar a segunda pendente quando a primeira já 
     tenant: 'ic_salon',
     branch: 'vigia/BBBB',
     base: 'def',
+    commit: SHA_TESTE,
     workflows: ['wf-2'],
     agora: somarMs(BASE_DATA, 2 * HORA_MS),
     gerarCodigo: () => 'BBBB',
@@ -370,6 +382,7 @@ test('decidirCorrecao retorna usado quando o código é usado duas vezes', () =>
     tenant: 'nb_bronze',
     branch: 'vigia/F7K2',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'F7K2',
@@ -386,6 +399,7 @@ test('decidirCorrecao retorna usado quando o código é usado duas vezes', () =>
     tenant: 'nb_bronze',
     branch: 'vigia/K9M3',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-2'],
     agora: BASE_DATA,
     gerarCodigo: () => 'K9M3',
@@ -403,6 +417,7 @@ test('marcarDesatualizadas atualiza pendentes afetadas e decidirCorrecao retorna
     tenant: 'nb_bronze',
     branch: 'vigia/AAAA',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['core-servicos', 'ext-nb'],
     agora: BASE_DATA,
     gerarCodigo: () => 'AAAA',
@@ -412,6 +427,7 @@ test('marcarDesatualizadas atualiza pendentes afetadas e decidirCorrecao retorna
     tenant: 'ic_salon',
     branch: 'vigia/BBBB',
     base: 'def',
+    commit: SHA_TESTE,
     workflows: ['ext-ic-salon'],
     agora: somarMs(BASE_DATA, 1000),
     gerarCodigo: () => 'BBBB',
@@ -434,7 +450,7 @@ test('marcarDesatualizadas atualiza pendentes afetadas e decidirCorrecao retorna
 
 test('publicar só aprova; concluirPublicacao registra publicada ou falhou e o código não vale de novo', () => {
   const estado = { pontoControle: null, assinaturas: {}, correcoes: [] };
-  const base = { assinatura: 'a', tenant: 'noria', branch: 'vigia/X', base: 'abc', workflows: ['core'] };
+  const base = { assinatura: 'a', tenant: 'noria', branch: 'vigia/X', base: 'abc', commit: SHA_TESTE, workflows: ['core'] };
   criarCorrecao(estado, { ...base, agora: BASE_DATA, gerarCodigo: () => 'AAAA' });
   criarCorrecao(estado, { ...base, agora: somarMs(BASE_DATA, 1000), gerarCodigo: () => 'BBBB' });
 
@@ -456,6 +472,7 @@ test('decidirCorrecao recusa publicar com fora_de_ordem enquanto houver correç�
     tenant: 'nb_bronze',
     branch: 'vigia/AAAA',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'AAAA',
@@ -465,6 +482,7 @@ test('decidirCorrecao recusa publicar com fora_de_ordem enquanto houver correç�
     tenant: 'ic_salon',
     branch: 'vigia/BBBB',
     base: 'def',
+    commit: SHA_TESTE,
     workflows: ['wf-2'],
     agora: somarMs(BASE_DATA, 1000),
     gerarCodigo: () => 'BBBB',
@@ -493,6 +511,7 @@ test('substituirDesatualizada marca correção como substituida e impede reuso d
     tenant: 'nb_bronze',
     branch: 'vigia/AAAA',
     base: 'abc',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: BASE_DATA,
     gerarCodigo: () => 'AAAA',
@@ -510,6 +529,7 @@ test('substituirDesatualizada marca correção como substituida e impede reuso d
     tenant: 'nb_bronze',
     branch: 'vigia/BBBB',
     base: 'def',
+    commit: SHA_TESTE,
     workflows: ['wf-1'],
     agora: somarMs(BASE_DATA, HORA_MS),
     gerarCodigo: () => 'BBBB',
@@ -710,6 +730,7 @@ test('substituirDesatualizada aceita codigoNovo null e encerra como substituida 
     tenant: 'nb_bronze',
     branch: 'vigia/20261210-1000-1',
     base: 'abc1234',
+    commit: SHA_TESTE,
     workflows: ['wf_core'],
     agora: BASE_DATA,
     gerarCodigo: () => 'OLD9',

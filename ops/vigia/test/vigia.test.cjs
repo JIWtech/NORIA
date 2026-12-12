@@ -15,6 +15,8 @@ const coletaReal = require('../lib/coleta.cjs');
 const fichaTenantReal = require('../lib/ficha_tenant.cjs');
 const vigiaModulo = require('../vigia.cjs');
 
+const SHA_BRANCH_TESTE = 'e'.repeat(40);
+
 const dirsCriados = [];
 
 function criarDirTemporario() {
@@ -100,7 +102,7 @@ function criarDubleEstado(inicial = {}) {
     return cod;
   }
 
-  function criarCorrecao(est, { assinatura, tenant, branch, base, workflows, agora, gerarCodigo: gen }) {
+  function criarCorrecao(est, { assinatura, tenant, branch, base, commit, workflows, agora, gerarCodigo: gen }) {
     const codigo = (gen || gerarCodigo)();
     const correcao = {
       codigo,
@@ -108,6 +110,7 @@ function criarDubleEstado(inicial = {}) {
       tenant,
       branch,
       base,
+      commit,
       workflows: [...workflows],
       criadaEm: new Date(agora).toISOString(),
       status: 'pendente',
@@ -147,6 +150,11 @@ function criarDubleEstado(inicial = {}) {
       registrarCusto,
       custoDoDia,
       gerarCodigo,
+      // Conversas não precisam de dublê: as funções reais só mexem no objeto recebido.
+      registrarConversa: estadoReal.registrarConversa,
+      vincularMensagemRobo: estadoReal.vincularMensagemRobo,
+      listarConversasParaLimpar: estadoReal.listarConversasParaLimpar,
+      encerrarConversa: estadoReal.encerrarConversa,
     },
     lerDisco: () => structuredClone(disco),
     falharProximaGravacao: (erro) => {
@@ -180,6 +188,8 @@ function criarRelatorioValido(parcial = {}) {
     tenant: 'nb_bronze',
     sintoma: 'Contingência ao agendar.',
     causa: 'Faltou pedir o serviço.',
+    detalhe_tecnico: 'noria_core.js: compositor.',
+    contexto: 'Pedido de horário; 1 vez.',
     tipo: 'correcao',
     pergunta: null,
     correcao_resumo: 'Ajuste no compositor.',
@@ -280,6 +290,7 @@ function criarDepsBase(overrides = {}) {
       diffsChamados.push({ base, branch });
       return ['wf_core'];
     },
+    resolverCommit: async () => SHA_BRANCH_TESTE,
     ...overrides,
   };
 
@@ -477,9 +488,9 @@ describe('checagem do vigia (executarChecagem)', () => {
         coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
         agruparPorAssinatura: (oc) => oc,
       },
-      calcularWorkflowsAfetados: async (base, branch) => {
+      calcularWorkflowsAfetados: async (base, commit) => {
         assert.equal(base, 'aaaa1111');
-        assert.equal(branch, 'vigia/20261211-1405-1');
+        assert.equal(commit, SHA_BRANCH_TESTE);
         return ['wf_real_1', 'wf_real_2'];
       },
     });
@@ -492,6 +503,181 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.equal(estadoFinal.correcoes[0].branch, 'vigia/20261211-1405-1');
     assert.equal(estadoFinal.correcoes[0].base, 'aaaa1111');
     assert.match(ctx.mensagens[0].texto, /Responda: publicar /);
+  });
+
+  it('investigação ok mantém a worktree e registra a conversa com sessionId', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:conversa');
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => ({
+        ok: true,
+        relatorio: criarRelatorioValido({ tenant: 'nb_bronze', branch: params.branch }),
+        custoUsd: 1,
+        sessionId: 'sess-1',
+      }),
+    });
+    ctx.deps.whatsapp.enviarTexto = async (grupoJid, texto) => {
+      ctx.mensagens.push({ grupoJid, texto });
+      return { id: 'MSG-1' };
+    };
+
+    await executarChecagem(ctx.deps);
+
+    assert.equal(ctx.worktreesLimpas.length, 0);
+    const disco = ctx.dubleEstado.lerDisco();
+    const codigo = disco.correcoes[0].codigo;
+    const conversa = disco.conversas[codigo];
+    assert.equal(conversa.tipo, 'caso');
+    assert.equal(conversa.sessionId, 'sess-1');
+    assert.equal(conversa.codigo, codigo);
+    assert.equal(conversa.branch, 'vigia/20261211-1405-1');
+    assert.equal(conversa.base, 'aaaa1111');
+    assert.equal(conversa.tenant, 'nb_bronze');
+    assert.match(conversa.worktree, /vigia_20261211-1405-1$/);
+    // A resposta ao relatório leva à conversa.
+    assert.equal(disco.mensagensRobo['MSG-1'].conversaId, codigo);
+  });
+
+  it('investigação roda dentro de uma vaga dos limites e reserva o teto', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:limites');
+    const eventos = [];
+    const limites = {
+      adquirir: async (prioridade) => {
+        eventos.push(`adquirir:${prioridade}`);
+        return () => eventos.push('liberar');
+      },
+      reservar: (usd) => {
+        eventos.push(`reservar:${usd}`);
+        return { ok: true, confirmar: () => eventos.push('confirmar'), cancelar: () => eventos.push('cancelar') };
+      },
+      reservado: () => 0,
+    };
+    const ctx = criarDepsBase({
+      limites,
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => {
+        eventos.push('investigar');
+        return { ok: true, relatorio: criarRelatorioValido({ tenant: 'nb_bronze', branch: params.branch }), custoUsd: 1 };
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(eventos, ['reservar:5', 'adquirir:normal', 'investigar', 'liberar', 'confirmar']);
+  });
+
+  it('reservas de outras chamadas contam no teto do dia', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:reservado');
+    const investigados = [];
+    const ctx = criarDepsBase({
+      tetoDiaUsd: 20,
+      limites: {
+        adquirir: async () => () => {},
+        reservar: () => ({ ok: false }),
+        reservado: () => 20,
+      },
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async (params) => {
+        investigados.push(params);
+        return { ok: true, relatorio: criarRelatorioValido(), custoUsd: 1 };
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.equal(investigados.length, 0);
+    assert.match(ctx.mensagens[0].texto, /AVISO:teto_diario/);
+  });
+
+  it('rodada começa liberando worktrees de conversas vencidas', async () => {
+    const removidas = [];
+    const ctx = criarDepsBase({ removerWorktree: async (c) => { removidas.push(c); } });
+    await ctx.deps.estado.atualizarEstado(ctx.deps.estadoArquivo, (est) => {
+      estadoReal.registrarConversa(est, {
+        id: 'caso:vigia/velho', tipo: 'caso', sessionId: 's', worktree: '/wt/velho',
+        branch: 'vigia/velho', base: 'b', tenant: 't', agora: new Date('2026-12-09T10:00:00.000Z'),
+      });
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(removidas, ['/wt/velho']);
+    assert.equal(ctx.dubleEstado.lerDisco().conversas['caso:vigia/velho'].encerrada, 'vencida');
+  });
+
+  it('caso sem correção abre conversa pelo branch', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:sem_acao');
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async () => ({
+        ok: true,
+        relatorio: criarRelatorioValido({
+          tenant: 'nb_bronze', tipo: 'sem_acao', correcao_resumo: null, arquivos: [], workflows: [], branch: null,
+        }),
+        custoUsd: 1,
+        sessionId: 'sess-2',
+      }),
+    });
+    await executarChecagem(ctx.deps);
+    const disco = ctx.dubleEstado.lerDisco();
+    assert.equal(disco.correcoes.length, 0);
+    assert.equal(disco.conversas['caso:vigia/20261211-1405-1'].codigo, null);
+  });
+
+  it('investigação sem sessionId ou com falha remove a worktree', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:falha');
+    const falha = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      investigador: async () => ({ ok: false, motivo: 'falha', detalhe: 'x' }),
+    });
+    await executarChecagem(falha.deps);
+    assert.equal(falha.worktreesLimpas.length, 1);
+
+    const semSessao = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+    });
+    await executarChecagem(semSessao.deps);
+    assert.equal(semSessao.worktreesLimpas.length, 1);
+    assert.deepEqual(semSessao.dubleEstado.lerDisco().conversas || {}, {});
+  });
+
+  it('correção criada guarda o commit resolvido do branch', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:commit');
+    const resolvidos = [];
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      resolverCommit: async (branch) => {
+        resolvidos.push(branch);
+        return 'a'.repeat(40);
+      },
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.deepEqual(resolvidos, ['vigia/20261211-1405-1']);
+    assert.equal(ctx.dubleEstado.lerDisco().correcoes[0].commit, 'a'.repeat(40));
+    assert.deepEqual(ctx.diffsChamados, [{ base: 'aaaa1111', branch: 'a'.repeat(40) }]);
   });
 
   it('não cria correção e envia relatório sem código quando critério de R1 não é satisfeito', async () => {
@@ -549,9 +735,9 @@ describe('checagem do vigia (executarChecagem)', () => {
         lerMarca: (_git, id) => (id === 'wf_infra' ? 'bbbb2222' : null),
         listarMarcas: () => ({ 'no-ar/wf_infra': 'bbbb2222' }),
       },
-      calcularWorkflowsAfetados: async (base, branch) => {
+      calcularWorkflowsAfetados: async (base, commit) => {
         assert.equal(base, 'bbbb2222');
-        assert.equal(branch, 'vigia/20261211-1405-1');
+        assert.equal(commit, SHA_BRANCH_TESTE);
         return ['wf_infra'];
       },
     });
@@ -852,6 +1038,7 @@ function criarDepsIntegracao(overrides = {}) {
       diffsChamados.push({ base, branch });
       return ['wf_core'];
     },
+    resolverCommit: async () => SHA_BRANCH_TESTE,
     ...overrides,
   };
 
@@ -1154,6 +1341,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
         tenant: 'clinica_nubia_oficial',
         branch: 'vigia/20261210-1000-1',
         base: '00001111',
+        commit: SHA_BRANCH_TESTE,
         workflows: ['wf_core'],
         agora: new Date('2026-12-10T10:00:00.000Z'),
         gerarCodigo: () => 'OLD7',

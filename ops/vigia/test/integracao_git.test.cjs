@@ -86,6 +86,31 @@ test('integra no dev a partir do origin atualizado, sem trocar o branch do clone
   assert.match(git(origem, 'show', `dev:${ARQUIVO_REGISTRO.split(path.sep).join('/')}`), /F7K2/);
 });
 
+test('publicar usa o commit da correção mesmo com commit novo no branch', async () => {
+  const { origem, clone } = montarRepositorios();
+  const commitRelatado = git(clone, 'rev-parse', 'vigia/20261211-1405-1');
+  // Um ajuste em andamento empurra mais um commit no mesmo branch depois do relatório.
+  git(clone, 'checkout', 'vigia/20261211-1405-1');
+  escrever(clone, 'motor.js', 'linha 1 ajustada pela metade\n');
+  git(clone, 'commit', '-am', 'ajuste parcial');
+  git(clone, 'checkout', 'dev');
+
+  const resultado = await integrarNoDevPadrao({
+    repoDir: clone,
+    correcao: { codigo: 'F7K2', branch: 'vigia/20261211-1405-1', commit: commitRelatado },
+    linha: '| 2026-12-11 | F7K2 | nb_bronze | wf-core | v10 | v11 | ***9999 | reativar |',
+    arquivoRegistro: ARQUIVO_REGISTRO,
+    remote: 'origin',
+    branchDev: 'dev',
+    rodar: rodarComEnv,
+    fsImpl: fs,
+    registrar: registrarPublicacaoPadrao,
+  });
+
+  assert.equal(resultado.conflito, null);
+  assert.equal(git(origem, 'show', 'dev:motor.js'), 'linha 1 corrigida');
+});
+
 test('com conflito, aborta o merge e sobe só o registro', async () => {
   const { origem, clone } = montarRepositorios({ conflitar: true });
   const resultado = await integrar(clone);

@@ -392,3 +392,105 @@ test('ao subir, o serviço roda a recuperação de publicações interrompidas a
     await servico.desligar();
   }
 });
+
+test('serviço libera ajustes interrompidos ao subir e avisa', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const estadoMod = require('../lib/estado.cjs');
+  const { recuperarAjustesInterrompidos } = require('../publicador.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vigia-ajuste-'));
+  const estadoArquivo = path.join(dir, 'estado.json');
+  const agora = new Date('2026-12-11T15:00:00.000Z');
+  estadoMod.atualizarEstado(estadoArquivo, (est) => {
+    estadoMod.criarCorrecao(est, {
+      assinatura: 's', tenant: 'salon', branch: 'vigia/x', base: 'f'.repeat(40), commit: 'a'.repeat(40),
+      workflows: [], agora, gerarCodigo: () => 'AB2C',
+    });
+    estadoMod.iniciarAjuste(est, { codigo: 'AB2C', agora });
+  });
+  const enviadas = [];
+  try {
+    const liberadas = await recuperarAjustesInterrompidos({
+      estadoArquivo,
+      grupoJid: 'grupo@g.us',
+      whatsapp: { enviarTexto: async (g, t) => { enviadas.push(t); return { id: null }; } },
+    });
+    assert.deepEqual(liberadas, ['AB2C']);
+    assert.equal(estadoMod.carregarEstado(estadoArquivo).correcoes[0].status, 'pendente');
+    assert.equal(enviadas.length, 1);
+    assert.match(enviadas[0], /AB2C/);
+
+    const segunda = await recuperarAjustesInterrompidos({
+      estadoArquivo,
+      grupoJid: 'grupo@g.us',
+      whatsapp: { enviarTexto: async (g, t) => { enviadas.push(t); return { id: null }; } },
+    });
+    assert.deepEqual(segunda, []);
+    assert.equal(enviadas.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('desligar espera o conversador ficar ocioso', async () => {
+  let liberarConversa;
+  let desligou = false;
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-conv' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: () => ({
+      token: 'tok-conv',
+      aoComando: async () => {},
+      conversador: {
+        aguardarOcioso: () => new Promise((resolve) => { liberarConversa = resolve; }),
+      },
+    }),
+    executarChecagemImpl: async () => {},
+    setTimeoutImpl: () => 1,
+    clearTimeoutImpl: () => {},
+    registrarSinal: () => {},
+    removerSinal: () => {},
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+  const promessa = servico.desligar().then(() => { desligou = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(desligou, false, 'não pode encerrar com conversa em andamento');
+  liberarConversa();
+  await promessa;
+  assert.equal(desligou, true);
+});
+
+test('checagem e conversador recebem a mesma instância de limites', async () => {
+  const relogio = criarRelogioFalso();
+  let limitesProcessador = null;
+  let limitesChecagem = null;
+  const servico = await iniciarServico({
+    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-lim', NORIA_VIGIA_MAX_CLAUDE: '2' },
+    porta: 0,
+    host: '127.0.0.1',
+    criarProcessadorImpl: (env, { limites }) => {
+      limitesProcessador = limites;
+      return { token: 'tok-lim', aoComando: async () => {} };
+    },
+    executarCliImpl: async (env, opcoes) => {
+      limitesChecagem = opcoes.limites;
+      return null;
+    },
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    registrarSinal: () => {},
+    removerSinal: () => {},
+    aoLog: () => {},
+    aoErro: () => {},
+  });
+  try {
+    await relogio.avancar(ATRASO_INICIAL_MS);
+    assert.ok(limitesProcessador && typeof limitesProcessador.adquirir === 'function');
+    assert.equal(limitesChecagem, limitesProcessador);
+  } finally {
+    await servico.desligar();
+  }
+});

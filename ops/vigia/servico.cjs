@@ -6,9 +6,15 @@ const {
   carregarConfiguracaoPublicador,
   montarProcessadorPadrao: montarProcessadorPublicador,
   recuperarPublicacoesInterrompidas,
+  recuperarAjustesInterrompidos,
 } = require('./publicador.cjs');
-const { executarCli } = require('./vigia.cjs');
+const { executarCli, montarDependenciasConversa } = require('./vigia.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
+const { criarLimitesClaude } = require('./lib/limites_claude.cjs');
+const { criarConversador } = require('./lib/conversa.cjs');
+const { resolverCaminhos } = require('./lib/caminhos.cjs');
+const { carregarEstado, custoDoDia } = require('./lib/estado.cjs');
+const { TETO_DIA_PADRAO_USD } = require('./lib/checagem.cjs');
 
 const PORTA_PADRAO = 8787;
 const HOST_PADRAO = '0.0.0.0';
@@ -137,18 +143,48 @@ function criarAgendador({
   };
 }
 
-function montarProcessadorPadrao(envEfetivo) {
-  const config = carregarConfiguracaoPublicador(envEfetivo);
-  const { whatsapp, aoComando } = montarProcessadorPublicador(config, envEfetivo);
-  // Publicação interrompida por queda anterior: libera a fila e avisa o grupo antes de aceitar comandos.
-  const recuperar = () => recuperarPublicacoesInterrompidas({
-    estadoArquivo: config.estadoArquivo,
-    travaArquivo: config.travaArquivo,
-    grupoJid: config.grupoJid,
-    whatsapp,
-    segredos: config.segredos,
+// Semáforo e reservas de custo compartilhados pela checagem e pela conversa (mesmo processo).
+function criarLimitesDoServico(envEfetivo) {
+  const { estadoArquivo } = resolverCaminhos(envEfetivo);
+  const lerNumero = (nome, padrao) => {
+    const valor = Number(envEfetivo[nome]);
+    return Number.isFinite(valor) && valor > 0 ? valor : padrao;
+  };
+  return criarLimitesClaude({
+    maxProcessos: Math.trunc(lerNumero('NORIA_VIGIA_MAX_CLAUDE', 2)) || 2,
+    tetoDiaUsd: lerNumero('NORIA_VIGIA_TETO_DIA_USD', TETO_DIA_PADRAO_USD),
+    lerCustoDoDia: () => {
+      try {
+        return custoDoDia(carregarEstado(estadoArquivo), new Date());
+      } catch {
+        return 0;
+      }
+    },
   });
-  return { token: config.token, aoComando, segredos: config.segredos, recuperar };
+}
+
+function montarProcessadorPadrao(envEfetivo, { limites } = {}) {
+  const config = carregarConfiguracaoPublicador(envEfetivo);
+  let conversador = null;
+  const { whatsapp, aoComando } = montarProcessadorPublicador(config, envEfetivo, {
+    criarConversadorFn: (cliente) => {
+      conversador = criarConversador(montarDependenciasConversa(envEfetivo, { limites, whatsapp: cliente }));
+      return conversador;
+    },
+  });
+  // Publicação ou ajuste interrompidos por queda anterior: libera e avisa o grupo antes de aceitar comandos.
+  const recuperar = async () => {
+    const opcoes = {
+      estadoArquivo: config.estadoArquivo,
+      travaArquivo: config.travaArquivo,
+      grupoJid: config.grupoJid,
+      whatsapp,
+    };
+    const publicacoes = await recuperarPublicacoesInterrompidas({ ...opcoes, segredos: config.segredos });
+    const ajustes = await recuperarAjustesInterrompidos(opcoes);
+    return [...publicacoes, ...ajustes];
+  };
+  return { token: config.token, aoComando, segredos: config.segredos, recuperar, conversador };
 }
 
 function escutarServidor(servidor, portaFinal, hostFinal) {
@@ -189,6 +225,7 @@ async function iniciarServico({
   criarServidorImpl = criarServidor,
   criarProcessadorImpl,
   executarChecagemImpl,
+  executarCliImpl = executarCli,
   porta,
   host,
   atrasoInicialMs = ATRASO_INICIAL_MS,
@@ -212,11 +249,14 @@ async function iniciarServico({
   const portaFinal = porta !== undefined ? porta : lerPorta(envEfetivo);
   const hostFinal = host !== undefined ? host : lerHost(envEfetivo);
 
+  const limites = criarLimitesDoServico(envEfetivo);
+
   let token;
   let aoComando;
   let recuperar = null;
+  let conversador = null;
   if (typeof criarProcessadorImpl === 'function') {
-    const resultadoProc = criarProcessadorImpl(envEfetivo);
+    const resultadoProc = criarProcessadorImpl(envEfetivo, { limites });
     if (typeof resultadoProc === 'function') {
       aoComando = resultadoProc;
       token = envEfetivo.NORIA_VIGIA_WEBHOOK_TOKEN;
@@ -224,12 +264,14 @@ async function iniciarServico({
       aoComando = resultadoProc?.aoComando;
       token = resultadoProc?.token || envEfetivo.NORIA_VIGIA_WEBHOOK_TOKEN;
       recuperar = resultadoProc?.recuperar || null;
+      conversador = resultadoProc?.conversador || null;
     }
   } else {
-    const padrao = montarProcessadorPadrao(envEfetivo);
+    const padrao = montarProcessadorPadrao(envEfetivo, { limites });
     token = padrao.token;
     aoComando = padrao.aoComando;
     recuperar = padrao.recuperar;
+    conversador = padrao.conversador;
   }
 
   if (typeof recuperar === 'function') {
@@ -256,7 +298,7 @@ async function iniciarServico({
   await escutarServidor(servidor, portaFinal, hostFinal);
   aoLog(`[servico] publicador escutando em http://${hostFinal}:${portaFinal}/webhook/[OCULTO]`);
 
-  const checagemFn = executarChecagemImpl || (() => executarCli(envEfetivo));
+  const checagemFn = executarChecagemImpl || (() => executarCliImpl(envEfetivo, { limites }));
   const agendador = criarAgendador({
     executarChecagem: checagemFn,
     atrasoInicialMs,
@@ -282,8 +324,12 @@ async function iniciarServico({
 
     // A publicação roda depois do 202: fechar o servidor não basta, é preciso drenar a fila de comandos.
     const drenarFila = () => (typeof servidor.aguardarFila === 'function' ? servidor.aguardarFila() : undefined);
+    // A conversa também roda depois do 202: espera as execuções do claude terminarem.
+    const aguardarConversa = () => (conversador && typeof conversador.aguardarOcioso === 'function'
+      ? conversador.aguardarOcioso()
+      : undefined);
     promessaDesligar = Promise.all([
-      fecharServidor(servidor).then(drenarFila),
+      fecharServidor(servidor).then(drenarFila).then(aguardarConversa),
       agendador.parar(),
     ]).then(() => {
       aoLog('[servico] encerrado com segurança.');

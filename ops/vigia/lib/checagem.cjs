@@ -7,6 +7,7 @@ const { adquirirTrava: adquirirTravaPadrao } = require('./trava.cjs');
 const marcasPadrao = require('./marcas.cjs');
 const fichaTenantPadrao = require('./ficha_tenant.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
+const { criarLimitesClaude } = require('./limites_claude.cjs');
 
 const INTERVALO_PADRAO_MS = 45 * 60 * 1000;
 const MAX_INVESTIGACOES_PADRAO = 2;
@@ -321,6 +322,9 @@ function validarDependencias(deps) {
   if (typeof deps.calcularWorkflowsAfetados !== 'function') {
     throw new Error('calcularWorkflowsAfetados é obrigatório');
   }
+  if (typeof deps.resolverCommit !== 'function') {
+    throw new Error('resolverCommit é obrigatório');
+  }
 }
 
 function lerMarcasDisponiveis(deps, marcasMod) {
@@ -334,6 +338,41 @@ function lerMarcasDisponiveis(deps, marcasMod) {
     return deps.marcas.listarMarcas(deps.git) || {};
   }
   return {};
+}
+
+// Encerra conversas que já não valem e libera as worktrees delas (inclusive as já encerradas).
+async function limparConversas({ estadoArquivo, estadoMod, removerWorktree, agora = () => new Date(), aoLog = () => {} }) {
+  const instante = agora();
+  let pendentes = [];
+  await estadoMod.atualizarEstado(estadoArquivo, (est) => {
+    for (const conversa of estadoMod.listarConversasParaLimpar(est, instante)) {
+      const ociosa = instante.getTime() - new Date(conversa.ultimaEm).getTime() >= 24 * 60 * 60 * 1000;
+      estadoMod.encerrarConversa(est, { id: conversa.id, motivo: ociosa ? 'vencida' : 'concluida' });
+    }
+    pendentes = Object.values(est.conversas || {})
+      .filter((c) => c && c.encerrada && c.worktree && c.worktreeRemovida !== true)
+      .map((c) => ({ id: c.id, worktree: c.worktree }));
+  });
+
+  // git fora da trava do estado: remover worktree pode demorar.
+  const removidas = [];
+  for (const item of pendentes) {
+    try {
+      await removerWorktree(item.worktree);
+      removidas.push(item.id);
+    } catch (erro) {
+      aoLog(`[vigia] aviso: worktree da conversa ${item.id} não removida: ${erro?.message || erro}`);
+    }
+  }
+
+  if (removidas.length > 0) {
+    await estadoMod.atualizarEstado(estadoArquivo, (est) => {
+      for (const id of removidas) {
+        if (est.conversas[id]) est.conversas[id].worktreeRemovida = true;
+      }
+    });
+  }
+  return removidas.length;
 }
 
 async function limparWorktreeComSeguranca(worktreeInfo) {
@@ -385,6 +424,8 @@ async function executarChecagem(deps) {
   const maxInvestigacoes = deps.maxInvestigacoes ?? MAX_INVESTIGACOES_PADRAO;
   const tetoExecucaoUsd = deps.tetoExecucaoUsd ?? TETO_EXECUCAO_PADRAO_USD;
   const tetoDiaUsd = deps.tetoDiaUsd ?? TETO_DIA_PADRAO_USD;
+  // Pela CLI não há conversa: limites próprios bastam (o custo do dia já é conferido no estado).
+  const limites = deps.limites || criarLimitesClaude({ maxProcessos: 1, tetoDiaUsd, lerCustoDoDia: () => 0 });
 
   // Sem repoDir/.git a rodada é pulada com log claro (ex.: clone ainda não feito no volume).
   if (typeof deps.repoDir === 'string' && deps.repoDir.trim() !== '') {
@@ -401,6 +442,21 @@ async function executarChecagem(deps) {
   }
 
   try {
+    // 0. Libera worktrees de conversas vencidas ou concluídas; falha aqui não impede a rodada.
+    if (typeof deps.removerWorktree === 'function') {
+      try {
+        await limparConversas({
+          estadoArquivo: deps.estadoArquivo,
+          estadoMod: modulos.estado,
+          removerWorktree: deps.removerWorktree,
+          agora,
+          aoLog,
+        });
+      } catch (erroLimpeza) {
+        aoLog(`[vigia] aviso: limpeza de conversas falhou: ${ocultarSegredos(erroLimpeza?.message || String(erroLimpeza), segredos)}`);
+      }
+    }
+
     // 1. Lê ponto de controle, correções desatualizadas e fila pendente (vistaEm === null).
     let pontoControleAtual = null;
     let desatualizadas = [];
@@ -518,7 +574,9 @@ async function executarChecagem(deps) {
             gastoHoje = modulos.estado.custoDoDia(est, agora());
           });
 
-          const restanteDia = Number((tetoDiaUsd - gastoHoje).toFixed(4));
+          // Conversas em andamento já reservaram parte do dia; o que sobra é o teto desta investigação.
+          const restanteDia = Number((tetoDiaUsd - gastoHoje - limites.reservado()).toFixed(4));
+          const tetoExecucaoAtual = Number(Math.min(tetoExecucaoUsd, restanteDia).toFixed(4));
           if (restanteDia <= 0) {
             const avisoTeto = modulos.relatorio.formatarAviso('teto_diario', {
               gastoUsd: gastoHoje,
@@ -529,7 +587,6 @@ async function executarChecagem(deps) {
             break;
           }
 
-          const tetoExecucaoAtual = Number(Math.min(tetoExecucaoUsd, restanteDia).toFixed(4));
           const branchNome = gerarNomeBranch(instanteColeta, indice + 1);
           const workflowId = extrairWorkflowId(item);
           const lerMarcaFn = deps.git || deps.marcas?.lerMarca ? modulos.marcas.lerMarca : null;
@@ -562,6 +619,8 @@ async function executarChecagem(deps) {
           let pacoteInfo = null;
           let resultado = null;
           let workflowsAfetados = [];
+          let commitCorrecao = null;
+          let manterWorktree = false;
           let baseEfetiva = base;
           let branchEfetivo = branchNome;
           let branchDivergente = false;
@@ -625,17 +684,29 @@ async function executarChecagem(deps) {
                   ? { arquivo: pacoteRetorno }
                   : pacoteRetorno;
 
-              resultado = await deps.investigador({
-                worktree: worktreeInfo.worktree,
-                pacoteArquivo: pacoteInfo?.arquivo,
-                tetoUsd: tetoExecucaoAtual,
-                simuladorDir: deps.simuladorDir,
-                branch: branchEfetivo,
-                base: baseEfetiva,
-                grupo: item.grupo,
-                tenant: item.tenant,
-                infraestrutura: ehInfraestrutura,
-              });
+              // Reserva o teto antes e ocupa uma das vagas de claude (compartilhadas com a conversa).
+              const reserva = limites.reservar(tetoExecucaoAtual);
+              if (!reserva.ok) {
+                throw new Error('Teto do dia já reservado por outras chamadas do Claude.');
+              }
+              const liberarVaga = await limites.adquirir('normal');
+              try {
+                resultado = await deps.investigador({
+                  worktree: worktreeInfo.worktree,
+                  pacoteArquivo: pacoteInfo?.arquivo,
+                  tetoUsd: tetoExecucaoAtual,
+                  simuladorDir: deps.simuladorDir,
+                  branch: branchEfetivo,
+                  base: baseEfetiva,
+                  grupo: item.grupo,
+                  tenant: item.tenant,
+                  infraestrutura: ehInfraestrutura,
+                });
+              } finally {
+                liberarVaga();
+                // O custo real é gravado logo abaixo com registrarCusto.
+                reserva.confirmar();
+              }
 
               if (resultado && resultado.ok === true) {
                 const branchRelatorio =
@@ -648,7 +719,9 @@ async function executarChecagem(deps) {
                   : false;
 
                 if (!branchDivergente && deveCriarCorrecao(resultado.relatorio)) {
-                  const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, branchEfetivo);
+                  // A correção fica presa ao commit relatado; o diff e a publicação usam esse SHA.
+                  commitCorrecao = await deps.resolverCommit(branchEfetivo);
+                  const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, commitCorrecao);
                   workflowsAfetados = normalizarWorkflows(diff);
                 }
               }
@@ -664,7 +737,11 @@ async function executarChecagem(deps) {
             }
           } finally {
             await limparPacoteComSeguranca(pacoteInfo, fsImpl);
-            await limparWorktreeComSeguranca(worktreeInfo);
+            // Com sessão retomável, a worktree fica para a conversa do caso (a limpeza tira depois).
+            manterWorktree = Boolean(
+              resultado && resultado.ok === true && typeof resultado.sessionId === 'string' && resultado.sessionId && worktreeInfo?.worktree,
+            );
+            if (!manterWorktree) await limparWorktreeComSeguranca(worktreeInfo);
           }
 
           const custoUsd =
@@ -705,6 +782,7 @@ async function executarChecagem(deps) {
 
           // 5. Persiste custo, confirmação da assinatura e correção antes de enviar o código ao grupo.
           let correcaoCriada = null;
+          let conversaId = null;
           await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
             const instanteFim = agora();
             if (custoUsd !== null && custoUsd > 0) {
@@ -723,6 +801,7 @@ async function executarChecagem(deps) {
                 tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
                 branch: branchEfetivo,
                 base: baseEfetiva,
+                commit: commitCorrecao,
                 workflows: workflowsAfetados,
                 agora: instanteFim,
                 gerarCodigo: deps.gerarCodigo || modulos.estado.gerarCodigo,
@@ -735,6 +814,23 @@ async function executarChecagem(deps) {
                 codigoNovo: correcaoCriada ? correcaoCriada.codigo : null,
               });
             }
+
+            if (manterWorktree) {
+              // O código da correção identifica a conversa; sem correção, o branch (único por caso).
+              conversaId = correcaoCriada ? correcaoCriada.codigo : `caso:${branchEfetivo}`;
+              modulos.estado.registrarConversa(est, {
+                id: conversaId,
+                tipo: 'caso',
+                codigo: correcaoCriada ? correcaoCriada.codigo : null,
+                sessionId: resultado.sessionId,
+                worktree: worktreeInfo.worktree,
+                branch: branchEfetivo,
+                base: baseEfetiva,
+                tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
+                assinatura: item.assinatura ?? null,
+                agora: instanteFim,
+              });
+            }
           });
 
           const textoRelatorio = modulos.relatorio.formatarMensagem({
@@ -743,7 +839,13 @@ async function executarChecagem(deps) {
             correcao: correcaoCriada,
             custoUsd,
           });
-          await deps.whatsapp.enviarTexto(deps.grupoJid, textoRelatorio);
+          const enviado = await deps.whatsapp.enviarTexto(deps.grupoJid, textoRelatorio);
+          // Quem responder ao relatório cai na conversa do caso.
+          if (conversaId && enviado && typeof enviado.id === 'string' && enviado.id) {
+            await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
+              modulos.estado.vincularMensagemRobo(est, { msgId: enviado.id, conversaId, agora: agora() });
+            });
+          }
 
           if (branchDivergente) {
             const avisoBranch = modulos.relatorio.formatarAviso('branch_divergente', {
@@ -784,8 +886,10 @@ async function executarChecagem(deps) {
 
 module.exports = {
   executarChecagem,
+  limparConversas,
   gerarNomeBranch,
   deveCriarCorrecao,
+  obterCommitMaisRecenteDasMarcas,
   INTERVALO_PADRAO_MS,
   MAX_INVESTIGACOES_PADRAO,
   TETO_EXECUCAO_PADRAO_USD,

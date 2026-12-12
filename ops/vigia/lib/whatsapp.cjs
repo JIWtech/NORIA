@@ -75,20 +75,112 @@ function listarCandidatosAutor(key) {
   return candidatos;
 }
 
-function resolverAutorAutorizado(key, autorizados) {
-  if (!Array.isArray(autorizados) || autorizados.length === 0) return null;
+// Sem nome cadastrado, o número aparece mascarado na conversa.
+function nomePadrao(numero) {
+  return `***${numero.slice(-4)}`;
+}
 
-  const permitidos = new Set();
-  for (const item of autorizados) {
-    const digitos = normalizarDigitos(item);
-    if (digitos) permitidos.add(digitos);
+// NORIA_VIGIA_AUTORIZADOS: "Nome:número" ou só o número, separados por vírgula.
+function lerAutorizados(bruto) {
+  if (typeof bruto !== 'string') return [];
+  const lista = [];
+  for (const parte of bruto.split(',')) {
+    const item = parte.trim();
+    if (!item) continue;
+    const separador = item.lastIndexOf(':');
+    const nome = separador >= 0 ? item.slice(0, separador).trim() : '';
+    const numero = normalizarDigitos(separador >= 0 ? item.slice(separador + 1) : item);
+    if (!numero) continue;
+    lista.push({ nome: nome || nomePadrao(numero), numero });
   }
-  if (permitidos.size === 0) return null;
+  return lista;
+}
 
+// Aceita a lista antiga (strings) e a nova ({nome, numero}).
+function normalizarAutorizados(autorizados) {
+  if (!Array.isArray(autorizados)) return [];
+  const lista = [];
+  for (const item of autorizados) {
+    const numero = normalizarDigitos(typeof item === 'string' ? item : item?.numero);
+    if (!numero) continue;
+    const nome = typeof item === 'object' && typeof item.nome === 'string' && item.nome.trim()
+      ? item.nome.trim()
+      : nomePadrao(numero);
+    lista.push({ nome, numero });
+  }
+  return lista;
+}
+
+function resolverAutorAutorizado(key, autorizados) {
+  const lista = normalizarAutorizados(autorizados);
+  if (lista.length === 0) return null;
+  const porNumero = new Map(lista.map((item) => [item.numero, item]));
   for (const candidato of listarCandidatosAutor(key)) {
-    if (permitidos.has(candidato)) return candidato;
+    if (porNumero.has(candidato)) return porNumero.get(candidato);
   }
   return null;
+}
+
+// contextInfo pode vir no data (Evolution v2) ou dentro da mensagem estendida.
+function lerContextInfo(data) {
+  const interna = desembrulharMensagem(data?.message);
+  const candidatos = [data?.contextInfo, interna?.extendedTextMessage?.contextInfo];
+  const info = { stanzaId: null, mencionados: [] };
+  for (const ctx of candidatos) {
+    if (!ctx || typeof ctx !== 'object') continue;
+    if (!info.stanzaId && typeof ctx.stanzaId === 'string' && ctx.stanzaId) info.stanzaId = ctx.stanzaId;
+    if (Array.isArray(ctx.mentionedJid)) {
+      for (const jid of ctx.mentionedJid) if (typeof jid === 'string') info.mencionados.push(jid);
+    }
+  }
+  return info;
+}
+
+function removerMencoes(texto, digitosRobo) {
+  let limpo = texto;
+  for (const digitos of digitosRobo) {
+    limpo = limpo.split(`@${digitos}`).join(' ');
+  }
+  return limpo.replace(/\s+/g, ' ').trim();
+}
+
+// Lê uma mensagem do grupo: comando (publicar/recusar) ou conversa com o robô (citação ou menção).
+function lerMensagem(payload, { grupoJid, autorizados, roboIds = [] } = {}) {
+  if (!payload || typeof payload !== 'object') return null;
+  if (!ehEventoUpsert(payload.event)) return null;
+  if (typeof grupoJid !== 'string' || !grupoJid.trim()) return null;
+
+  const data = payload.data;
+  const key = data?.key;
+  if (!key || typeof key !== 'object') return null;
+  if (key.remoteJid !== grupoJid) return null;
+  if (key.fromMe === true) return null;
+
+  const autor = resolverAutorAutorizado(key, autorizados);
+  if (!autor) return null;
+
+  const textoBruto = extrairTextoMensagem(data.message);
+  const comando = interpretarComando(textoBruto);
+  if (comando) {
+    return { tipo: 'comando', acao: comando.acao, codigo: comando.codigo, autor: autor.numero, autorNome: autor.nome };
+  }
+
+  const digitosRobo = new Set((Array.isArray(roboIds) ? roboIds : []).map(normalizarDigitos).filter(Boolean));
+  const { stanzaId, mencionados } = lerContextInfo(data);
+  const mencionaRobo = mencionados.some((jid) => digitosRobo.has(normalizarDigitos(jid)));
+  if (!stanzaId && !mencionaRobo) return null;
+
+  const texto = removerMencoes(textoBruto, digitosRobo);
+  if (!texto) return null;
+
+  return {
+    tipo: 'conversa',
+    autor: { nome: autor.nome, numero: autor.numero },
+    texto,
+    msgId: typeof key.id === 'string' ? key.id : null,
+    citadaId: stanzaId,
+    mencionaRobo,
+  };
 }
 
 function sanitizarErro(erro, segredosBase) {
@@ -146,28 +238,33 @@ async function fetchComTimeout(
   }
 }
 
-function lerComando(payload, { grupoJid, autorizados } = {}) {
-  if (!payload || typeof payload !== 'object') return null;
-  if (!ehEventoUpsert(payload.event)) return null;
-  if (typeof grupoJid !== 'string' || !grupoJid.trim()) return null;
+function montarCorpoEnvio(grupoJid, texto, citar) {
+  const corpo = { number: grupoJid, text: texto };
+  if (citar && typeof citar.id === 'string' && citar.id) {
+    corpo.quoted = {
+      key: { id: citar.id },
+      message: { conversation: typeof citar.texto === 'string' ? citar.texto : '' },
+    };
+  }
+  return corpo;
+}
 
-  const data = payload.data;
-  const key = data?.key;
-  if (!key || typeof key !== 'object') return null;
-  if (key.remoteJid !== grupoJid) return null;
-  if (key.fromMe === true) return null;
+async function lerIdEnviado(resposta) {
+  if (typeof resposta.json !== 'function') return null;
+  try {
+    const corpo = await resposta.json();
+    const id = corpo?.key?.id;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
 
-  const autor = resolverAutorAutorizado(key, autorizados);
-  if (!autor) return null;
-
-  const comando = interpretarComando(extrairTextoMensagem(data.message));
-  if (!comando) return null;
-
-  return {
-    codigo: comando.codigo,
-    acao: comando.acao,
-    autor,
-  };
+// Compatibilidade: só os comandos publicar/recusar, com o autor como número.
+function lerComando(payload, opcoes = {}) {
+  const mensagem = lerMensagem(payload, opcoes);
+  if (!mensagem || mensagem.tipo !== 'comando') return null;
+  return { codigo: mensagem.codigo, acao: mensagem.acao, autor: mensagem.autor };
 }
 
 function criarClienteEvolution({
@@ -200,7 +297,7 @@ function criarClienteEvolution({
   const baseLimpa = baseUrl.trim().replace(/\/+$/, '');
   const urlEnvio = `${baseLimpa}/message/sendText/${encodeURIComponent(instancia.trim())}`;
 
-  async function enviarTexto(grupoJid, texto, { timeoutMs: timeoutEnvio = timeoutPadrao } = {}) {
+  async function enviarTexto(grupoJid, texto, { timeoutMs: timeoutEnvio = timeoutPadrao, citar } = {}) {
     if (typeof grupoJid !== 'string' || !grupoJid.trim()) {
       throw new Error('grupoJid obrigatorio para enviar mensagem');
     }
@@ -220,10 +317,7 @@ function criarClienteEvolution({
             'Content-Type': 'application/json',
             apikey: chave,
           },
-          body: JSON.stringify({
-            number: grupoJid,
-            text: texto,
-          }),
+          body: JSON.stringify(montarCorpoEnvio(grupoJid, texto, citar)),
         },
         {
           timeoutMs: limiteMs,
@@ -244,6 +338,9 @@ function criarClienteEvolution({
       const status = resposta?.status ?? 'desconhecido';
       throw new Error(`Falha ao enviar mensagem na Evolution API (HTTP ${status})`);
     }
+
+    // O id da mensagem enviada liga as respostas da equipe à conversa certa.
+    return { id: await lerIdEnviado(resposta) };
   }
 
   return { enviarTexto };
@@ -252,4 +349,6 @@ function criarClienteEvolution({
 module.exports = {
   criarClienteEvolution,
   lerComando,
+  lerMensagem,
+  lerAutorizados,
 };

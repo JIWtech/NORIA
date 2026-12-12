@@ -215,10 +215,11 @@ function prepararArquivoSettings({
   gitCommonDir,
   tempDir,
   fsImpl,
+  settingsBase = CAMINHO_SETTINGS_BASE,
 }) {
   if (!vigiaHome && !repoDir && !simuladorDir && !gitCommonDir) {
     return {
-      caminhoSettings: CAMINHO_SETTINGS_BASE,
+      caminhoSettings: settingsBase,
       limpar: () => {},
     };
   }
@@ -228,9 +229,11 @@ function prepararArquivoSettings({
     throw new Error('Diretório temporário de settings deve ficar fora da worktree.');
   }
 
-  let settingsBase;
+  const caminhoBase = settingsBase;
+  // eslint-disable-next-line no-param-reassign -- passa a guardar o conteúdo lido
+  settingsBase = undefined;
   try {
-    settingsBase = JSON.parse(fsImpl.readFileSync(CAMINHO_SETTINGS_BASE, 'utf8'));
+    settingsBase = JSON.parse(fsImpl.readFileSync(caminhoBase, 'utf8'));
   } catch {
     throw new Error('Arquivo base de settings do investigador inválido.');
   }
@@ -518,7 +521,7 @@ function tentarLerJson(texto) {
 }
 
 // Interpreta e valida o JSON retornado pelo `claude -p --output-format json`.
-function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chamada) {
+function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chamada, validar = validarRelatorio) {
   const leitura = tentarLerJson(stdout);
 
   if (!leitura.ok) {
@@ -598,7 +601,7 @@ function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chama
     };
   }
 
-  const validacao = validarRelatorio(saida.structured_output);
+  const validacao = validar(saida.structured_output);
   if (!validacao.ok) {
     return {
       ok: false,
@@ -616,6 +619,8 @@ function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chama
     ok: true,
     relatorio: saida.structured_output,
     custoUsd,
+    // A conversa retoma esta sessão com claude --resume.
+    sessionId: typeof saida.session_id === 'string' && saida.session_id ? saida.session_id : null,
   };
 }
 
@@ -625,6 +630,9 @@ async function investigar({
   executar = executarProcesso,
   timeoutMs = TIMEOUT_PADRAO_MS,
   esperaEncerramentoMs = ESPERA_ENCERRAMENTO_MS,
+  validar = validarRelatorio,
+  // Cancelamento externo (o `parar` da conversa): mata o processo e devolve motivo 'cancelado'.
+  signal = null,
 } = {}) {
   if (!chamada || typeof chamada !== 'object' || typeof chamada.comando !== 'string') {
     throw new Error('chamada inválida para investigar');
@@ -640,10 +648,24 @@ async function investigar({
     throw new Error('esperaEncerramentoMs deve ser um número não negativo');
   }
 
+  const cancelado = () => ({ ok: false, motivo: 'cancelado', detalhe: 'Execução cancelada.' });
+  if (signal && signal.aborted) {
+    if (typeof chamada.limpar === 'function') {
+      try {
+        chamada.limpar();
+      } catch {
+        // Ignora erro ao remover settings temporário.
+      }
+    }
+    return cancelado();
+  }
+
   const controller = new AbortController();
   let temporizador;
   let temporizadorEspera;
   let excedeuTempo = false;
+  const aoCancelarFora = () => controller.abort();
+  if (signal) signal.addEventListener('abort', aoCancelarFora, { once: true });
 
   const promessaTempo = new Promise((resolve) => {
     temporizador = setTimeout(() => {
@@ -677,6 +699,8 @@ async function investigar({
       };
     }
 
+    if (signal && signal.aborted) return cancelado();
+
     if (desfecho.tipo === 'erro') {
       return {
         ok: false,
@@ -685,10 +709,11 @@ async function investigar({
       };
     }
 
-    return interpretarSaida(desfecho.resultado, chamada);
+    return interpretarSaida(desfecho.resultado, chamada, validar);
   } finally {
     clearTimeout(temporizador);
     clearTimeout(temporizadorEspera);
+    if (signal) signal.removeEventListener('abort', aoCancelarFora);
     if (typeof chamada.limpar === 'function') {
       try {
         chamada.limpar();
@@ -703,5 +728,14 @@ module.exports = {
   montarChamada,
   investigar,
   executarProcesso,
+  // Peças reaproveitadas pelas chamadas da conversa (conversa_claude.cjs).
+  filtrarAmbiente,
+  prepararArquivoSettings,
+  resolverRepoDir,
+  resolverGitCommonDirDaWorktree,
+  lerEsquemaJson,
+  DIR_INVESTIGADOR,
+  CAMINHO_INSTRUCOES,
+  CAMINHO_ESQUEMA,
   LIMITE_SAIDA_BYTES,
 };

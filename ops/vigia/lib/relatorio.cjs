@@ -9,6 +9,8 @@ const CAMPOS_PERMITIDOS = new Set([
   'tenant',
   'sintoma',
   'causa',
+  'detalhe_tecnico',
+  'contexto',
   'tipo',
   'correcao_resumo',
   'pergunta',
@@ -64,7 +66,7 @@ function validarRelatorio(obj) {
     }
   }
 
-  for (const campo of ['tenant', 'sintoma', 'causa']) {
+  for (const campo of ['tenant', 'sintoma', 'causa', 'detalhe_tecnico', 'contexto']) {
     if (!ehTextoNaoVazio(obj[campo])) {
       erros.push(`campo obrigatorio ausente ou vazio: ${campo}`);
     }
@@ -160,7 +162,7 @@ function formatarLinhaCorrecao(relatorio, sanitizarLivre) {
 }
 
 // Formata a mensagem do relatório para o grupo seguindo o modelo do desenho.
-function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
+function formatarMensagem({ grupo, relatorio, correcao, custoUsd, pedidoPor } = {}) {
   if (!relatorio || typeof relatorio !== 'object') {
     throw new Error('relatorio obrigatório para formatar mensagem');
   }
@@ -182,6 +184,8 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
     cabecalho.join(' · '),
     `O que o cliente viu: ${sanitizarLivre(relatorio.sintoma)}`,
     `Causa: ${sanitizarLivre(relatorio.causa)}`,
+    `Detalhe técnico: ${sanitizarLivre(relatorio.detalhe_tecnico)}`,
+    `Contexto: ${sanitizarLivre(relatorio.contexto)}`,
   ];
 
   if (relatorio.tipo === 'decisao_negocio' && relatorio.pergunta) {
@@ -218,6 +222,11 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd } = {}) {
   if (relatorio.tipo === 'correcao' && !relatorio.precisa_humano && correcao && correcao.codigo) {
     linhas.push(`Responda: publicar ${correcao.codigo}  ·  recusar ${correcao.codigo}`);
   }
+
+  if (typeof pedidoPor === 'string' && pedidoPor.trim()) {
+    linhas.push(`Ajuste pedido por ${sanitizarLivre(pedidoPor.trim())}.`);
+  }
+  linhas.push('Responda esta mensagem para conversar sobre o caso.');
 
   return ocultarSegredos(linhas.join('\n'), segredos);
 }
@@ -360,6 +369,36 @@ function formatarAviso(tipo, dados = {}) {
         `❌ Falha ao publicar correção${codigo}${alvo}${etapa}${branch}${detalhe}.`,
         ...linhasProducaoAlterada(d, sanitizarLivre),
       ].join('\n');
+      break;
+    }
+    case 'teto_conversa': {
+      texto = 'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.';
+      break;
+    }
+    case 'ajuste_sem_mudanca': {
+      texto = d.codigo
+        ? `O ajuste terminou sem mudança no código. A correção ${d.codigo} continua valendo.`
+        : 'O ajuste terminou sem mudança no código.';
+      break;
+    }
+    case 'ajuste_falhou': {
+      const codigo = d.codigo ? ` em ${d.codigo}` : '';
+      const motivo = d.motivo ? ` (${d.motivo})` : '';
+      const detalhe = d.detalhe ? `: ${sanitizarLivre(d.detalhe).replace(/[.\s]+$/, '')}` : '';
+      const continua = d.codigo ? ` A correção ${d.codigo} continua como estava.` : '';
+      texto = `⚠️ O ajuste${codigo} falhou${motivo}${detalhe}.${continua}`;
+      break;
+    }
+    case 'ajuste_interrompido': {
+      const codigos = Array.isArray(d.codigos) ? d.codigos.filter(Boolean) : [];
+      const lista = codigos.length > 0 ? ` ${codigos.join(', ')}` : '';
+      texto = `⚠️ O serviço reiniciou no meio de um ajuste. A correção${lista} voltou a valer como estava; peça o ajuste de novo se quiser.`;
+      break;
+    }
+    case 'conversa_falhou': {
+      texto = d.motivo === 'limite_plano'
+        ? '⏸️ Limite do plano do Claude atingido. Mande de novo mais tarde.'
+        : `⚠️ Não consegui responder agora (${d.motivo || 'erro'}). Mande de novo em instantes.`;
       break;
     }
     default:

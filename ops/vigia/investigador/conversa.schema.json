@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RespostaConversaVigia",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resposta", "acao"],
+  "properties": {
+    "resposta": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3500
+    },
+    "acao": {
+      "type": "string",
+      "enum": ["nenhuma", "ajustar", "precisa_retrato"]
+    },
+    "instrucao_ajuste": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "tenant": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{2,60}$"
+    },
+    "periodo_horas": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 168
+    }
+  }
+}

@@ -20,6 +20,8 @@ function criarRelatorioValido(sobrepor = {}) {
     tenant: 'NB Bronze',
     sintoma: 'contingência no pedido de agenda sem serviço',
     causa: 'o compositor não pedia os dados de check_availability.missing',
+    detalhe_tecnico: 'noria_core.js, compositor: ignora missing do check_availability',
+    contexto: 'cliente pediu horário sem dizer o serviço; 3 vezes desde ontem',
     tipo: 'correcao',
     correcao_resumo: 'instrução do compositor + regra do auditor',
     pergunta: null,
@@ -181,7 +183,41 @@ test('formatarMensagem de correcao segue o formato do desenho e termina com coma
   assert.match(texto, /j\*\*\*@cliente\.com/);
   assert.equal(texto.includes('5521994037748'), false);
   assert.equal(texto.includes('joao@cliente.com'), false);
-  assert.ok(texto.endsWith('Responda: publicar F7K2  ·  recusar F7K2'));
+  assert.ok(texto.endsWith('Responda: publicar F7K2  ·  recusar F7K2\nResponda esta mensagem para conversar sobre o caso.'));
+});
+
+test('relatório sem detalhe_tecnico é inválido', () => {
+  const { detalhe_tecnico: _d, ...sem } = criarRelatorioValido();
+  const r = validarRelatorio(sem);
+  assert.equal(r.ok, false);
+  assert.ok(r.erros.some((e) => e.includes('detalhe_tecnico')));
+  const { contexto: _c, ...semContexto } = criarRelatorioValido();
+  assert.ok(validarRelatorio(semContexto).erros.some((e) => e.includes('contexto')));
+});
+
+test('mensagem traz detalhe técnico e contexto mascarados', () => {
+  const texto = formatarMensagem({
+    relatorio: criarRelatorioValido({
+      detalhe_tecnico: 'noria_core.js, função compor()',
+      contexto: 'cliente 5521994037748 pediu horário; 2 vezes desde ontem',
+    }),
+    correcao: { codigo: 'F7K2' },
+  });
+  const linhas = texto.split('\n');
+  const iCausa = linhas.findIndex((l) => l.startsWith('Causa:'));
+  assert.equal(linhas[iCausa + 1], 'Detalhe técnico: noria_core.js, função compor()');
+  assert.equal(linhas[iCausa + 2], 'Contexto: cliente ****7748 pediu horário; 2 vezes desde ontem');
+});
+
+test('mensagem termina com o convite para conversar', () => {
+  const texto = formatarMensagem({ relatorio: criarRelatorioValido({ tipo: 'sem_acao', correcao_resumo: null }) });
+  assert.ok(texto.endsWith('\nResponda esta mensagem para conversar sobre o caso.'));
+});
+
+test('pedidoPor aparece na mensagem', () => {
+  const texto = formatarMensagem({ relatorio: criarRelatorioValido(), correcao: { codigo: 'XY3Z' }, pedidoPor: 'Wesley' });
+  const linhas = texto.split('\n');
+  assert.equal(linhas[linhas.length - 2], 'Ajuste pedido por Wesley.');
 });
 
 test('formatarMensagem converte horário para America/Sao_Paulo (2026-12-11T17:05:00Z -> 14:05)', () => {
@@ -239,7 +275,7 @@ test('formatarMensagem mascara campos livres mas preserva branch vigia/20261211-
   assert.match(comBranch, /\*\*\*\*7748/);
   assert.match(comBranch, /m\*\*\*@cliente\.com/);
   assert.equal(comBranch.includes('Correção: branch vigia/20261211-1405-1'), true);
-  assert.equal(comBranch.endsWith('Responda: publicar 20261211  ·  recusar 20261211'), true);
+  assert.equal(comBranch.includes('\nResponda: publicar 20261211  ·  recusar 20261211\n'), true);
 
   const decisao = formatarMensagem({
     grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
@@ -403,4 +439,19 @@ test('relatorio.schema.json é compatível com draft 2020-12, bloqueia additiona
   assert.equal(schema.if, undefined);
   assert.equal(schema.then, undefined);
   assert.equal(schema.else, undefined);
+});
+
+test('avisos da conversa: teto, ajuste sem mudança, ajuste falhou e conversa falhou', () => {
+  assert.equal(
+    formatarAviso('teto_conversa'),
+    'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.',
+  );
+  assert.match(formatarAviso('ajuste_sem_mudanca', { codigo: 'AB2C' }), /AB2C continua valendo/);
+  assert.match(formatarAviso('ajuste_sem_mudanca', {}), /sem mudança/);
+  const falhou = formatarAviso('ajuste_falhou', { codigo: 'AB2C', motivo: 'tempo', detalhe: 'ligue 5521994037741' });
+  assert.match(falhou, /AB2C/);
+  assert.match(falhou, /tempo/);
+  assert.equal(/5521994037741/.test(falhou), false);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'limite_plano' }), /Limite do plano/);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'tempo' }), /Não consegui responder/);
 });

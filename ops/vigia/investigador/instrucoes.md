@@ -77,6 +77,8 @@ Devolva somente os campos definidos em `ops/vigia/investigador/relatorio.schema.
 - `tenant`: slug ou nome do tenant analisado.
 - `sintoma`: resumo curto do que o cliente viu.
 - `causa`: somente a causa raiz do problema.
+- `detalhe_tecnico`: onde está o problema no código e por quê, em até 3 linhas (arquivo, função ou regra e o mecanismo da falha).
+- `contexto`: o que o cliente pediu, quantas vezes ocorreu e desde quando (pelas ocorrências do pacote) e se afeta outros tenants. Sem telefone, e-mail ou nome de cliente.
 - `tipo`: `"correcao"`, `"decisao_negocio"` ou `"sem_acao"`.
 - `pergunta`: pergunta clara para o responsável se `tipo` for `"decisao_negocio"`; `null` nos demais casos.
 - `correcao_resumo`: resumo curto do que a correção mudou; `null` em `"decisao_negocio"` e `"sem_acao"`.

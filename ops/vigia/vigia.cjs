@@ -8,9 +8,14 @@ const path = require('node:path');
 
 const {
   executarChecagem,
+  obterCommitMaisRecenteDasMarcas,
   TETO_EXECUCAO_PADRAO_USD,
   TETO_DIA_PADRAO_USD,
 } = require('./lib/checagem.cjs');
+const { montarChamadaConversa } = require('./lib/conversa_claude.cjs');
+const { montarRetrato } = require('./lib/retrato_tenant.cjs');
+const { listarMarcas } = require('./lib/marcas.cjs');
+const { carregarEstado } = require('./lib/estado.cjs');
 const { criarClienteSupabase, criarClienteN8n } = require('./lib/coleta.cjs');
 const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
 const { montarChamada, investigar } = require('./lib/investigador.cjs');
@@ -408,6 +413,25 @@ function montarDependencias(env = process.env, opcoes = {}) {
       });
       return investigarImpl({ chamada, timeoutMs });
     },
+    // Remove a worktree de uma conversa encerrada; só aceita pastas dentro de worktreesDir.
+    // Instância única do serviço (semáforo e reservas); ausente pela CLI, a checagem cria a sua.
+    limites: opcoes.limites,
+    removerWorktree: async (caminho) => {
+      const raiz = path.resolve(worktreesDir);
+      const alvo = path.resolve(String(caminho || ''));
+      if (!alvo.startsWith(raiz + path.sep)) {
+        throw new Error('worktree fora da pasta de worktrees do vigia');
+      }
+      try {
+        git(['worktree', 'remove', '--force', alvo]);
+      } finally {
+        fsImpl.rmSync(alvo, { recursive: true, force: true });
+      }
+    },
+    resolverCommit: async (branch) => {
+      const refBranch = validarRefGit(branch, 'branch');
+      return git(['rev-parse', `${refBranch}^{commit}`]).trim();
+    },
     calcularWorkflowsAfetados: criarCalculadorWorkflowsAfetados({
       git,
       repoDir,
@@ -415,6 +439,81 @@ function montarDependencias(env = process.env, opcoes = {}) {
       fsImpl,
       prepararWorktreeImpl,
     }),
+  };
+}
+
+const TETO_CONVERSA_PADRAO_USD = 1;
+const TIMEOUT_PERGUNTA_MS = 10 * 60 * 1000;
+
+function diaLocal(agora) {
+  return new Date(agora.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// Dependências reais da conversa com a IA no grupo (servico.cjs cria o conversador com elas).
+function montarDependenciasConversa(env = process.env, opcoes = {}) {
+  const base = montarDependencias(env, opcoes);
+  const { vigiaHome, worktreesDir } = resolverCaminhos(env);
+  const fsImpl = base.fsImpl;
+  const agora = typeof opcoes.agora === 'function' ? opcoes.agora : () => new Date();
+  const investigarImpl = opcoes.investigarImpl || investigar;
+  const timeoutAjusteMs = lerNumeroPositivo(env, 'NORIA_VIGIA_TIMEOUT_MS', 50 * 60 * 1000);
+
+  return {
+    estadoArquivo: base.estadoArquivo,
+    estadoMod: base.estado,
+    whatsapp: opcoes.whatsapp || base.whatsapp,
+    grupoJid: base.grupoJid,
+    limites: opcoes.limites,
+    segredos: base.segredos,
+    aoLog: base.aoLog,
+    agora,
+    tetoConversaUsd: lerNumeroPositivo(env, 'NORIA_VIGIA_TETO_CONVERSA_USD', TETO_CONVERSA_PADRAO_USD),
+    tetoAjusteUsd: base.tetoExecucaoUsd,
+    // O modo viaja com a chamada só para escolher o tempo limite: pergunta é curta, ajuste não.
+    montarChamadaConversa: (params) => ({
+      ...montarChamadaConversa({
+        ...params,
+        env,
+        vigiaHome,
+        repoDir: base.repoDir,
+        simuladorDir: base.simuladorDir,
+      }),
+      modo: params.modo,
+    }),
+    executarClaude: (chamada, { signal, validar } = {}) => investigarImpl({
+      chamada,
+      signal,
+      validar,
+      timeoutMs: chamada.modo === 'ajuste' ? timeoutAjusteMs : TIMEOUT_PERGUNTA_MS,
+    }),
+    montarRetrato: ({ slug, periodoHoras }) => {
+      const marcas = listarMarcas(base.git);
+      return montarRetrato({
+        supabase: base.supabase,
+        slug,
+        periodoHoras,
+        agora: agora(),
+        estado: carregarEstado(base.estadoArquivo),
+        marcas,
+        montarFichaFn: base.montarFicha
+          ? ({ slug: alvo }) => base.montarFicha({ raiz: base.repoDir, slug: alvo, marcas })
+          : null,
+        repoDir: base.repoDir,
+        segredos: base.segredos,
+      });
+    },
+    resolverCommit: base.resolverCommit,
+    calcularWorkflowsAfetados: base.calcularWorkflowsAfetados,
+    // Worktree da conversa geral do dia, no que está no ar; a limpeza das conversas a remove.
+    prepararWorktreeGeral: async () => {
+      const worktree = path.join(worktreesDir, `geral-${diaLocal(agora())}`);
+      if (fsImpl.existsSync(worktree)) return { worktree };
+      const commit = obterCommitMaisRecenteDasMarcas(listarMarcas(base.git), { git: base.git });
+      if (!commit) throw new Error('Nenhuma marca no-ar/* para a conversa geral');
+      fsImpl.mkdirSync(worktreesDir, { recursive: true });
+      base.git(['worktree', 'add', '--detach', worktree, commit]);
+      return { worktree };
+    },
   };
 }
 
@@ -449,6 +548,7 @@ module.exports = {
   criarExecutorGit,
   criarEstadoComTrava,
   montarDependencias,
+  montarDependenciasConversa,
   executarCli,
   compararWorkflowsBuild,
   lerMapaWorkflowsGerados,

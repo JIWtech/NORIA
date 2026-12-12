@@ -21,6 +21,8 @@ function relatorioValido(sobrescrever = {}) {
     tenant: 'clinica_nubia_oficial',
     sintoma: 'Contingência no pedido de agenda sem serviço.',
     causa: 'O compositor não pedia os dados de check_availability.missing.',
+    detalhe_tecnico: 'noria_core.js, compositor: ignora missing do check_availability.',
+    contexto: 'Cliente pediu horário sem dizer o serviço; 3 vezes desde ontem; só este tenant.',
     tipo: 'correcao',
     pergunta: null,
     correcao_resumo: 'Instrução do compositor + regra do auditor (noria_core.js).',
@@ -652,6 +654,38 @@ test('investigar devolve ok com relatório válido e custo', async () => {
   assert.equal(resultado.custoUsd, 1.37);
 });
 
+test('investigar devolve sessionId da saída JSON', async () => {
+  const executar = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, session_id: 'sess-abc', total_cost_usd: 0.5, structured_output: relatorioValido() }),
+    stderr: '',
+  });
+  const resultado = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000 });
+  assert.equal(resultado.sessionId, 'sess-abc');
+
+  const semSessao = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, total_cost_usd: 0.5, structured_output: relatorioValido() }),
+    stderr: '',
+  });
+  assert.equal((await investigar({ chamada: chamadaBase(), executar: semSessao, timeoutMs: 1000 })).sessionId, null);
+});
+
+test('investigar usa o validador recebido', async () => {
+  const saida = { resposta: 'oi', acao: 'nenhuma' };
+  const executar = async () => ({
+    codigo: 0,
+    stdout: JSON.stringify({ is_error: false, session_id: 's', total_cost_usd: 0.1, structured_output: saida }),
+    stderr: '',
+  });
+  const aceito = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000, validar: () => ({ ok: true, erros: [] }) });
+  assert.equal(aceito.ok, true);
+  assert.deepEqual(aceito.relatorio, saida);
+
+  const recusado = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000, validar: () => ({ ok: false, erros: ['x'] }) });
+  assert.equal(recusado.motivo, 'json_invalido');
+});
+
 test('executarProcesso inicia em grupo detached, encerra com -pid no cancelamento e aguarda close', async () => {
   let opcoesSpawn = null;
   const filhoFalso = new EventEmitter();
@@ -820,4 +854,38 @@ test('instrucoes.md orienta uso do mapa de marcas no-ar/* e do branch atual do p
 
   assert.match(conteudo, /no-ar\/\*/);
   assert.match(conteudo, /branch atual/i);
+});
+
+test('investigar cancelado por sinal externo devolve motivo cancelado e repassa o abort', async () => {
+  const externo = new AbortController();
+  let sinalVisto = null;
+  const executar = (_chamada, { signal }) => new Promise((resolve) => {
+    sinalVisto = signal;
+    signal.addEventListener('abort', () => resolve({ codigo: null, stdout: '', stderr: 'killed' }), { once: true });
+  });
+  const promessa = investigar({
+    chamada: { comando: 'claude', args: [], env: {} },
+    executar,
+    timeoutMs: 60_000,
+    signal: externo.signal,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  externo.abort();
+  const resultado = await promessa;
+  assert.equal(sinalVisto.aborted, true);
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.motivo, 'cancelado');
+});
+
+test('investigar com sinal já abortado não executa', async () => {
+  const externo = new AbortController();
+  externo.abort();
+  let executou = false;
+  const resultado = await investigar({
+    chamada: { comando: 'claude', args: [], env: {} },
+    executar: async () => { executou = true; return { codigo: 0, stdout: '{}', stderr: '' }; },
+    signal: externo.signal,
+  });
+  assert.equal(executou, false);
+  assert.equal(resultado.motivo, 'cancelado');
 });

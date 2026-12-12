@@ -9,6 +9,9 @@ const MAX_EXEMPLOS_POR_GRUPO = 3;
 const LIMITE_PAGINA_N8N = 100;
 const MAX_DETALHES_N8N = 50;
 const LIMITE_CONSULTA_SUPABASE = 1000;
+// Eventos que contam como erro da IA (o retrato do tenant usa o mesmo critério).
+const FILTRO_EVENTOS_ERRO =
+  '(ai_error.neq."",ai_provider.in.(services_contingency,services_delivery_cancelled))';
 const TIMEOUT_PADRAO_MS = 30000;
 
 function normalizarBaseUrl(valor, nome) {
@@ -432,9 +435,7 @@ async function coletarErros({ supabase, n8n, desde }) {
   const desdeMs = desdeData.getTime();
   const desdeIsoCodificado = encodeURIComponent(desdeData.toISOString());
 
-  const filtroOrEventos = encodeURIComponent(
-    '(ai_error.neq."",ai_provider.in.(services_contingency,services_delivery_cancelled))',
-  );
+  const filtroOrEventos = encodeURIComponent(FILTRO_EVENTOS_ERRO);
   const queryEventos = [
     'select=id,tenant_id,tenant_slug,external_conversation_id,created_at,ai_provider,ai_error,message_text',
     `created_at=gt.${desdeIsoCodificado}`,
@@ -521,6 +522,7 @@ function agruparPorAssinatura(ocorrencias) {
 }
 
 module.exports = {
+  FILTRO_EVENTOS_ERRO,
   criarClienteSupabase,
   criarClienteN8n,
   coletarErros,

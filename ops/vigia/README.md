@@ -6,6 +6,7 @@ O serviço único (`ops/vigia/servico.cjs`) roda duas responsabilidades no mesmo
 
 1. **Vigia (a cada 45 min, primeira rodada 1 min após subir, sem sobreposição):** consulta em modo somente leitura o Supabase (`channel_events`, `conversation_turn_queue`) e as execuções com erro do n8n. Para até 2 causas novas por rodada, chama o investigador (`claude -p` com Opus, esforço alto, sandbox ligado e sem chaves de produção) numa worktree isolada a partir da marca `no-ar/<workflowId>`, e envia um relatório resumido no grupo interno do WhatsApp.
 2. **Publicador (servidor HTTP na porta `8787`):** recebe o webhook da instância Evolution do robô. Só executa `publicar <código>` ou `recusar <código>` enviados no grupo interno por números/LIDs autorizados. Ao publicar, valida escopo e regressão, faz backup, aplica no n8n, atualiza a tag `no-ar/<workflowId>`, registra em `docs/operations/vigia_publicacoes.md`, faz merge em `dev` e envia `dev` e as tags ao GitHub.
+3. **Conversa com a equipe (mesmo webhook):** quem responde a uma mensagem do robô, ou menciona o robô, conversa com a IA no grupo. Veja a seção 11.
 
 O serviço nunca grava no Supabase de produção e nunca responde clientes.
 
@@ -65,7 +66,8 @@ Configure dois mounts persistentes no serviço:
 | `EVOLUTION_API_KEY` | Sim | API key da Evolution API. |
 | `EVOLUTION_INSTANCE` | Sim | Nome da instância Evolution dedicada ao número do robô. |
 | `NORIA_VIGIA_GRUPO_JID` | Sim | JID do grupo interno da equipe (ex.: `120363000000000000@g.us`). O `vigia.cjs` também aceita o alias legado `VIGIA_GRUPO_JID`. |
-| `NORIA_VIGIA_AUTORIZADOS` | Sim | Lista separada por vírgula dos telefones (com DDI/DDD) e/ou LIDs dos aprovadores (ex.: `5511900000001,5511900000002,123456789012345@lid`). Nunca commitar números reais no repositório. |
+| `NORIA_VIGIA_AUTORIZADOS` | Sim | Lista separada por vírgula de quem pode publicar e conversar, no formato `Nome:número` (ex.: `João:5511900000001,Wesley:5511900000002,Ian:123456789012345@lid`). O nome é como a IA chama cada pessoa. O formato antigo, só com o número, continua valendo; aí a pessoa aparece como `***` mais os 4 últimos dígitos. Nunca commitar números reais no repositório. |
+| `NORIA_VIGIA_ROBO_IDS` | Não | JIDs ou LIDs do número do robô, separados por vírgula (ex.: `5511900000009@s.whatsapp.net,987654321098765@lid`). Sem eles, mencionar o robô não abre conversa; responder a uma mensagem dele continua abrindo. Veja como descobrir na seção 11. |
 | `NORIA_VIGIA_WEBHOOK_TOKEN` | Sim | Segredo aleatório longo (ex.: `openssl rand -hex 24`) exigido na rota `POST /webhook/<token>`. |
 
 ### Tetos, diretórios, caminhos e rede
@@ -73,7 +75,9 @@ Configure dois mounts persistentes no serviço:
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `NORIA_VIGIA_TETO_EXECUCAO_USD` | Não | `5` | Teto de custo (USD) por investigação no `claude -p`. |
-| `NORIA_VIGIA_TETO_DIA_USD` | Não | `20` | Teto diário (USD, dia UTC); ao atingir, envia aviso no grupo e pausa novas investigações até o dia seguinte. |
+| `NORIA_VIGIA_TETO_DIA_USD` | Não | `20` | Teto diário (USD, dia UTC); ao atingir, envia aviso no grupo e pausa novas investigações até o dia seguinte. Vale para investigações e conversas juntas. |
+| `NORIA_VIGIA_TETO_CONVERSA_USD` | Não | `1` | Teto de custo (USD) de cada resposta da conversa. Um ajuste de código usa o teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. |
+| `NORIA_VIGIA_MAX_CLAUDE` | Não | `2` | Máximo de processos `claude` ao mesmo tempo, somando investigações, perguntas e ajustes. Perguntas passam na frente na fila. |
 | `SIM_MAX_CHAMADAS` | Não | `5` | Máximo de chamadas ao Gemini real por simulação do investigador. |
 | `NORIA_VIGIA_TIMEOUT_MS` | Não | `3000000` | Tempo limite por investigação em ms (padrão: 50 min). |
 | `NORIA_VIGIA_HOME` | Não | `/dados/vigia` | Diretório persistente do estado local (`estado.json` e travas); fora do contêiner, padrão `~/.noria-vigia`. Leitura negada no sandbox do investigador. |
@@ -132,7 +136,7 @@ Na instância Evolution do robô (dentro do mesmo projeto `auton8n`), configure 
 - **Eventos:** somente `MESSAGES_UPSERT`
 - **Webhook Base64:** desativado
 
-Requisições com token errado recebem `404`. Mensagens de outros grupos, `fromMe` ou de números/LIDs fora de `NORIA_VIGIA_AUTORIZADOS` são ignoradas silenciosamente.
+Requisições com token errado recebem `404`. Mensagens de outros grupos, `fromMe` ou de números/LIDs fora de `NORIA_VIGIA_AUTORIZADOS` são ignoradas silenciosamente. Mensagens que não são comando, não respondem ao robô e não o mencionam também são ignoradas.
 
 ---
 
@@ -263,6 +267,8 @@ O `settings.json` usa `failIfUnavailable: true`: se o sandbox não subir, o inve
 
 No Easypanel, clique em **Stop** no serviço. O contêiner recebe `SIGTERM`, cancela o próximo timer de checagem e espera terminar o que já estava em andamento: a checagem e qualquer publicação aceita no grupo (ela roda depois da resposta HTTP 202). Para retomar, clique em **Start**. O ponto de controle salvo em `/dados/vigia/estado.json` evita perder eventos do período parado, e os casos que ficaram para depois continuam na fila.
 
+O desligamento também espera as conversas em andamento (perguntas e ajustes) terminarem. **Se o serviço cair no meio de um ajuste**, ao subir de novo a correção volta a pendente, com o código e o commit de antes, e o grupo é avisado.
+
 **Se o serviço cair no meio de uma publicação** (queda, OOM ou um Stop forçado antes do fim), a correção fica presa como aprovada. Ao subir de novo, o serviço a marca como falha (etapa `interrompida`) e avisa o grupo. **Antes de qualquer nova publicação, confira no n8n se a versão do workflow mudou.** Se mudou, siga o rollback abaixo ou registre a publicação à mão.
 
 ---
@@ -297,3 +303,39 @@ Por decisão registrada no desenho (`docs/superpowers/specs/2026-12-11-vigia-err
 
 1. **Envio de WhatsApp:** o robô está autorizado a enviar relatórios e avisos operacionais **somente** para o grupo interno configurado em `NORIA_VIGIA_GRUPO_JID`, sem pedir confirmação prévia a cada envio. Continua proibido enviar mensagens a clientes ou a qualquer outro chat.
 2. **Autorização de publicação:** a mensagem `publicar <código>` enviada no grupo interno por um número ou LID presente em `NORIA_VIGIA_AUTORIZADOS` vale como a autorização explícita exigida para aplicar o workflow no n8n, atualizar a marca `no-ar/<workflowId>`, integrar no `dev` e fazer `push` ao GitHub.
+
+---
+
+## 11. Conversar com a IA no grupo
+
+O relatório automático continua igual: a cada caso novo, o vigia manda sozinho o erro, a descrição técnica e o contexto. A conversa vem por cima disso.
+
+**Como abrir uma conversa:**
+
+- **Sobre um caso:** responda (cite) o relatório ou qualquer mensagem do robô daquele caso. A IA retoma a sessão da investigação, com tudo o que já leu. Exemplos: "por que você mexeu no CORE e não na EXT?", "faz pela EXT", "verifica se isso resolve o caso do horário".
+- **Conversa geral:** mencione o robô. Exemplos: "@Robô como está o Salon hoje?", "@Robô quantas transferências a Nubia teve na semana?". Para essas perguntas a IA recebe um retrato do tenant montado pelo serviço: volume de conversas e mensagens, transferências, erros, agenda e casos abertos. Ela nunca recebe acesso ao banco. A conversa geral recomeça a cada dia (horário de Brasília).
+
+**Como ela responde:**
+
+- `🔎 vendo…` quando começa. Mensagens que chegam enquanto ela trabalha recebem `📝 anotado, <Nome>. Entra quando eu terminar.` e vão juntas na próxima rodada. Ela responde cada pessoa pelo nome.
+- **Perguntas** rodam com Opus e esforço baixo, só leitura: sem editar arquivos, sem rodar código, sem o Gemini.
+- **Ajustes** (pedidos que mudam código ou exigem rodar teste ou simulação) rodam com Opus e esforço alto, na mesma sessão do caso. A correção antiga fica em ajuste, e `publicar` nela é recusado até o fim. Com commit novo, sai um relatório novo com outro código e a antiga vira substituída. Sem mudança, ou com falha, a antiga volta a valer como estava.
+- Durante um ajuste, uma pergunta nova roda numa cópia da sessão e a resposta vem com o prefixo `(enquanto ajusto) `. A sessão principal fica sabendo da conversa no passo seguinte.
+- **`parar`** (ou `para`, `cancela`), respondendo à conversa, interrompe o que está rodando, inclusive perguntas paralelas: `⏹️ parei.`. Num ajuste, a correção volta a pendente. As mensagens que já tinham recebido "anotado" seguem e são respondidas em seguida. O `parar` chega na hora mesmo durante uma publicação.
+- Se outra correção do mesmo workflow for publicada durante um ajuste, o ajuste não gera correção nova: o caso fica desatualizado e volta reinvestigado.
+- **A conversa nunca publica.** Publicar continua só com `publicar CÓDIGO`.
+- A conversa de um caso vale 24 h depois da última mensagem, ou até a correção ser publicada, recusada, substituída ou ficar desatualizada. Depois disso a IA avisa que a conversa venceu, e a worktree do caso é removida na rodada seguinte do vigia.
+
+**Custos:** cada resposta tem teto de `NORIA_VIGIA_TETO_CONVERSA_USD` (padrão US$ 1). Cada ajuste tem teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. Tudo soma no teto diário `NORIA_VIGIA_TETO_DIA_USD`. Uma chamada interrompida pelo `parar` ou por tempo esgotado não informa o gasto real, então conta o teto inteiro dela. Ao atingir o teto do dia, a IA avisa uma vez (`Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.`) e só volta a responder no dia seguinte.
+
+**Como descobrir os IDs do robô (`NORIA_VIGIA_ROBO_IDS`):**
+
+1. O JID é o número do robô seguido de `@s.whatsapp.net`.
+2. Para o LID, mande no grupo uma mensagem de teste mencionando o robô e abra o payload dessa mensagem nos logs de webhook da Evolution. O campo `contextInfo.mentionedJid` traz o ID do robô como o WhatsApp o enviou (às vezes terminando em `@lid`).
+3. Coloque os dois, separados por vírgula. Não cole o payload em lugar nenhum fora do Easypanel: ele traz números da equipe.
+
+**Rollback da conversa:**
+
+- Para desligar só as menções, remova `NORIA_VIGIA_ROBO_IDS`. Responder a uma mensagem do robô ainda abre a conversa do caso.
+- Para desligar a conversa inteira, volte a imagem para a versão anterior a esta mudança. Sem conversador, o publicador ignora as mensagens de conversa, e `publicar`/`recusar` seguem iguais.
+- Correções que ficaram em ajuste voltam a pendente quando o serviço sobe.

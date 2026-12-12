@@ -19,6 +19,11 @@ const REGEX_SEGREDO_INLINE = /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za
 const REGEX_BEARER = /\b(Bearer)\s+([^\s,'";)]+)/gi;
 const REGEX_CONFLITO_GIT = /conflict|conflito|automatic merge failed|merge failed/i;
 
+// Publica o commit relatado ao grupo; o branch só vale para correções gravadas antes do commit fixo.
+function refDaCorrecao(correcao) {
+  return correcao.commit || correcao.branch;
+}
+
 const CABECALHO_REGISTRO = [
   '# Publicações do Vigia',
   '',
@@ -354,7 +359,7 @@ async function gerarBuildsPadrao({
   try {
     await rodar('git', ['worktree', 'add', '--detach', dirBase, correcao.base], { cwd: repoDir });
     baseCriada = true;
-    await rodar('git', ['worktree', 'add', '--detach', dirBranch, correcao.branch], { cwd: repoDir });
+    await rodar('git', ['worktree', 'add', '--detach', dirBranch, refDaCorrecao(correcao)], { cwd: repoDir });
     branchCriada = true;
 
     // Worktree nova não tem os moldes n8n/workflows/*.json nem app/node_modules (ambos fora do git).
@@ -374,7 +379,7 @@ async function gerarBuildsPadrao({
     const base = lerWorkflowsDoDiretorio(dirBase, fsImpl);
     const local = lerWorkflowsDoDiretorio(dirBranch, fsImpl);
     const commitBranch = String(
-      await rodar('git', ['rev-parse', correcao.branch], { cwd: repoDir })
+      await rodar('git', ['rev-parse', refDaCorrecao(correcao)], { cwd: repoDir })
     ).trim();
 
     return { base, local, commitBranch, worktreeBranch: dirBranch, envBuild, limpar };
@@ -466,7 +471,7 @@ async function integrarNoDevPadrao({
     try {
       await rodar(
         'git',
-        ['merge', '--no-ff', correcao.branch, '-m', `merge(vigia): publicar correcao ${correcao.codigo}`],
+        ['merge', '--no-ff', refDaCorrecao(correcao), '-m', `merge(vigia): publicar correcao ${correcao.codigo}`],
         { cwd: dir }
       );
     } catch (erro) {
@@ -758,7 +763,7 @@ async function publicarCorrecao(correcao, deps = {}) {
     const { antes, depois, rollback } = baseResultadoPublicado;
 
     // 7. Atualiza as marcas no-ar/<workflowId> apontando para o commit publicado.
-    const commitMarca = builds.commitBranch || correcao.branch;
+    const commitMarca = builds.commitBranch || refDaCorrecao(correcao);
     try {
       for (const workflowId of alterados) {
         await gravarMarcaFn(git, workflowId, commitMarca);
