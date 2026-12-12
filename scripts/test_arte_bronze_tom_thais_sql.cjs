@@ -26,6 +26,12 @@ const FIXOS = {
   fallback_message: 'Recebi sua mensagem, minha maravilhosa! Já vou pedir para a equipe continuar seu atendimento por aqui 🤎',
 };
 const SAUDACAO = 'Olá, minha maravilhosa! Eu me chamo Thaís e estou aqui para cuidar de você.';
+// Como em produção em 12/12/2026 (leitura).
+const TOM = 'Descontraída e carinhosa; fala no feminino com a cliente, chama de “minha maravilhosa” e usa emojis com leveza.';
+const SQL18 = '18_sem_maravilhosa.sql';
+const ROLLBACK18 = '18_sem_maravilhosa_rollback.sql';
+// O que a IA lê e a cliente recebe, sem as cópias de rollback.
+const vivos = settings => Object.fromEntries(Object.entries(settings).filter(([chave]) => !/rollback/.test(chave)));
 const fixos = s => ({ received_template: s.appointment_request.received_template, confirmation_template: s.appointment_request.confirmation_template,
   ack_message: s.payment.ack_message, confirmation_message: s.payment.confirmation_message, fallback_message: s.fallback_message });
 
@@ -39,7 +45,7 @@ async function setup() {
       external_id text, category text, name text, description text, billing_unit text, price numeric(10,2), estimated_hours numeric,
       notes text, metadata jsonb default '{}', active boolean default true, updated_at timestamptz);`);
   await db.query('insert into tenant_settings(tenant_id, settings) values ($1, $2), ($3, $4)', [tenant,
-    { system_prompt: promptV25, prompt_revision: 'arte_bronze_recepcao_v2_5_saudacao_sinal', first_contact_greeting: SAUDACAO,
+    { system_prompt: promptV25, prompt_revision: 'arte_bronze_recepcao_v2_5_saudacao_sinal', first_contact_greeting: SAUDACAO, tone: TOM,
       fallback_message: FIXOS.fallback_message,
       payment: { enabled: true, ack_message: FIXOS.ack_message, confirmation_message: FIXOS.confirmation_message },
       appointment_request: { mode: 'operator_confirmation', received_template: FIXOS.received_template,
@@ -146,6 +152,53 @@ test('16 recusa, sem gravar, um texto fixo que não começa como o de produção
   await assert.rejects(db.exec(read(SQL)), /ARTE_BRONZE_V31_FIXO_DRIFT: payment\.ack_message/);
   await db.exec('rollback');
   assert.deepEqual(await estado(db), antes);
+});
+
+// Pedido do João (12/12/2026): “maravilhosa” sai de tudo. A palavra só fica no prompt para proibir.
+test('18 tira “maravilhosa” da saudação, do tom e do prompt; no prompt só fica a proibição', async () => {
+  const db = await setup();
+  await db.exec(read(SQL));
+  const antes = await estado(db);
+  await db.exec(read(SQL18));
+  const depois = await estado(db);
+  const s = depois.settings;
+  assert.equal(s.prompt_revision, 'arte_bronze_recepcao_v3_2_sem_maravilhosa');
+  assert.equal(s.first_contact_greeting, SAUDACAO.replace('Olá, minha maravilhosa!', 'Oi, amiga!'));
+  assert.equal(s.tone, TOM.replace('chama de “minha maravilhosa”', 'chama de “amiga”'));
+  const { system_prompt: prompt, first_contact_greeting: _g, tone: _t, prompt_revision: _r, ...resto } = vivos(s);
+  assert.doesNotMatch(JSON.stringify(resto), /maravilhosa/i);
+  // No prompt, toda menção é proibição.
+  const frases = prompt.split(/(?<=[.;:!?])\s+|\n/).filter(frase => /maravilhosa/i.test(frase));
+  assert.ok(frases.length >= 1);
+  assert.ok(frases.every(frase => /Nunca use “maravilhosa”|não “linda” nem “maravilhosa”/.test(frase)), JSON.stringify(frases));
+  // Só essa linha do prompt muda.
+  const linhas = texto => texto.split('\n');
+  const mudou = linhas(prompt).filter((linha, i) => linha !== linhas(antes.settings.system_prompt)[i]);
+  assert.deepEqual(mudou, ['- Chame a cliente de “amiga” (“Oi, amiga!”, “Me fala, amiga”), ou pelo primeiro nome se souber, sem vocativo em toda mensagem. Nunca use “maravilhosa”; “linda”, só de vez em quando.']);
+  assert.ok(prompt.length < LIMITE, String(prompt.length));
+  assert.deepEqual([depois.businessHours, depois.catalogo], [antes.businessHours, antes.catalogo]);
+});
+
+test('rollback do 18 volta exatamente a v3.1; o 18 recusa rodar duas vezes e sobre outro prompt', async () => {
+  const db = await setup();
+  await db.exec(read(SQL));
+  const v31 = await estado(db);
+  await db.exec(read(SQL18));
+  await db.exec(read(ROLLBACK18));
+  assert.deepEqual(await estado(db), v31);
+  await db.exec(read(SQL18));
+  const v32 = await estado(db);
+  await assert.rejects(db.exec(read(SQL18)), /ARTE_BRONZE_V321_PRECONDITION/);
+  await db.exec('rollback');
+  assert.deepEqual(await estado(db), v32);
+  const semTom = await setup();
+  await assert.rejects(semTom.exec(read(SQL18)), /ARTE_BRONZE_V321_PRECONDITION/);
+  await semTom.exec('rollback');
+  const diferente = await setup();
+  await diferente.exec(read(SQL));
+  await diferente.exec(`update tenant_settings set settings = jsonb_set(settings, '{system_prompt}',
+    to_jsonb(replace(settings->>'system_prompt', 'Fica tranquila', 'Fique tranquila'))) where tenant_id = '${tenant}'`);
+  await assert.rejects(diferente.exec(read(SQL18)), /ARTE_BRONZE_V321_PROMPT_DRIFT/);
 });
 
 test('rollback do 16 volta exatamente a v3', async () => {
