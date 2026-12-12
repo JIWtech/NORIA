@@ -31,6 +31,8 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`17_flyer_tabela_dezembro_v3.sql`](17_flyer_tabela_dezembro_v3.sql) | **Aplicada em 12/12/2026.** Flyer novo da Tabela de Dezembro (`tabela_dezembro_v3.jpg`), igual ao da Thaís: sem a Intensificação de máquina, que sai do catálogo (desativada). O prompt não muda. |
 | [`18_sem_maravilhosa.sql`](18_sem_maravilhosa.sql) | **Aplicada em 12/12/2026.** v3.2, pedido do João: “maravilhosa” sai do prompt (só fica a proibição), da saudação de primeira vez (agora “Oi, amiga!”) e do campo `tone`. |
 | [`19_intensificacao_maquina_equipe.sql`](19_intensificacao_maquina_equipe.sql) | **Aplicada em 12/12/2026.** v3.3: pergunta sobre a Intensificação de máquina passa para a equipe, sem o preço da Intensificação no lugar. |
+| [`20_whatsapp_sem_dois_pontos.sql`](20_whatsapp_sem_dois_pontos.sql) | **Aplicada em 12/12/2026.** v3.4: saudação de primeira vez em fala de WhatsApp, sem dois-pontos (prompt, legenda da tabela e confirmações). A abertura da promoção do mês e a tabela passam a sair em toda primeira pergunta de preço. |
+| [`21_saudacao_inteira.sql`](21_saudacao_inteira.sql) | **Proposta, não aplicada.** v3.5: corrige a 20, que fez o redator responder só “Oi, amiga, boa tarde!” para cliente nova. |
 
 ### Tom da Thaís e flyer novo (v3.1 a v3.3, 12/12/2026)
 
@@ -67,11 +69,20 @@ Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas d
   - Insegurança e “Obrigada”: respostas curtas.
   - Intensificação de máquina: passou para a equipe, depois da 19.
 - **Ponto em aberto:** o catálogo descreve a Intensificação só como “Intensificação do bronze, 15 minutos, única opção para gestantes”. A IA não sabe explicar o que é, nem a diferença para a sessão na máquina. Falta a explicação da Thaís.
+- **Sem dois-pontos e abertura da promoção (20, aplicada às 19:47 UTC, md5 `8bb4e5de…` → `be3d474a…`):**
+  - O João achou a saudação com “cara de IA” e com dois-pontos. Os dois-pontos vinham do exemplo de tom, da saudação e da legenda da tabela.
+  - O redator (`gemini-3.5-flash-lite`) às vezes respondia só o valor, sem a abertura e sem a tabela, também na v3.3. A orientação do flyer da tabela passou a trazer a frase exata da abertura, e o prompt ganhou um exemplo de preço sem a tag.
+  - Gemini real antes de aplicar: abertura e tabela em 16 de 16 primeiras perguntas de preço; segunda pergunta só em texto, sem reenviar a tabela.
+  - Teto de teste do prompt: 10.800 caracteres.
+- **Saudação inteira (21, proposta):** com a produção na v3.4, o redator respondeu só “Oi, amiga, boa tarde!” (3 de 3), copiando o exemplo que a 20 pôs na regra. A 21 tira esse exemplo e o da cliente já conhecida (“Me fala, como posso te ajudar?”). Gemini real: saudação inteira em 4 de 4.
+- **Lição:** o redator flash-lite copia ao pé da letra qualquer exemplo entre aspas do prompt. Exemplo novo precisa ser a resposta inteira desejada, e toda mudança de prompt precisa rodar o primeiro contato também.
 - **Rollback, na ordem inversa:**
-  1. `19_intensificacao_maquina_equipe_rollback.sql`;
-  2. `18_sem_maravilhosa_rollback.sql`;
-  3. `17_flyer_tabela_dezembro_v3_rollback.sql` (volta a imagem v2 e reativa o item);
-  4. `16_tom_da_thais_rollback.sql` (volta o prompt da v3 e os objetos `payment` e `appointment_request` inteiros, além de `fallback_message`).
+  1. `21_saudacao_inteira_rollback.sql` (se aplicada);
+  2. `20_whatsapp_sem_dois_pontos_rollback.sql` (volta prompt, saudação, flyers e os objetos `appointment_request` e `payment` inteiros);
+  3. `19_intensificacao_maquina_equipe_rollback.sql`;
+  4. `18_sem_maravilhosa_rollback.sql`;
+  5. `17_flyer_tabela_dezembro_v3_rollback.sql` (volta a imagem v2 e reativa o item);
+  6. `16_tom_da_thais_rollback.sql` (volta o prompt da v3 e os objetos `payment` e `appointment_request` inteiros, além de `fallback_message`).
 
   Cada rollback recusa rodar fora de ordem.
 

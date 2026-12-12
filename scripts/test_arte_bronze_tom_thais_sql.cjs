@@ -338,6 +338,43 @@ test('rollback do 20 volta exatamente a v3.3; o 20 recusa rodar duas vezes e for
   await assert.rejects(outraSaudacao.exec(read(SQL20)), /ARTE_BRONZE_V34_TEXTO_DRIFT/);
 });
 
+// Gemini real com a produção logo depois da 20 (12/12/2026): para “Oi, boa tarde”, o redator respondeu só “Oi, amiga, boa
+// tarde!” (3 de 3), copiando o exemplo da regra da saudação. A regra fica sem exemplo e pede a saudação inteira.
+const SQL21 = '21_saudacao_inteira.sql';
+const ROLLBACK21 = '21_saudacao_inteira_rollback.sql';
+async function ateV34() {
+  const db = await ateV33();
+  await db.exec(read(SQL20));
+  return db;
+}
+test('21 tira os exemplos da primeira resposta e pede a saudação inteira; só essas duas linhas mudam', async () => {
+  const db = await ateV34();
+  const antes = await estado(db);
+  await db.exec(read(SQL21));
+  const depois = await estado(db);
+  assert.equal(depois.settings.prompt_revision, 'arte_bronze_recepcao_v3_5_saudacao_inteira');
+  const prompt = depois.settings.system_prompt;
+  const linhas = texto => texto.split('\n');
+  const mudou = linhas(prompt).filter((linha, i) => linha !== linhas(antes.settings.system_prompt)[i]);
+  assert.deepEqual(mudou, [
+    '- Cliente já conhecida: 1 frase curta de retorno, sem se apresentar, sem diferenciais e sem explicar o atendimento. Se ela já trouxe um assunto, responda direto.',
+    '- Ainda não é cliente e mandou uma abertura genérica ou quer conhecer o espaço: mande a SAUDACAO DE PRIMEIRA VEZ inteira, como está, só juntando o cumprimento da hora ao “Oi, amiga” do começo.']);
+  assert.doesNotMatch(prompt, /“Oi, amiga, boa tarde!”|como posso te ajudar/);
+  assert.ok(prompt.length < LIMITE, String(prompt.length));
+  const { system_prompt: _p, prompt_revision: _r, arte_bronze_v35_rollback: backup, ...resto } = depois.settings;
+  const { system_prompt: _p0, prompt_revision: _r0, ...restoAntes } = antes.settings;
+  assert.deepEqual(resto, restoAntes);
+  assert.deepEqual(backup, { system_prompt: antes.settings.system_prompt, prompt_revision: antes.settings.prompt_revision });
+  assert.deepEqual([depois.businessHours, depois.catalogo], [antes.businessHours, antes.catalogo]);
+  await db.exec(read(ROLLBACK21));
+  assert.deepEqual(await estado(db), antes);
+  await db.exec(read(SQL21));
+  await assert.rejects(db.exec(read(SQL21)), /ARTE_BRONZE_V35_PRECONDITION/);
+  await db.exec('rollback');
+  const semVinte = await ateV33();
+  await assert.rejects(semVinte.exec(read(SQL21)), /ARTE_BRONZE_V35_PRECONDITION/);
+});
+
 test('rollback do 16 volta exatamente a v3', async () => {
   const db = await setup();
   const antes = await estado(db);
