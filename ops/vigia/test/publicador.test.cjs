@@ -564,3 +564,59 @@ test('processador com falha no push após apply (publicado true) marca publicada
   assert.equal(avisos[0].dados.etapa, 'push');
   assert.equal(enviadas[0].t.includes(segredo), false);
 });
+
+function payloadCitandoRobo(texto) {
+  return {
+    event: 'messages.upsert',
+    data: {
+      key: { remoteJid: '120363000000000000@g.us', participant: '5511999999999@s.whatsapp.net', fromMe: false, id: 'MSG-1' },
+      message: { extendedTextMessage: { text: texto, contextInfo: { stanzaId: 'R0' } } },
+    },
+  };
+}
+
+test('publicador entrega conversa ao conversador e comando ao fluxo de publicação', async () => {
+  const { lerAutorizados } = require('../lib/whatsapp.cjs');
+  const dubleEstado = criarDubleEstado([]);
+  const recebidas = [];
+  const processar = criarProcessadorComandos({
+    estadoArquivo: '/tmp/estado.json',
+    grupoJid: '120363000000000000@g.us',
+    autorizados: lerAutorizados('João:5511999999999'),
+    roboIds: ['5511000000000@s.whatsapp.net'],
+    whatsapp: { enviarTexto: async () => ({ id: null }) },
+    conversador: { receber: async (m) => { recebidas.push(m); } },
+    ...dubleEstado,
+    formatarAviso: criarDubleFormatarAviso().formatarAviso,
+  });
+
+  const r1 = await processar(payloadCitandoRobo('por que isso aconteceu?'));
+  assert.equal(r1.conversa, true);
+  assert.equal(recebidas.length, 1);
+  assert.equal(recebidas[0].autor.nome, 'João');
+  assert.equal(recebidas[0].citadaId, 'R0');
+  assert.equal(dubleEstado.chamadas.length, 0);
+
+  const r2 = await processar(criarPayloadGrupo({ texto: 'recusar F7K2' }));
+  assert.equal(r2.ignorado, undefined);
+  assert.equal(recebidas.length, 1);
+  const decisao = dubleEstado.chamadas.find((c) => c.tipo === 'decidirCorrecao');
+  assert.equal(decisao.codigo, 'F7K2');
+});
+
+test('sem conversador a conversa é ignorada', async () => {
+  const dubleEstado = criarDubleEstado([]);
+  const enviadas = [];
+  const processar = criarProcessadorComandos({
+    estadoArquivo: '/tmp/estado.json',
+    grupoJid: '120363000000000000@g.us',
+    autorizados: ['5511999999999'],
+    whatsapp: { enviarTexto: async (g, t) => { enviadas.push(t); return { id: null }; } },
+    ...dubleEstado,
+    formatarAviso: criarDubleFormatarAviso().formatarAviso,
+  });
+  const r = await processar(payloadCitandoRobo('e agora?'));
+  assert.equal(r.ignorado, true);
+  assert.equal(enviadas.length, 0);
+  assert.equal(dubleEstado.chamadas.length, 0);
+});

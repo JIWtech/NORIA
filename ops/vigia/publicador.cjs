@@ -13,6 +13,7 @@ const {
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
 const { comTravaGitSync } = require('./lib/trava_git.cjs');
 const { coletarSegredos } = require('./lib/sanitizar.cjs');
+const { lerAutorizados } = require('./lib/whatsapp.cjs');
 
 const PREFIXO_WEBHOOK = '/webhook/';
 const MAX_BYTES_PADRAO = 1024 * 1024;
@@ -23,6 +24,7 @@ const MOTIVOS_RECUSA = Object.freeze({
   usado: 'código já utilizado',
   desatualizado: 'correção desatualizada',
   fora_de_ordem: 'existe correção mais antiga pendente ou em publicação',
+  em_ajuste: 'a correção está em ajuste; aguarde o relatório novo',
 });
 
 function tokensIguais(recebido, esperado) {
@@ -192,6 +194,8 @@ function criarProcessadorComandos(deps = {}) {
     depsPublicacao = {},
     agora = () => new Date(),
     segredos = [],
+    roboIds = [],
+    conversador = null,
   } = deps;
 
   if (!estadoArquivo) throw new Error('estadoArquivo é obrigatório');
@@ -206,7 +210,13 @@ function criarProcessadorComandos(deps = {}) {
     return cacheEstado;
   }
 
-  const lerComandoFn = deps.lerComando || require('./lib/whatsapp.cjs').lerComando;
+  // Classifica a mensagem do grupo: comando (publicar/recusar), conversa com o robô ou nada.
+  const lerMensagemFn = deps.lerComando
+    ? (payload, opcoes) => {
+      const comando = deps.lerComando(payload, opcoes);
+      return comando ? { tipo: 'comando', ...comando } : null;
+    }
+    : (deps.lerMensagem || require('./lib/whatsapp.cjs').lerMensagem);
   const formatarAvisoFn = deps.formatarAviso || require('./lib/relatorio.cjs').formatarAviso;
   const publicarCorrecaoFn = deps.publicarCorrecao || publicarCorrecao;
 
@@ -232,8 +242,17 @@ function criarProcessadorComandos(deps = {}) {
   }
 
   return async function processarPayload(payload) {
-    const comando = lerComandoFn(payload, { grupoJid, autorizados });
-    if (!comando) return { ignorado: true };
+    const mensagem = lerMensagemFn(payload, { grupoJid, autorizados, roboIds });
+    if (!mensagem) return { ignorado: true };
+    if (mensagem.tipo === 'conversa') {
+      // Sem conversador (CLI do publicador, ou conversa desligada) a conversa é ignorada.
+      if (!conversador || typeof conversador.receber !== 'function') return { ignorado: true };
+      await conversador.receber(mensagem);
+      return { conversa: true };
+    }
+    if (mensagem.tipo !== 'comando') return { ignorado: true };
+    // O aprovador registrado continua sendo o número.
+    const comando = { codigo: mensagem.codigo, acao: mensagem.acao, autor: mensagem.autor };
 
     let decisao;
     await mutarEstado((estado) => {
@@ -377,6 +396,25 @@ async function recuperarPublicacoesInterrompidas({
   return presas.map((presa) => presa.codigo);
 }
 
+// Ajuste interrompido por queda ou reinício: a correção volta a pendente e o grupo fica sabendo.
+async function recuperarAjustesInterrompidos({
+  estadoArquivo,
+  travaArquivo,
+  grupoJid,
+  whatsapp,
+  estadoMod = require('./lib/estado.cjs'),
+  formatarAvisoFn = require('./lib/relatorio.cjs').formatarAviso,
+} = {}) {
+  let liberadas = [];
+  await estadoMod.atualizarEstado(estadoArquivo, (estado) => {
+    liberadas = estadoMod.liberarAjustesInterrompidos(estado);
+  }, travaArquivo ? { travaArquivo } : {});
+  if (liberadas.length > 0) {
+    await whatsapp.enviarTexto(grupoJid, formatarAvisoFn('ajuste_interrompido', { codigos: liberadas }));
+  }
+  return liberadas;
+}
+
 function exigirEnv(env, nome) {
   const valor = env[nome];
   if (typeof valor !== 'string' || !valor.trim()) {
@@ -388,14 +426,16 @@ function exigirEnv(env, nome) {
 function carregarConfiguracaoPublicador(env = process.env) {
   const token = exigirEnv(env, 'NORIA_VIGIA_WEBHOOK_TOKEN');
   const grupoJid = exigirEnv(env, 'NORIA_VIGIA_GRUPO_JID');
-  const autorizadosBruto = exigirEnv(env, 'NORIA_VIGIA_AUTORIZADOS');
-  const autorizados = autorizadosBruto
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
+  // Aceita `Nome:número` e o formato antigo, só com o número.
+  const autorizados = lerAutorizados(exigirEnv(env, 'NORIA_VIGIA_AUTORIZADOS'));
   if (autorizados.length === 0) {
     throw new Error('NORIA_VIGIA_AUTORIZADOS não contém nenhum aprovador');
   }
+  // JIDs ou LIDs do robô: sem eles, mencionar o robô não abre conversa (responder a ele ainda abre).
+  const roboIds = String(env.NORIA_VIGIA_ROBO_IDS || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
   // Mesma resolução do vigia: os dois processos leem e gravam o mesmo estado, sob as mesmas travas.
   const { repoDir, vigiaHome, estadoArquivo, travaEstadoArquivo, travaGitArquivo } = resolverCaminhos(env);
@@ -412,6 +452,7 @@ function carregarConfiguracaoPublicador(env = process.env) {
     token,
     grupoJid,
     autorizados,
+    roboIds,
     repoDir,
     vigiaHome,
     estadoArquivo,
@@ -429,13 +470,15 @@ function carregarConfiguracaoPublicador(env = process.env) {
 }
 
 // Monta clientes reais e o processador de comandos; usado pelo CLI e pelo servico.cjs.
-function montarProcessadorPadrao(config, env) {
+// `criarConversadorFn(whatsapp)` liga a conversa com a IA; sem ela, as conversas são ignoradas.
+function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}) {
   const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
   const whatsapp = criarClienteEvolution({
     baseUrl: config.evolutionBaseUrl,
     chave: config.evolutionApiKey,
     instancia: config.evolutionInstancia,
   });
+  const conversador = typeof criarConversadorFn === 'function' ? criarConversadorFn(whatsapp) : null;
   const n8n = criarClienteN8nPublicacao({
     baseUrl: config.n8nBaseUrl,
     chave: config.n8nApiKey,
@@ -449,6 +492,8 @@ function montarProcessadorPadrao(config, env) {
     travaArquivo: config.travaArquivo,
     grupoJid: config.grupoJid,
     autorizados: config.autorizados,
+    roboIds: config.roboIds,
+    conversador,
     whatsapp,
     segredos: config.segredos,
     depsPublicacao: {
@@ -461,7 +506,7 @@ function montarProcessadorPadrao(config, env) {
     },
   });
 
-  return { whatsapp, aoComando };
+  return { whatsapp, aoComando, conversador };
 }
 
 function iniciarPublicador(env = process.env) {
@@ -509,5 +554,6 @@ module.exports = {
   carregarConfiguracaoPublicador,
   montarProcessadorPadrao,
   recuperarPublicacoesInterrompidas,
+  recuperarAjustesInterrompidos,
   iniciarPublicador,
 };

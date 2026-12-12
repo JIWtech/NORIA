@@ -889,6 +889,7 @@ module.exports = {
   limparConversas,
   gerarNomeBranch,
   deveCriarCorrecao,
+  obterCommitMaisRecenteDasMarcas,
   INTERVALO_PADRAO_MS,
   MAX_INVESTIGACOES_PADRAO,
   TETO_EXECUCAO_PADRAO_USD,

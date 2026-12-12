@@ -389,6 +389,12 @@ function formatarAviso(tipo, dados = {}) {
       texto = `⚠️ O ajuste${codigo} falhou${motivo}${detalhe}.${continua}`;
       break;
     }
+    case 'ajuste_interrompido': {
+      const codigos = Array.isArray(d.codigos) ? d.codigos.filter(Boolean) : [];
+      const lista = codigos.length > 0 ? ` ${codigos.join(', ')}` : '';
+      texto = `⚠️ O serviço reiniciou no meio de um ajuste. A correção${lista} voltou a valer como estava; peça o ajuste de novo se quiser.`;
+      break;
+    }
     case 'conversa_falhou': {
       texto = d.motivo === 'limite_plano'
         ? '⏸️ Limite do plano do Claude atingido. Mande de novo mais tarde.'

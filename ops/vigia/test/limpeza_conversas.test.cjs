@@ -93,6 +93,56 @@ test('falha ao remover uma worktree não impede as outras e tenta de novo depois
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('dependências da conversa: worktree geral na marca no ar, limites repassados e sinal até o investigar', async () => {
+  const raiz = dirTemp();
+  const repoDir = path.join(raiz, 'repo');
+  const worktreesDir = path.join(raiz, 'worktrees');
+  fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true });
+  const SHA_MARCA = '1'.repeat(40);
+  const comandos = [];
+  const git = (args) => {
+    comandos.push(args);
+    if (args[0] === 'for-each-ref') return `no-ar/wf1 ${SHA_MARCA}\n`;
+    return '';
+  };
+  const limites = { adquirir: async () => () => {}, reservar: () => ({ ok: true }), reservado: () => 0 };
+  let investigarRecebeu = null;
+  const env = {
+    SUPABASE_URL: 'https://supa.local',
+    SUPABASE_SERVICE_ROLE_KEY: 'supa-key-1234',
+    N8N_BASE_URL: 'https://n8n.local',
+    N8N_API_KEY: 'n8n-key-1234',
+    EVOLUTION_BASE_URL: 'https://evo.local',
+    EVOLUTION_API_KEY: 'evo-key-1234',
+    EVOLUTION_INSTANCE: 'vigia',
+    NORIA_VIGIA_GRUPO_JID: '120363000000@g.us',
+    NORIA_VIGIA_REPO_DIR: repoDir,
+    NORIA_VIGIA_WORKTREES_DIR: worktreesDir,
+    NORIA_VIGIA_TETO_CONVERSA_USD: '0.5',
+  };
+  const deps = vigiaModulo.montarDependenciasConversa(env, {
+    git,
+    limites,
+    agora: () => new Date('2026-12-12T02:00:00.000Z'),
+    investigarImpl: async (params) => { investigarRecebeu = params; return { ok: true }; },
+  });
+
+  assert.equal(vigiaModulo.montarDependencias(env, { git, limites }).limites, limites);
+  assert.equal(deps.limites, limites);
+  assert.equal(deps.tetoConversaUsd, 0.5);
+
+  const { worktree } = await deps.prepararWorktreeGeral();
+  assert.equal(worktree, path.join(worktreesDir, 'geral-2026-12-11'));
+  assert.deepEqual(comandos.at(-1), ['worktree', 'add', '--detach', worktree, SHA_MARCA]);
+
+  const sinal = new AbortController().signal;
+  const validar = () => ({ ok: true, erros: [] });
+  await deps.executarClaude({ comando: 'claude', args: [], modo: 'pergunta' }, { signal: sinal, validar });
+  assert.equal(investigarRecebeu.signal, sinal);
+  assert.equal(investigarRecebeu.validar, validar);
+  fs.rmSync(raiz, { recursive: true, force: true });
+});
+
 test('removerWorktree recusa caminho fora de worktreesDir', async () => {
   const raiz = dirTemp();
   const repoDir = path.join(raiz, 'repo');
