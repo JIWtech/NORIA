@@ -440,3 +440,18 @@ test('relatorio.schema.json é compatível com draft 2020-12, bloqueia additiona
   assert.equal(schema.then, undefined);
   assert.equal(schema.else, undefined);
 });
+
+test('avisos da conversa: teto, ajuste sem mudança, ajuste falhou e conversa falhou', () => {
+  assert.equal(
+    formatarAviso('teto_conversa'),
+    'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.',
+  );
+  assert.match(formatarAviso('ajuste_sem_mudanca', { codigo: 'AB2C' }), /AB2C continua valendo/);
+  assert.match(formatarAviso('ajuste_sem_mudanca', {}), /sem mudança/);
+  const falhou = formatarAviso('ajuste_falhou', { codigo: 'AB2C', motivo: 'tempo', detalhe: 'ligue 5521994037741' });
+  assert.match(falhou, /AB2C/);
+  assert.match(falhou, /tempo/);
+  assert.equal(/5521994037741/.test(falhou), false);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'limite_plano' }), /Limite do plano/);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'tempo' }), /Não consegui responder/);
+});

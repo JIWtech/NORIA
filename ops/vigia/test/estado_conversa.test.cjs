@@ -127,6 +127,18 @@ test('mapa de mensagens poda registros com mais de 7 dias', () => {
   assert.equal(estadoMod.buscarConversaPorMensagem(est, 'NOVA').id, 'AB2C');
 });
 
+test('conversa guarda a assinatura do caso e troca de código após ajuste', () => {
+  const est = comCorrecao();
+  estadoMod.registrarConversa(est, {
+    id: 'AB2C', tipo: 'caso', codigo: 'AB2C', sessionId: 'sess-1', assinatura: 'salon:timeout',
+    worktree: '/w/x', branch: 'vigia/x', base: SHA_B, tenant: 'salon', agora: T0,
+  });
+  assert.equal(est.conversas.AB2C.assinatura, 'salon:timeout');
+  estadoMod.trocarCodigoConversa(est, { id: 'AB2C', codigo: 'cd3e' });
+  assert.equal(est.conversas.AB2C.codigo, 'CD3E');
+  assert.throws(() => estadoMod.trocarCodigoConversa(est, { id: 'NAO', codigo: 'X' }), /conversa/);
+});
+
 test('tocarConversa atualiza ultimaEm e sessionId', () => {
   const est = comConversa();
   estadoMod.tocarConversa(est, { id: 'AB2C', agora: horas(3), sessionId: 'sess-2' });

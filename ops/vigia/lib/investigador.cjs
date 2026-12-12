@@ -631,6 +631,8 @@ async function investigar({
   timeoutMs = TIMEOUT_PADRAO_MS,
   esperaEncerramentoMs = ESPERA_ENCERRAMENTO_MS,
   validar = validarRelatorio,
+  // Cancelamento externo (o `parar` da conversa): mata o processo e devolve motivo 'cancelado'.
+  signal = null,
 } = {}) {
   if (!chamada || typeof chamada !== 'object' || typeof chamada.comando !== 'string') {
     throw new Error('chamada inválida para investigar');
@@ -646,10 +648,24 @@ async function investigar({
     throw new Error('esperaEncerramentoMs deve ser um número não negativo');
   }
 
+  const cancelado = () => ({ ok: false, motivo: 'cancelado', detalhe: 'Execução cancelada.' });
+  if (signal && signal.aborted) {
+    if (typeof chamada.limpar === 'function') {
+      try {
+        chamada.limpar();
+      } catch {
+        // Ignora erro ao remover settings temporário.
+      }
+    }
+    return cancelado();
+  }
+
   const controller = new AbortController();
   let temporizador;
   let temporizadorEspera;
   let excedeuTempo = false;
+  const aoCancelarFora = () => controller.abort();
+  if (signal) signal.addEventListener('abort', aoCancelarFora, { once: true });
 
   const promessaTempo = new Promise((resolve) => {
     temporizador = setTimeout(() => {
@@ -683,6 +699,8 @@ async function investigar({
       };
     }
 
+    if (signal && signal.aborted) return cancelado();
+
     if (desfecho.tipo === 'erro') {
       return {
         ok: false,
@@ -695,6 +713,7 @@ async function investigar({
   } finally {
     clearTimeout(temporizador);
     clearTimeout(temporizadorEspera);
+    if (signal) signal.removeEventListener('abort', aoCancelarFora);
     if (typeof chamada.limpar === 'function') {
       try {
         chamada.limpar();

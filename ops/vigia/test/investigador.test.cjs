@@ -855,3 +855,37 @@ test('instrucoes.md orienta uso do mapa de marcas no-ar/* e do branch atual do p
   assert.match(conteudo, /no-ar\/\*/);
   assert.match(conteudo, /branch atual/i);
 });
+
+test('investigar cancelado por sinal externo devolve motivo cancelado e repassa o abort', async () => {
+  const externo = new AbortController();
+  let sinalVisto = null;
+  const executar = (_chamada, { signal }) => new Promise((resolve) => {
+    sinalVisto = signal;
+    signal.addEventListener('abort', () => resolve({ codigo: null, stdout: '', stderr: 'killed' }), { once: true });
+  });
+  const promessa = investigar({
+    chamada: { comando: 'claude', args: [], env: {} },
+    executar,
+    timeoutMs: 60_000,
+    signal: externo.signal,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  externo.abort();
+  const resultado = await promessa;
+  assert.equal(sinalVisto.aborted, true);
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.motivo, 'cancelado');
+});
+
+test('investigar com sinal já abortado não executa', async () => {
+  const externo = new AbortController();
+  externo.abort();
+  let executou = false;
+  const resultado = await investigar({
+    chamada: { comando: 'claude', args: [], env: {} },
+    executar: async () => { executou = true; return { codigo: 0, stdout: '{}', stderr: '' }; },
+    signal: externo.signal,
+  });
+  assert.equal(executou, false);
+  assert.equal(resultado.motivo, 'cancelado');
+});

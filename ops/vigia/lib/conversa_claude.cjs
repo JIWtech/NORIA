@@ -52,15 +52,19 @@ function validarRespostaConversa(obj) {
   return { ok: erros.length === 0, erros };
 }
 
-function montarPromptConversa({ mensagens = [], resumosParalelos = [], retrato }) {
-  const partes = [];
-  if (resumosParalelos.length > 0) {
-    partes.push('Enquanto você ajustava, conversamos:');
-    for (const r of resumosParalelos) {
-      partes.push(`- ${r.autor} perguntou: ${r.pergunta}`, `  Você respondeu: ${r.resposta}`);
-    }
-    partes.push('');
+// Perguntas respondidas numa cópia da sessão durante um ajuste, para a sessão principal saber.
+function linhasResumosParalelos(resumosParalelos = []) {
+  if (resumosParalelos.length === 0) return [];
+  const linhas = ['Enquanto você ajustava, conversamos:'];
+  for (const r of resumosParalelos) {
+    linhas.push(`- ${r.autor} perguntou: ${r.pergunta}`, `  Você respondeu: ${r.resposta}`);
   }
+  linhas.push('');
+  return linhas;
+}
+
+function montarPromptConversa({ mensagens = [], resumosParalelos = [], retrato }) {
+  const partes = linhasResumosParalelos(resumosParalelos);
   partes.push('Mensagens da equipe:');
   for (const m of mensagens) partes.push(`${m.nome}: ${m.texto}`);
   if (retrato) {
@@ -70,8 +74,9 @@ function montarPromptConversa({ mensagens = [], resumosParalelos = [], retrato }
   return partes.join('\n');
 }
 
-function montarPromptAjuste({ instrucaoAjuste, pedidoPor, mensagens = [] }) {
+function montarPromptAjuste({ instrucaoAjuste, pedidoPor, mensagens = [], resumosParalelos = [] }) {
   return [
+    ...linhasResumosParalelos(resumosParalelos),
     `Ajuste pedido por ${pedidoPor}: ${instrucaoAjuste}`,
     ...(mensagens.length > 0 ? ['', 'Mensagens da equipe:', ...mensagens.map((m) => `${m.nome}: ${m.texto}`)] : []),
     '',
@@ -135,7 +140,7 @@ function montarChamadaConversa({
   });
 
   const prompt = ehAjuste
-    ? montarPromptAjuste({ instrucaoAjuste, pedidoPor, mensagens })
+    ? montarPromptAjuste({ instrucaoAjuste, pedidoPor, mensagens, resumosParalelos })
     : montarPromptConversa({ mensagens, resumosParalelos, retrato });
 
   const args = ['-p', prompt, '--model', 'opus', '--effort', ehAjuste ? 'high' : 'low'];

@@ -827,6 +827,7 @@ async function executarChecagem(deps) {
                 branch: branchEfetivo,
                 base: baseEfetiva,
                 tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
+                assinatura: item.assinatura ?? null,
                 agora: instanteFim,
               });
             }

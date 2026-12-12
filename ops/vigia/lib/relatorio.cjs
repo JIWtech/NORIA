@@ -371,6 +371,30 @@ function formatarAviso(tipo, dados = {}) {
       ].join('\n');
       break;
     }
+    case 'teto_conversa': {
+      texto = 'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.';
+      break;
+    }
+    case 'ajuste_sem_mudanca': {
+      texto = d.codigo
+        ? `O ajuste terminou sem mudança no código. A correção ${d.codigo} continua valendo.`
+        : 'O ajuste terminou sem mudança no código.';
+      break;
+    }
+    case 'ajuste_falhou': {
+      const codigo = d.codigo ? ` em ${d.codigo}` : '';
+      const motivo = d.motivo ? ` (${d.motivo})` : '';
+      const detalhe = d.detalhe ? `: ${sanitizarLivre(d.detalhe).replace(/[.\s]+$/, '')}` : '';
+      const continua = d.codigo ? ` A correção ${d.codigo} continua como estava.` : '';
+      texto = `⚠️ O ajuste${codigo} falhou${motivo}${detalhe}.${continua}`;
+      break;
+    }
+    case 'conversa_falhou': {
+      texto = d.motivo === 'limite_plano'
+        ? '⏸️ Limite do plano do Claude atingido. Mande de novo mais tarde.'
+        : `⚠️ Não consegui responder agora (${d.motivo || 'erro'}). Mande de novo em instantes.`;
+      break;
+    }
     default:
       throw new Error(`Tipo de aviso desconhecido: ${String(tipo)}`);
   }

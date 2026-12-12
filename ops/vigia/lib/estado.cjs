@@ -578,7 +578,7 @@ function exigirConversa(estado, id) {
   return conversa;
 }
 
-function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, worktree, branch = null, base = null, tenant = null, agora }) {
+function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, worktree, branch = null, base = null, tenant = null, assinatura = null, agora }) {
   validarData(agora);
   completarEstado(estado);
   if (typeof id !== 'string' || !id) throw new Error('id da conversa obrigatório');
@@ -592,6 +592,8 @@ function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, 
     branch,
     base,
     tenant,
+    // A correção criada por um ajuste herda a assinatura do caso.
+    assinatura,
     criadaEm: agora.toISOString(),
     ultimaEm: agora.toISOString(),
     encerrada: null,
@@ -623,6 +625,13 @@ function tocarConversa(estado, { id, agora, sessionId }) {
   const conversa = exigirConversa(estado, id);
   conversa.ultimaEm = agora.toISOString();
   if (typeof sessionId === 'string' && sessionId) conversa.sessionId = sessionId;
+  return conversa;
+}
+
+// Depois de um ajuste a conversa passa a acompanhar a correção nova (a antiga ficou substituída).
+function trocarCodigoConversa(estado, { id, codigo }) {
+  const conversa = exigirConversa(estado, id);
+  conversa.codigo = normalizarCodigo(codigo);
   return conversa;
 }
 
@@ -727,6 +736,7 @@ module.exports = {
   vincularMensagemRobo,
   buscarConversaPorMensagem,
   tocarConversa,
+  trocarCodigoConversa,
   encerrarConversa,
   listarConversasParaLimpar,
   adicionarResumoParalelo,

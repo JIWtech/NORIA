@@ -150,6 +150,20 @@ test('prompt traz Nome: texto de cada mensagem e os resumos paralelos primeiro',
   }
 });
 
+test('prompt do ajuste também traz os resumos paralelos', () => {
+  const chamada = chamar({
+    modo: 'ajuste', instrucaoAjuste: 'segundo ajuste', pedidoPor: 'Wesley',
+    resumosParalelos: [{ autor: 'Ian', pergunta: 'qual arquivo?', resposta: 'noria_core.js' }],
+  });
+  try {
+    const prompt = valorDe(chamada.args, '-p');
+    assert.ok(prompt.indexOf('Enquanto você ajustava, conversamos:') < prompt.indexOf('Ajuste pedido por Wesley'));
+    assert.match(prompt, /Ian perguntou: qual arquivo\?/);
+  } finally {
+    chamada.limpar();
+  }
+});
+
 test('nenhuma chave do serviço vai no env', () => {
   for (const modo of ['pergunta', 'paralela', 'ajuste']) {
     const chamada = chamar({ modo, instrucaoAjuste: 'x', pedidoPor: 'João' });
