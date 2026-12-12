@@ -27,9 +27,12 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
 | [`04_fim_black.sql`](04_fim_black.sql) | **Aplicada em 10/12/2026 (11:13 UTC).** v3: fim da Black, preços da Tabela de Dezembro, horários extras e acréscimo de R$ 10. Depende da 15, do motor com o aviso de horário extra e da imagem no Storage. |
 | [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Aplicada em 10/12/2026 (00:47 UTC).** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Depende do motor que não lê o código do link como preço. |
-| [`16_tom_da_thais.sql`](16_tom_da_thais.sql) | **Proposta local, não aplicada.** v3.1, pedido do João de 12/12: tom das conversas reais da Thaís. Só o tom muda; nada de regra, preço, flyer, sinal ou horário. Roda sobre a v3 (md5 do prompt conferido). |
+| [`16_tom_da_thais.sql`](16_tom_da_thais.sql) | **Aplicada em 12/12/2026.** v3.1, pedido do João de 12/12: tom das conversas reais da Thaís. Só o tom muda; nada de regra, preço, flyer, sinal ou horário. Roda sobre a v3 (md5 do prompt conferido). |
+| [`17_flyer_tabela_dezembro_v3.sql`](17_flyer_tabela_dezembro_v3.sql) | **Aplicada em 12/12/2026.** Flyer novo da Tabela de Dezembro (`tabela_dezembro_v3.jpg`), igual ao da Thaís: sem a Intensificação de máquina, que sai do catálogo (desativada). O prompt não muda. |
+| [`18_sem_maravilhosa.sql`](18_sem_maravilhosa.sql) | **Aplicada em 12/12/2026.** v3.2, pedido do João: “maravilhosa” sai do prompt (só fica a proibição), da saudação de primeira vez (agora “Oi, amiga!”) e do campo `tone`. |
+| [`19_intensificacao_maquina_equipe.sql`](19_intensificacao_maquina_equipe.sql) | **Aplicada em 12/12/2026.** v3.3: pergunta sobre a Intensificação de máquina passa para a equipe, sem o preço da Intensificação no lugar. |
 
-### Tom da Thaís (v3.1, proposta de 12/12/2026)
+### Tom da Thaís e flyer novo (v3.1 a v3.3, 12/12/2026)
 
 Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas de “amiga”, responde em uma linha, não se apresenta para quem volta, não faz propaganda e quase não usa emoji. A IA falava “minha maravilhosa”, em 2 a 3 frases e com até 2 emojis.
 
@@ -39,8 +42,35 @@ Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas d
   - “Temos sim” e “tenho 10:00” afirmam vaga, e a IA não vê a agenda.
   - “vc”, “bom diaaa” e “Oii” o motor trata como erro de português.
 - **Gemini real (12/12), cópia de produção da v3:** primeiro contato com preço, agendamento em duas etapas, retomada em outro dia e diferença entre as máquinas. O vocativo saiu “amiga” e as respostas curtas, do pedido ao recibo. A pergunta de preço não traz o valor no texto, só na tabela, e a v3 faz igual no mesmo cenário.
-- **Ponto em aberto:** `settings.tone` ainda diz “minha maravilhosa”. O motor de salão não lê esse campo.
-- **Rollback:** `16_tom_da_thais_rollback.sql` volta o prompt e os objetos `payment` e `appointment_request` inteiros, além de `fallback_message`.
+- **“maravilhosa” (18):** a pedido do João, saiu também do prompt, da saudação de primeira vez e do campo `tone`. No prompt, a palavra só aparece para proibir. Fora das cópias de rollback, nenhum outro texto do tenant a tem.
+- **Flyer novo (17):** o flyer novo da Thaís tem os mesmos 13 valores e horários extras da v2, mas não tem a Intensificação de máquina.
+  - A imagem foi para `product-catalog/arte_bronze/flyers/tabela_dezembro_v3.jpg` (311.512 bytes, sem sobrescrever). A v2 continua no Storage para o rollback.
+  - O item `intensificacao_maquina` foi desativado: o catálogo ativo ficou igual à imagem.
+  - O flyer novo tem “certega” no lugar de “certeza” no aviso do sinal, como a Thaís mandou.
+- **Intensificação de máquina (19):** depois da 17, o Gemini real respondeu “A Intensificação é R$ 30,00” a quem perguntou da de máquina. Agora a pergunta vai para a equipe.
+- **Publicação (12/12/2026, cerca de 18:50 a 19:00 UTC), nesta ordem:**
+  1. imagem v3 no Storage;
+  2. SQL 16 (md5 `2f90f06e…` → `37ec72bd…`);
+  3. SQL 17;
+  4. SQL 18 (→ `87458743…`);
+  5. SQL 19 (→ `8bb4e5de…`, 10.408 caracteres).
+
+  Nenhum workflow foi republicado: só mudaram a configuração e o catálogo do tenant.
+- **Gemini real com a configuração de produção (cópia atualizada depois das SQLs):** 9 mensagens de cliente.
+  - Cliente nova: “Oi, amiga!” com o texto da Thaís.
+  - Preço da 360: comparativo e tabela nova.
+  - Agendamento: “Me fala, amiga…” e recibo com “amiga”.
+  - Endereço: texto e flyer.
+  - Insegurança e “Obrigada”: respostas curtas.
+  - Intensificação de máquina: passou para a equipe, depois da 19.
+- **Ponto em aberto:** o catálogo descreve a Intensificação só como “Intensificação do bronze, 15 minutos, única opção para gestantes”. A IA não sabe explicar o que é, nem a diferença para a sessão na máquina. Falta a explicação da Thaís.
+- **Rollback, na ordem inversa:**
+  1. `19_intensificacao_maquina_equipe_rollback.sql`;
+  2. `18_sem_maravilhosa_rollback.sql`;
+  3. `17_flyer_tabela_dezembro_v3_rollback.sql` (volta a imagem v2 e reativa o item);
+  4. `16_tom_da_thais_rollback.sql` (volta o prompt da v3 e os objetos `payment` e `appointment_request` inteiros, além de `fallback_message`).
+
+  Cada rollback recusa rodar fora de ordem.
 
 ### Tabela de Dezembro (v3, 10/12/2026)
 
