@@ -27,6 +27,20 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`14_promocao_do_mes_com_flyer.sql`](14_promocao_do_mes_com_flyer.sql) | **Aplicada em 09/12/2026 (22:51 UTC).** v2.7, pedido da Thaís de 09/12: pergunta de preço abre com “Vou te passar a nossa promoção do mês ❤️”, leva os flyers e pergunta a máquina, o dia e o horário. Depende do motor de salão com `send_before`. |
 | [`04_fim_black.sql`](04_fim_black.sql) | **Aplicada em 10/12/2026 (11:13 UTC).** v3: fim da Black, preços da Tabela de Dezembro, horários extras e acréscimo de R$ 10. Depende da 15, do motor com o aviso de horário extra e da imagem no Storage. |
 | [`15_video_combo_chora_boy.sql`](15_video_combo_chora_boy.sql) | **Aplicada em 10/12/2026 (00:47 UTC).** v2.8, pedido do João de 09/12: a primeira pergunta sobre o Combo Chora Boy leva o link do vídeo. Depende do motor que não lê o código do link como preço. |
+| [`16_tom_da_thais.sql`](16_tom_da_thais.sql) | **Proposta local, não aplicada.** v3.1, pedido do João de 12/12: tom das conversas reais da Thaís. Só o tom muda; nada de regra, preço, flyer, sinal ou horário. Roda sobre a v3 (md5 do prompt conferido). |
+
+### Tom da Thaís (v3.1, proposta de 12/12/2026)
+
+Base: 4 conversas reais da Thaís no WhatsApp (14/11 a 11/12). Ela chama todas de “amiga”, responde em uma linha, não se apresenta para quem volta, não faz propaganda e quase não usa emoji. A IA falava “minha maravilhosa”, em 2 a 3 frases e com até 2 emojis.
+
+- **Prompt:** só ATENDIMENTO, PRIMEIRA RESPOSTA e EXEMPLO DE TOM mudam. De O ESPAÇO em diante o texto é igual ao da v3. O prompt passa de 9.996 para 10.263 caracteres: o João liberou crescer um pouco, e o teste limita em 10.700.
+- **Textos fixos:** recibo do pedido, confirmação do horário, recebimento e confirmação do sinal e mensagem de falha trocam “maravilhosa” por “amiga” no começo. O resto do texto fica igual. A saudação de primeira vez (texto da Thaís para cliente nova) e o texto do sinal com o Pix não mudam.
+- **Fica de fora do jeito dela:**
+  - “Temos sim” e “tenho 10:00” afirmam vaga, e a IA não vê a agenda.
+  - “vc”, “bom diaaa” e “Oii” o motor trata como erro de português.
+- **Gemini real (12/12), cópia de produção da v3:** primeiro contato com preço, agendamento em duas etapas, retomada em outro dia e diferença entre as máquinas. O vocativo saiu “amiga” e as respostas curtas, do pedido ao recibo. A pergunta de preço não traz o valor no texto, só na tabela, e a v3 faz igual no mesmo cenário.
+- **Ponto em aberto:** `settings.tone` ainda diz “minha maravilhosa”. O motor de salão não lê esse campo.
+- **Rollback:** `16_tom_da_thais_rollback.sql` volta o prompt e os objetos `payment` e `appointment_request` inteiros, além de `fallback_message`.
 
 ### Tabela de Dezembro (v3, 10/12/2026)
 

@@ -1,0 +1,174 @@
+// Arte Bronze: tom de conversa da Thaís (16, pedido do João em 12/12/2026, a partir de 4 conversas reais dela no WhatsApp).
+// Contrato: parte do prompt v3 que está em produção (md5 conferido), muda só o tom (ATENDIMENTO, PRIMEIRA RESPOSTA e EXEMPLO
+// DE TOM), fica abaixo de 10 mil caracteres, não mexe em regra, preço, flyer, sinal, horário nem catálogo, e o rollback volta
+// exatamente o estado anterior.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
+
+const read = file => fs.readFileSync(path.join(__dirname, '../clients/arte_bronze', file), 'utf8').replace(/\r\n/g, '\n');
+const tenant = 'a2defb01-44f8-4eb4-ac28-2b420c995a4c';
+const outro = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
+const promptV25 = read('11_saudacao_e_sinal_v25.sql').match(/\$prompt\$([\s\S]*?)\$prompt\$/)[1];
+// O João liberou o prompt crescer um pouco nesta versão (12/12/2026, “não exagerar”): +700 sobre o teto de 10 mil da 14.
+// O revisor corta salon_rules em 16000 (conversation_adapter.cjs).
+const LIMITE = 10700;
+const SQL = '16_tom_da_thais.sql';
+const ROLLBACK = '16_tom_da_thais_rollback.sql';
+// Textos fixos como em produção em 10/12/2026 (cópia do simulador da publicação da v3, só leitura).
+const FIXOS = {
+  received_template: 'Só um momento, minha maravilhosa! Vou conferir se {servicos} tem vaga para {data}, às {hora} ☀️\nJá te trago o retorno por aqui.',
+  confirmation_template: 'Prontinho, maravilhosa! Seu horário está confirmado: {servicos}, {data}, às {hora} ☀️🤎\nChegue 10 minutinhos antes, venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha.',
+  ack_message: 'Recebi seu comprovante, minha maravilhosa! 🤎 A equipe já vai conferir e te enviar a confirmação final do seu horário por aqui.',
+  confirmation_message: 'Prontinho, maravilhosa! Sinal confirmado e seu horário está garantido: {servicos}, {data}, às {hora} ☀️🤎\nChegue 10 minutinhos antes, venha de banho tomado, sem óleo e sem hidratante no corpo, e traga óculos de sol, protetor solar para o rosto, sabonete e toalha.',
+  fallback_message: 'Recebi sua mensagem, minha maravilhosa! Já vou pedir para a equipe continuar seu atendimento por aqui 🤎',
+};
+const SAUDACAO = 'Olá, minha maravilhosa! Eu me chamo Thaís e estou aqui para cuidar de você.';
+const fixos = s => ({ received_template: s.appointment_request.received_template, confirmation_template: s.appointment_request.confirmation_template,
+  ack_message: s.payment.ack_message, confirmation_message: s.payment.confirmation_message, fallback_message: s.fallback_message });
+
+async function setup() {
+  const db = new PGlite();
+  await db.exec(`create schema storage;
+    create table storage.objects(bucket_id text, name text);
+    insert into storage.objects values ('product-catalog', 'arte_bronze/flyers/tabela_dezembro_v2.jpg');
+    create table tenant_settings(tenant_id uuid primary key, settings jsonb default '{}', business_hours jsonb default '{}', updated_at timestamptz);
+    create table tenant_service_catalog(id uuid primary key default gen_random_uuid(), tenant_id uuid, external_source text default 'arte_bronze',
+      external_id text, category text, name text, description text, billing_unit text, price numeric(10,2), estimated_hours numeric,
+      notes text, metadata jsonb default '{}', active boolean default true, updated_at timestamptz);`);
+  await db.query('insert into tenant_settings(tenant_id, settings) values ($1, $2), ($3, $4)', [tenant,
+    { system_prompt: promptV25, prompt_revision: 'arte_bronze_recepcao_v2_5_saudacao_sinal', first_contact_greeting: SAUDACAO,
+      fallback_message: FIXOS.fallback_message,
+      payment: { enabled: true, ack_message: FIXOS.ack_message, confirmation_message: FIXOS.confirmation_message },
+      appointment_request: { mode: 'operator_confirmation', received_template: FIXOS.received_template,
+        confirmation_template: FIXOS.confirmation_template } },
+    outro, { system_prompt: 'Oi, maravilhosa! do Rharo', prompt_revision: 'arte_bronze_recepcao_v3_pos_black' }]);
+  await db.query(`insert into tenant_service_catalog(tenant_id, external_id, name, price, notes)
+    values ($1, 'manutencao_maquina_360', 'Manutenção Máquina 360', 90, 'Valor fixo de R$ 90,00 para retorno de 3 a 15 dias.')`, [tenant]);
+  // Mesma sequência que levou a produção à v3 (prompt md5 2f90f06ef5c24a51c40fa7ff67e33468, README, 10/12/2026).
+  for (const file of ['09_manutencao_360_black.sql', '12_flyers_arte_bronze.sql', '13_flyer_precos_arte_bronze.sql',
+    '14_promocao_do_mes_com_flyer.sql', '15_video_combo_chora_boy.sql', '04_fim_black.sql']) await db.exec(read(file));
+  return db;
+}
+async function estado(db, tenantId = tenant) {
+  const { settings, business_hours: businessHours } = (await db.query(
+    'select settings, business_hours from tenant_settings where tenant_id = $1', [tenantId])).rows[0];
+  const catalogo = (await db.query(`select external_id, price::text as price, notes, active from tenant_service_catalog
+    where tenant_id = $1 order by external_id`, [tenantId])).rows;
+  return { settings, businessHours, catalogo };
+}
+const secoes = prompt => prompt.split(/\n(?=[A-ZÇÃÕÉÊÍÓÚ ]{6,}\n)/);
+const corpoRegras = prompt => prompt.slice(prompt.indexOf('\nO ESPAÇO\n'));
+
+test('16 parte do prompt v3 que está em produção', async () => {
+  const s = (await estado(await setup())).settings;
+  assert.equal(s.prompt_revision, 'arte_bronze_recepcao_v3_pos_black');
+  const md5 = (await (await setup()).query('select md5(settings->>$1) as h from tenant_settings where tenant_id = $2',
+    ['system_prompt', tenant])).rows[0].h;
+  assert.equal(md5, '2f90f06ef5c24a51c40fa7ff67e33468');
+});
+
+test('16 muda só o tom: as regras a partir de O ESPAÇO, flyers, sinal, horários e catálogo ficam iguais', async () => {
+  const db = await setup();
+  const antes = await estado(db);
+  await db.exec(read(SQL));
+  const depois = await estado(db);
+  assert.equal(depois.settings.prompt_revision, 'arte_bronze_recepcao_v3_1_tom_thais');
+  assert.equal(corpoRegras(depois.settings.system_prompt), corpoRegras(antes.settings.system_prompt));
+  // As três seções de tom continuam existindo, na mesma ordem.
+  assert.deepEqual(secoes(depois.settings.system_prompt).map(sec => sec.split('\n')[0]),
+    secoes(antes.settings.system_prompt).map(sec => sec.split('\n')[0]));
+  // Nos textos fixos, só o vocativo do começo muda; o resto do texto, os outros campos e a saudação de primeira vez (texto
+  // da própria Thaís para cliente nova) ficam iguais.
+  const semVocativo = s => {
+    const copia = structuredClone(s);
+    copia.appointment_request.received_template = FIXOS.received_template;
+    copia.appointment_request.confirmation_template = FIXOS.confirmation_template;
+    copia.payment.ack_message = FIXOS.ack_message;
+    copia.payment.confirmation_message = FIXOS.confirmation_message;
+    copia.fallback_message = FIXOS.fallback_message;
+    return copia;
+  };
+  const { system_prompt: _p, prompt_revision: _r, arte_bronze_v31_rollback: backup, ...resto } = semVocativo(depois.settings);
+  const { system_prompt: _p0, prompt_revision: _r0, ...restoAntes } = antes.settings;
+  assert.deepEqual(resto, restoAntes);
+  assert.equal(depois.settings.first_contact_greeting, SAUDACAO);
+  assert.deepEqual([depois.businessHours, depois.catalogo], [antes.businessHours, antes.catalogo]);
+  assert.deepEqual(backup, { system_prompt: antes.settings.system_prompt, prompt_revision: antes.settings.prompt_revision,
+    payment: antes.settings.payment, appointment_request: antes.settings.appointment_request,
+    fallback_message: antes.settings.fallback_message });
+  // Outro tenant não muda.
+  assert.equal((await estado(db, outro)).settings.system_prompt, 'Oi, maravilhosa! do Rharo');
+});
+
+test('16: tom das conversas reais da Thaís, curto e com “amiga”, abaixo de 10 mil caracteres', async () => {
+  const db = await setup();
+  await db.exec(read(SQL));
+  const prompt = (await estado(db)).settings.system_prompt;
+  assert.ok(prompt.length < LIMITE, String(prompt.length));
+  const tom = prompt.slice(0, prompt.indexOf('\nO ESPAÇO\n'));
+  assert.match(tom, /Chame a cliente de “amiga”/);
+  assert.match(tom, /pergunta curta recebe 1 frase/);
+  assert.match(tom, /No máximo 1 emoji/);
+  // A Thaís não usa “minha maravilhosa”; o exemplo de cliente conhecida também passa a usar “amiga”.
+  assert.doesNotMatch(tom, /minha maravilhosa|Oi, maravilhosa/);
+  assert.match(tom, /Exemplo: “Oi, amiga!/);
+  // A IA não vê a agenda: o “temos sim” da Thaís seria afirmar vaga (claims_availability no revisor).
+  assert.doesNotMatch(tom, /[Tt]emos sim|[Tt]em sim|[Tt]emos vaga|[Tt]enho \d/);
+  // O motor exige português correto: nada de letra esticada nem abreviação nos exemplos.
+  assert.doesNotMatch(tom.replace(/sem esticar letras \(“[^”]+”\)/, ''), /([a-z])\1\1/i);
+  assert.doesNotMatch(tom.replace(/sem abreviações \([^)]*\)/, ''), /(?<!\p{L})(vc|pq|msm|tbm|n)(?!\p{L})/iu);
+  // Sem empolgação de vendedora nos exemplos.
+  assert.doesNotMatch(tom, /Que delícia|queridinha/);
+});
+
+test('16: os textos fixos que a cliente recebe trocam “maravilhosa” por “amiga”, e só isso', async () => {
+  const db = await setup();
+  await db.exec(read(SQL));
+  const s = (await estado(db)).settings;
+  assert.deepEqual(fixos(s), {
+    received_template: FIXOS.received_template.replace('Só um momento, minha maravilhosa!', 'Só um momento, amiga!'),
+    confirmation_template: FIXOS.confirmation_template.replace('Prontinho, maravilhosa!', 'Prontinho, amiga!'),
+    ack_message: FIXOS.ack_message.replace('Recebi seu comprovante, minha maravilhosa!', 'Recebi seu comprovante, amiga!'),
+    confirmation_message: FIXOS.confirmation_message.replace('Prontinho, maravilhosa!', 'Prontinho, amiga!'),
+    fallback_message: FIXOS.fallback_message.replace('Recebi sua mensagem, minha maravilhosa!', 'Recebi sua mensagem, amiga!'),
+  });
+  assert.doesNotMatch(JSON.stringify(fixos(s)), /maravilhosa/);
+});
+
+test('16 recusa, sem gravar, um texto fixo que não começa como o de produção', async () => {
+  const db = await setup();
+  await db.exec(`update tenant_settings set settings = jsonb_set(settings, '{payment,ack_message}', '"Recebi seu comprovante! 🤎"')
+    where tenant_id = '${tenant}'`);
+  const antes = await estado(db);
+  await assert.rejects(db.exec(read(SQL)), /ARTE_BRONZE_V31_FIXO_DRIFT: payment\.ack_message/);
+  await db.exec('rollback');
+  assert.deepEqual(await estado(db), antes);
+});
+
+test('rollback do 16 volta exatamente a v3', async () => {
+  const db = await setup();
+  const antes = await estado(db);
+  await db.exec(read(SQL));
+  await db.exec(read(ROLLBACK));
+  assert.deepEqual(await estado(db), antes);
+});
+
+test('16 recusa rodar duas vezes e recusa prompt diferente do de produção, sem gravar', async () => {
+  const recusa = async (db, erro, arquivo = SQL) => {
+    const antes = await estado(db);
+    await assert.rejects(db.exec(read(arquivo)), erro);
+    await db.exec('rollback');
+    assert.deepEqual(await estado(db), antes);
+  };
+  const aplicado = await setup();
+  await aplicado.exec(read(SQL));
+  await recusa(aplicado, /ARTE_BRONZE_V31_PRECONDITION/);
+  const diferente = await setup();
+  await diferente.exec(`update tenant_settings set settings = jsonb_set(settings, '{system_prompt}',
+    to_jsonb(replace(settings->>'system_prompt', 'Fica tranquila', 'Fique tranquila'))) where tenant_id = '${tenant}'`);
+  await recusa(diferente, /ARTE_BRONZE_V31_PROMPT_DRIFT/);
+  await recusa(await setup(), /ARTE_BRONZE_V31_ROLLBACK_PRECONDITION/, ROLLBACK);
+});
