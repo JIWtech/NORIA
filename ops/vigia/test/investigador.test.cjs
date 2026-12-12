@@ -137,6 +137,19 @@ test('montarChamada inclui --effort high, flags obrigatórias e não inclui --ba
   }
 });
 
+test('montarChamada isola o claude de MCP, plugins e skills da máquina', () => {
+  const chamada = chamadaBase({ simuladorDir: '' });
+  try {
+    assert.equal(chamada.args.includes('--strict-mcp-config'), true);
+    assert.equal(valorFlag(chamada.args, '--setting-sources'), 'project,local');
+    assert.equal(chamada.args.includes('--disable-slash-commands'), true);
+    // Só as ferramentas que o settings permite: as definições das outras custam ~34 mil tokens.
+    assert.equal(valorFlag(chamada.args, '--tools'), 'Read,Glob,Grep,Edit,Write,Bash');
+  } finally {
+    chamada.limpar();
+  }
+});
+
 function assertForaDe(caminho, diretorioBase) {
   const rel = path.relative(path.resolve(diretorioBase), path.resolve(caminho));
   assert.equal(

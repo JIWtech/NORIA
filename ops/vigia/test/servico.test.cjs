@@ -490,6 +490,8 @@ test('checagem e conversador recebem a mesma instância de limites', async () =>
     await relogio.avancar(ATRASO_INICIAL_MS);
     assert.ok(limitesProcessador && typeof limitesProcessador.adquirir === 'function');
     assert.equal(limitesChecagem, limitesProcessador);
+    // O teto por chamada do claude não é rígido: o serviço reserva o dobro.
+    assert.equal(limitesProcessador.margem, 2);
   } finally {
     await servico.desligar();
   }

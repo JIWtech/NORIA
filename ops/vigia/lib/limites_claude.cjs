@@ -9,7 +9,12 @@ function arredondar(valor) {
   return Math.round(valor * 1e6) / 1e6;
 }
 
-function criarLimitesClaude({ maxProcessos = 2, tetoDiaUsd, lerCustoDoDia } = {}) {
+// `margem` multiplica cada reserva: o --max-budget-usd do claude só é conferido entre
+// turnos, então uma chamada pode terminar acima do próprio teto.
+function criarLimitesClaude({ maxProcessos = 2, tetoDiaUsd, lerCustoDoDia, margem = 1 } = {}) {
+  if (typeof margem !== 'number' || !Number.isFinite(margem) || margem < 1) {
+    throw new Error('margem deve ser um número maior ou igual a 1');
+  }
   if (!Number.isInteger(maxProcessos) || maxProcessos < 1) {
     throw new Error('maxProcessos deve ser um inteiro positivo');
   }
@@ -49,10 +54,11 @@ function criarLimitesClaude({ maxProcessos = 2, tetoDiaUsd, lerCustoDoDia } = {}
   }
 
   // Reserva o teto da chamada antes de começar, para chamadas paralelas não estourarem o dia.
-  function reservar(usd) {
-    if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) {
+  function reservar(tetoChamadaUsd) {
+    if (typeof tetoChamadaUsd !== 'number' || !Number.isFinite(tetoChamadaUsd) || tetoChamadaUsd < 0) {
       throw new TypeError('usd deve ser um número finito não negativo');
     }
+    const usd = arredondar(tetoChamadaUsd * margem);
     const total = arredondar(lerCustoDoDia() + somaReservas + usd);
     if (total > tetoDiaUsd) return { ok: false };
 
@@ -72,6 +78,7 @@ function criarLimitesClaude({ maxProcessos = 2, tetoDiaUsd, lerCustoDoDia } = {}
     reservar,
     ocupados: () => emUso,
     reservado: () => somaReservas,
+    margem,
   };
 }
 

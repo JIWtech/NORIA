@@ -478,6 +478,26 @@ test('11c. ajuste cancelado conta o teto reservado no custo do dia', async () =>
   assert.equal(estadoMod.custoDoDia(amb.lerEstado(), AGORA), 5.1);
 });
 
+test('11d. ajuste cancelado conta o valor reservado com a margem dos limites', async () => {
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }, { custoUsd: 0.1 }),
+      respostaCancelavel,
+    ],
+    limites: {
+      margem: 2,
+      adquirir: async () => () => {},
+      reservar: () => ({ ok: true, confirmar: () => {}, cancelar: () => {} }),
+      reservado: () => 0,
+    },
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await ate(() => amb.chamadas.length === 2);
+  await amb.conversador.receber(msg('parar'));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(estadoMod.custoDoDia(amb.lerEstado(), AGORA), 10.1);
+});
+
 test('10. mensagem durante ajuste roda como paralela; resumo vai à próxima chamada; ajustar entra na fila', async () => {
   const ajuste = adiado();
   const amb = criarAmbiente({

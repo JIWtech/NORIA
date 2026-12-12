@@ -83,6 +83,21 @@ test('settings_pergunta nega Edit, Write e Bash(node *)', () => {
   assert.equal(settings.sandbox.failIfUnavailable, true);
 });
 
+test('pergunta e ajuste isolam o claude de MCP, plugins e skills da máquina', () => {
+  for (const modo of ['pergunta', 'ajuste']) {
+    const chamada = chamar(modo === 'ajuste' ? { modo, instrucaoAjuste: 'x', pedidoPor: 'João' } : { modo });
+    try {
+      assert.ok(chamada.args.includes('--strict-mcp-config'), modo);
+      assert.equal(valorDe(chamada.args, '--setting-sources'), 'project,local', modo);
+      assert.ok(chamada.args.includes('--disable-slash-commands'), modo);
+      const ferramentas = modo === 'ajuste' ? 'Read,Glob,Grep,Edit,Write,Bash' : 'Read,Glob,Grep,Bash';
+      assert.equal(valorDe(chamada.args, '--tools'), ferramentas, modo);
+    } finally {
+      chamada.limpar();
+    }
+  }
+});
+
 test('pergunta sem sessão não leva --resume', () => {
   const chamada = chamar({ sessionId: null });
   try {

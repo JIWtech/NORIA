@@ -73,6 +73,18 @@ test('cancelar e confirmar liberam a reserva uma vez só', () => {
   assert.equal(limites.reservado(), 0);
 });
 
+test('margem multiplica o valor reservado, porque o claude pode passar do teto da chamada', () => {
+  const limites = criarLimitesClaude({ maxProcessos: 2, tetoDiaUsd: 5, lerCustoDoDia: () => 1, margem: 2 });
+  assert.equal(limites.margem, 2);
+  const r1 = limites.reservar(1);
+  assert.equal(r1.ok, true);
+  assert.equal(limites.reservado(), 2);
+  assert.equal(limites.reservar(1.5).ok, false);
+  r1.cancelar();
+  assert.equal(limites.reservado(), 0);
+  assert.throws(() => criarLimitesClaude({ tetoDiaUsd: 5, lerCustoDoDia: () => 0, margem: 0.5 }), /margem/);
+});
+
 test('valor de reserva inválido é recusado', () => {
   const limites = criarLimitesClaude({ maxProcessos: 2, tetoDiaUsd: 5, lerCustoDoDia: () => 0 });
   assert.throws(() => limites.reservar(-1), /usd/);

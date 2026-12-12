@@ -15,6 +15,9 @@ const {
   DIR_INVESTIGADOR,
   CAMINHO_INSTRUCOES,
   CAMINHO_ESQUEMA,
+  ARGS_ISOLAMENTO,
+  FERRAMENTAS_ESCRITA,
+  FERRAMENTAS_LEITURA,
 } = require('./investigador.cjs');
 
 const CAMINHO_SETTINGS_PERGUNTA = path.join(DIR_INVESTIGADOR, 'settings_pergunta.json');
@@ -154,6 +157,8 @@ function montarChamadaConversa({
     '--max-budget-usd', String(tetoUsd),
     '--output-format', 'json',
     '--json-schema', lerEsquemaJson(ehAjuste ? CAMINHO_ESQUEMA : CAMINHO_ESQUEMA_CONVERSA, fsImpl),
+    ...ARGS_ISOLAMENTO,
+    '--tools', ehAjuste ? FERRAMENTAS_ESCRITA : FERRAMENTAS_LEITURA,
   );
 
   return { comando: 'claude', args, env: envFiltrado, cwd: worktree, limpar };

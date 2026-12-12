@@ -20,6 +20,21 @@ const CAMINHO_SETTINGS_BASE = path.join(DIR_INVESTIGADOR, 'settings.json');
 const CAMINHO_INSTRUCOES = path.join(DIR_INVESTIGADOR, 'instrucoes.md');
 const CAMINHO_ESQUEMA = path.join(DIR_INVESTIGADOR, 'relatorio.schema.json');
 
+// O claude do vigia não carrega MCP, plugins nem skills da máquina: só o que o vigia passa.
+// Sem isso, cada chamada leva dezenas de milhares de tokens de contexto alheio.
+// (--bare isolaria mais, mas não lê o token OAuth, que é como o serviço autentica.)
+const ARGS_ISOLAMENTO = Object.freeze([
+  '--strict-mcp-config',
+  '--setting-sources',
+  'project,local',
+  '--disable-slash-commands',
+]);
+
+// Ferramentas carregadas = as que o settings permite (com dontAsk o resto já é negado).
+// As definições das ferramentas não usadas custavam ~34 mil tokens por chamada.
+const FERRAMENTAS_ESCRITA = 'Read,Glob,Grep,Edit,Write,Bash';
+const FERRAMENTAS_LEITURA = 'Read,Glob,Grep,Bash';
+
 const VARIAVEIS_PERMITIDAS = Object.freeze([
   'PATH',
   'HOME',
@@ -407,6 +422,9 @@ function montarChamada({
     'json',
     '--json-schema',
     esquemaJson,
+    ...ARGS_ISOLAMENTO,
+    '--tools',
+    FERRAMENTAS_ESCRITA,
   ];
 
   return {
@@ -737,5 +755,8 @@ module.exports = {
   DIR_INVESTIGADOR,
   CAMINHO_INSTRUCOES,
   CAMINHO_ESQUEMA,
+  ARGS_ISOLAMENTO,
+  FERRAMENTAS_ESCRITA,
+  FERRAMENTAS_LEITURA,
   LIMITE_SAIDA_BYTES,
 };

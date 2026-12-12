@@ -153,6 +153,8 @@ function criarLimitesDoServico(envEfetivo) {
   return criarLimitesClaude({
     maxProcessos: Math.trunc(lerNumero('NORIA_VIGIA_MAX_CLAUDE', 2)) || 2,
     tetoDiaUsd: lerNumero('NORIA_VIGIA_TETO_DIA_USD', TETO_DIA_PADRAO_USD),
+    // No teste real, chamadas com teto de US$ 0,60 custaram US$ 0,99: reserva o dobro.
+    margem: 2,
     lerCustoDoDia: () => {
       try {
         return custoDoDia(carregarEstado(estadoArquivo), new Date());

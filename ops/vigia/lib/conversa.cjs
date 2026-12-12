@@ -169,7 +169,8 @@ function criarConversador(deps) {
         atualizar((e) => est.registrarCusto(e, { usd: custo, agora: agora() }));
       } else if (MOTIVOS_SEM_CUSTO_CONHECIDO.has(resultado?.motivo)) {
         // Processo morto (parar ou tempo) não informa o gasto: conta o teto reservado, para o teto do dia valer.
-        atualizar((e) => est.registrarCusto(e, { usd: tetoUsd, agora: agora() }));
+        const margem = Number.isFinite(deps.limites.margem) ? deps.limites.margem : 1;
+        atualizar((e) => est.registrarCusto(e, { usd: tetoUsd * margem, agora: agora() }));
       }
       return resultado;
     } finally {
