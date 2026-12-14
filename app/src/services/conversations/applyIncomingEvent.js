@@ -5,7 +5,6 @@ import { applyConversationLifecycle } from './conversationLifecycle.js';
 import { isInternalOperationalEvent, isSpecialistNotice } from '../timeline/eventClassification.js';
 import { canonicalConversationKey, normalizeChannel, normalizeExternalConversationId } from '../identity/conversationIdentity.js';
 import { findKanbanColumn, getStageLabel } from '../kanban/stageResolution.js';
-import { isQualifiedLeadEvent } from '../kanban/cardRouting.js';
 import { mergeMediaDescriptors, normalizeMedia } from '../media/mediaNormalization.js';
 import { normalizeAudioTranscription, normalizeLocation, normalizeStage, resolveConversationOwnerDetails, resolveEventMessagePreview, isAppointmentReplyService, resolveEventVisibleText, resolveOutboundTimelineAuthor } from './conversationPresentation.js';
 import { cleanAgentName } from '../agents/agentNames.js';
@@ -251,8 +250,6 @@ export function applyIncomingEventToConversations(conversations = [], event, ten
       lastAt: isNewer ? at : prevConv.lastAt,
       lastActivityAt: isNewer ? (event.created_at || prevConv.lastActivityAt) : prevConv.lastActivityAt,
       unread: (prevConv.unread || 0) + unreadIncrement,
-      // Lead qualificado é um fato da conversa: vale também para evento atrasado e não se desfaz.
-      qualifiedLead: prevConv.qualifiedLead === true || isQualifiedLeadEvent(event),
       latestCustomerInboundAt: nextCustomerInboundAt,
       latestFollowUpAt: nextFollowUpAt,
     };

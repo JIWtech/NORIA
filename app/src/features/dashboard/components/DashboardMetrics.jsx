@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { SkeletonLine } from '../../../components/ui/Skeletons';
-import { buildSparklinePaths, getDashboardMetricsData, getMetricTrendSeries } from '../utils/activityData';
+import { buildSparklinePaths, formatResponseTime } from '../utils/activityData';
 
 function MetricSparkline({ color, values, id }) {
   const points = buildSparklinePaths(values, 88, 28);
@@ -32,17 +32,17 @@ function MetricSparkline({ color, values, id }) {
   );
 }
 
-export function DashboardMetrics({ conversations = [], ready = true }) {
-  const metrics = useMemo(() => getDashboardMetricsData(conversations), [conversations]);
-  const trendSeries = useMemo(() => getMetricTrendSeries(conversations, metrics), [conversations, metrics]);
-  const totalCount = Array.isArray(conversations) ? conversations.length : 0;
+// view: números do período escolhido (buildDashboardView). Sem eles, os cards mostram "—".
+export function DashboardMetrics({ view = null, ready = true }) {
+  const metrics = view?.cards;
+  const trendSeries = view?.trend || {};
 
   const cards = [
     {
       id: 'total-conversas',
       title: 'Conversas',
       badge: 'Tempo Real',
-      value: totalCount,
+      value: metrics ? metrics.conversations : '—',
       color: '#38bdf8',
       values: trendSeries.conversations,
     },
@@ -50,7 +50,7 @@ export function DashboardMetrics({ conversations = [], ready = true }) {
       id: 'atendido-ia',
       title: 'Atendido pela IA',
       badge: 'Automação',
-      value: `${metrics.aiSharePct}%`,
+      value: metrics ? `${metrics.aiSharePct}%` : '—',
       color: '#a855f7',
       values: trendSeries.aiShare,
     },
@@ -58,7 +58,7 @@ export function DashboardMetrics({ conversations = [], ready = true }) {
       id: 'tempo-resposta',
       title: 'Tempo da 1ª resposta',
       badge: 'IA',
-      value: metrics.averageFirstResponseSeconds === null ? '—' : `${metrics.averageFirstResponseSeconds}s`,
+      value: formatResponseTime(metrics?.averageFirstResponseSeconds),
       color: '#06b6d4',
       values: trendSeries.responseSeconds,
     },
@@ -66,7 +66,7 @@ export function DashboardMetrics({ conversations = [], ready = true }) {
       id: 'leads-qualificados',
       title: 'Leads qualificados',
       badge: 'Funil',
-      value: metrics.qualifiedLeads,
+      value: metrics ? metrics.qualifiedLeads : '—',
       color: '#3b82f6',
       values: trendSeries.qualified,
     },
@@ -95,7 +95,7 @@ export function DashboardMetrics({ conversations = [], ready = true }) {
           <div className="metric-card-chart-wrap">
             <MetricSparkline
               color={card.color}
-              values={!ready || card.value === '—' || card.value === 0 || card.value === '0%' ? [0] : card.values}
+              values={!ready || !card.values || card.value === '—' || card.value === 0 || card.value === '0%' ? [0] : card.values}
               id={card.id}
             />
           </div>

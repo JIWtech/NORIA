@@ -1,143 +1,103 @@
+// Dashboard por período: os números vêm da função dashboard_period_metrics do banco
+// (supabase/migrations/20261214160000_dashboard_period_metrics.sql), que conta todas as conversas iniciadas no
+// período. Aqui só se monta a tela a partir deles: cards, linhas dos cards, horários de pico, Quem atende e funil.
+
 export const DASHBOARD_HOURS = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
 
-const PERIOD_DAYS = { today: 1, '7d': 7, '30d': 30 };
+export const DASHBOARD_PERIODS = [
+  { id: 'today', label: 'Hoje', description: 'hoje', days: 1 },
+  { id: '7d', label: '7 dias', description: 'últimos 7 dias', days: 7 },
+  { id: '14d', label: '14 dias', description: 'últimos 14 dias', days: 14 },
+  { id: '30d', label: '30 dias', description: 'últimos 30 dias', days: 30 },
+  { id: 'all', label: 'Desde sempre', description: 'desde sempre', days: null },
+];
 
-function toValidDate(value, referenceDate = new Date()) {
-  if (!value) return null;
-  if (value instanceof Date) {
-    return Number.isFinite(value.getTime()) ? value : null;
-  }
-  if (typeof value === 'number') {
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date : null;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    // Parse explícito de datas pt-BR (ex: "06/10, 13:51" ou "21/11/2026, 19:45") antes de new Date(),
-    // pois o parser nativo interpreta "06/10" como MM/DD do ano 2001.
-    const ptBrMatch = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?:\s*,?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(trimmed);
-    if (ptBrMatch) {
-      const day = Number(ptBrMatch[1]);
-      const month = Number(ptBrMatch[2]);
-      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-      const ref = referenceDate instanceof Date && Number.isFinite(referenceDate.getTime())
-        ? referenceDate
-        : new Date();
-      const year = ptBrMatch[3]
-        ? (ptBrMatch[3].length === 2 ? 2000 + Number(ptBrMatch[3]) : Number(ptBrMatch[3]))
-        : ref.getFullYear();
-      const hour = ptBrMatch[4] !== undefined ? Number(ptBrMatch[4]) : 0;
-      const minute = ptBrMatch[5] !== undefined ? Number(ptBrMatch[5]) : 0;
-      const second = ptBrMatch[6] !== undefined ? Number(ptBrMatch[6]) : 0;
-      if (hour > 23 || minute > 59 || second > 59) return null;
-      let parsed = new Date(year, month - 1, day, hour, minute, second, 0);
-      if (
-        parsed.getFullYear() !== year
-        || parsed.getMonth() !== month - 1
-        || parsed.getDate() !== day
-      ) {
-        return null;
-      }
-      if (!ptBrMatch[3] && parsed.getTime() > ref.getTime() + 86400000) {
-        const prevYearParsed = new Date(year - 1, month - 1, day, hour, minute, second, 0);
-        if (
-          prevYearParsed.getFullYear() === year - 1
-          && prevYearParsed.getMonth() === month - 1
-          && prevYearParsed.getDate() === day
-        ) {
-          parsed = prevYearParsed;
-        }
-      }
-      return parsed;
-    }
-  }
-  const date = new Date(value);
+export const DEFAULT_DASHBOARD_PERIOD = '7d';
+
+export function getDashboardPeriod(periodId) {
+  return DASHBOARD_PERIODS.find((period) => period.id === periodId)
+    || DASHBOARD_PERIODS.find((period) => period.id === DEFAULT_DASHBOARD_PERIOD);
+}
+
+function toValidDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-export function getConversationStartedAt(conversation = {}, now = new Date()) {
+function startOfDay(date) {
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+const pad = (value) => String(value).padStart(2, '0');
+const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const toCount = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+
+// Início do período: meia-noite local de N-1 dias atrás. "Hoje" é agrupado por hora; os demais, por dia.
+export function getPeriodQuery(periodId, now = new Date()) {
+  const period = getDashboardPeriod(periodId);
   const reference = toValidDate(now) || new Date();
-  const messageDates = (conversation.messages || [])
-    .map((message) => toValidDate(message.createdAt || message.created_at || message.at, reference))
-    .filter(Boolean)
-    .sort((left, right) => left - right);
-
-  return messageDates[0]
-    || toValidDate(conversation.createdAt || conversation.created_at, reference)
-    || toValidDate(conversation.latestCustomerInboundAt, reference)
-    || toValidDate(conversation.lastActivityAt || conversation.last_activity_at, reference)
-    || toValidDate(conversation.updatedAt || conversation.updated_at, reference);
+  return {
+    since: period.days ? addDays(startOfDay(reference), -(period.days - 1)) : null,
+    bucket: period.id === 'today' ? 'hour' : 'day',
+  };
 }
 
-function getPeriodStart(period, now) {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - ((PERIOD_DAYS[period] || PERIOD_DAYS['7d']) - 1));
-  return start;
-}
-
-export function getConversationsForPeriod(conversations = [], period = 'today', now = new Date()) {
-  const reference = toValidDate(now) || new Date();
-  const start = getPeriodStart(period, reference);
-  const end = new Date(reference);
-  end.setHours(23, 59, 59, 999);
-
-  return (Array.isArray(conversations) ? conversations : []).filter((conversation) => {
-    const startedAt = getConversationStartedAt(conversation, reference);
-    return startedAt && startedAt >= start && startedAt <= end;
-  });
-}
-
-export function isAiConversation(conversation) {
-  if (!conversation) return false;
-  if (conversation.status === 'atendimento_humano') return false;
-  if (conversation.handoff === true) return false;
-  if (conversation.salesAiLocked === true || conversation.salesLead?.ai_locked === true) return false;
-  if (conversation.ownerKind === 'agent' && conversation.owner && conversation.owner !== 'Assistente IA') {
-    return false;
+// Chaves da série no formato da função do banco: "AAAA-MM-DD" por dia ou "AAAA-MM-DDTHH" por hora.
+function getSeriesKeys(period, metrics, now) {
+  const today = startOfDay(now);
+  if (period.id === 'today') {
+    return Array.from({ length: now.getHours() + 1 }, (_, hour) => `${dayKey(today)}T${pad(hour)}`);
   }
-  const stage = String(conversation.stage || '').toLowerCase();
-  if (stage.includes('humano')) return false;
-
-  return true;
+  const firstStartedAt = toValidDate(metrics.first_started_at);
+  const first = period.days ? addDays(today, -(period.days - 1)) : firstStartedAt && startOfDay(firstStartedAt);
+  const keys = [];
+  for (let day = first; day && day <= today; day = addDays(day, 1)) keys.push(dayKey(day));
+  return keys;
 }
 
-// Regra geral de todos os tenants: a marca vem dos eventos da conversa (isQualifiedLeadEvent, em kanban/cardRouting.js).
-export function isQualifiedConversation(conversation) {
-  return conversation?.qualifiedLead === true;
+function buildTrend(keys, series) {
+  const byBucket = new Map((Array.isArray(series) ? series : []).map((item) => [item?.bucket, item]));
+  const trend = { conversations: [], aiShare: [], responseSeconds: [], qualified: [] };
+  keys.forEach((key) => {
+    const item = byBucket.get(key) || {};
+    const conversations = toCount(item.conversations);
+    const samples = toCount(item.response_samples);
+    trend.conversations.push(conversations);
+    trend.aiShare.push(conversations > 0 ? Math.round((toCount(item.ai_handled) * 100) / conversations) : 0);
+    trend.responseSeconds.push(samples > 0 ? Math.round(toCount(item.response_total) / samples) : 0);
+    trend.qualified.push(toCount(item.qualified));
+  });
+  return trend;
 }
 
-function getFirstResponseSeconds(conversation, reference = new Date()) {
-  const orderedMessages = (conversation.messages || [])
-    .map((message) => ({
-      ...message,
-      parsedAt: toValidDate(message.createdAt || message.created_at || message.at, reference),
-    }))
-    .filter((message) => message.parsedAt)
-    .sort((left, right) => left.parsedAt - right.parsedAt);
-  const inboundIndex = orderedMessages.findIndex((message) => message.from === 'contact');
-  if (inboundIndex < 0) return null;
-  const inbound = orderedMessages[inboundIndex];
-  // Exclusivo da IA: mede o tempo até a primeira resposta da IA
-  const response = orderedMessages.slice(inboundIndex + 1).find((message) => message.from === 'ai');
-  if (!response) return null;
-  return Math.max(0, Math.round((response.parsedAt - inbound.parsedAt) / 1000));
+function buildPeak(hours, total, days) {
+  const counts = DASHBOARD_HOURS.map((_, index) => toCount(Array.isArray(hours) ? hours[index] : 0));
+  const maxValue = Math.max(0, ...counts);
+  const points = DASHBOARD_HOURS.map((hour, index) => ({
+    hour,
+    value: counts[index],
+    heightPct: counts[index] > 0 ? Math.max(8, Math.round((counts[index] / maxValue) * 100)) : 0,
+  }));
+  const ranked = [...points].sort((left, right) => right.value - left.value || left.hour.localeCompare(right.hour));
+  const primaryPeak = ranked[0];
+  const secondaryPeak = ranked.find((point) => point.hour !== primaryPeak.hour && point.value > 0) || null;
+  // Média por hora de todo o período (regressão A8: não multiplicar pelo número de dias).
+  const averageHourly = total > 0 && days > 0 ? Math.round((total / (days * DASHBOARD_HOURS.length)) * 10) / 10 : 0;
+  return { total, averageHourly, maxValue, primaryPeak, secondaryPeak, points };
 }
 
-function getHourIndex(conversation, reference = new Date()) {
-  const startedAt = getConversationStartedAt(conversation, reference);
-  if (!startedAt) return -1;
-  const hour = startedAt.getHours();
-  return DASHBOARD_HOURS.indexOf(String(hour).padStart(2, '0'));
-}
-
-export function getWhoAttendsData(conversations = [], circleRadius = 36) {
-  const list = Array.isArray(conversations) ? conversations : [];
-  const total = list.length;
-  const iaCount = list.filter(isAiConversation).length;
+export function getWhoAttendsData(total = 0, iaCount = 0, circleRadius = 36) {
   const humanCount = Math.max(0, total - iaCount);
-  const iaPct = total > 0 ? Math.round((iaCount / total) * 100) : 0;
+  const iaPct = total > 0 ? Math.round((iaCount * 100) / total) : 0;
   const humanPct = total > 0 ? Math.max(0, 100 - iaPct) : 0;
   const circumference = 2 * Math.PI * circleRadius;
   const iaStrokeDash = total > 0 ? (iaPct / 100) * circumference : 0;
@@ -155,121 +115,50 @@ export function getWhoAttendsData(conversations = [], circleRadius = 36) {
   };
 }
 
-export function getPeakActivityData(conversations = [], period = '7d', now = new Date()) {
+export function buildDashboardView(metrics, periodId = DEFAULT_DASHBOARD_PERIOD, now = new Date()) {
+  if (!metrics || typeof metrics !== 'object') return null;
+  const period = getDashboardPeriod(periodId);
   const reference = toValidDate(now) || new Date();
-  const periodConversations = getConversationsForPeriod(conversations, period, reference);
-  const counts = Array(DASHBOARD_HOURS.length).fill(0);
-  periodConversations.forEach((conversation) => {
-    const hourIndex = getHourIndex(conversation, reference);
-    if (hourIndex >= 0) counts[hourIndex] += 1;
-  });
-
-  const maxValue = Math.max(0, ...counts);
-  const points = DASHBOARD_HOURS.map((hour, index) => ({
-    hour,
-    value: counts[index],
-    heightPct: counts[index] > 0
-      ? (maxValue > 0 ? Math.max(8, Math.round((counts[index] / maxValue) * 100)) : 0)
-      : 0,
-  }));
-  const ranked = [...points].sort((left, right) => right.value - left.value || left.hour.localeCompare(right.hour));
-  const primaryPeak = ranked[0] || { hour: '—', value: 0 };
-  const secondaryPeak = ranked.find((point) => point.hour !== primaryPeak.hour && point.value > 0) || null;
-  const periodDays = PERIOD_DAYS[period] || PERIOD_DAYS['7d'];
-  const totalHours = periodDays * DASHBOARD_HOURS.length;
-  const averageHourly = periodConversations.length > 0
-    ? Math.round((periodConversations.length / totalHours) * 10) / 10
-    : 0;
+  const total = toCount(metrics.conversations);
+  const aiHandled = toCount(metrics.ai_handled);
+  const keys = getSeriesKeys(period, metrics, reference);
+  const widthPct = (count) => (total > 0 ? (count * 100) / total : 0);
+  const funnelStep = (id, label, count, color) => ({ id, label, count, color, widthPct: widthPct(count) });
+  const responseSeconds = Number(metrics.first_response_avg_seconds);
 
   return {
     period,
-    total: periodConversations.length,
-    averageHourly,
-    maxValue,
-    primaryPeak,
-    secondaryPeak,
-    points,
+    cards: {
+      conversations: total,
+      aiSharePct: total > 0 ? Math.round((aiHandled * 100) / total) : 0,
+      averageFirstResponseSeconds: metrics.first_response_avg_seconds === null || !Number.isFinite(responseSeconds)
+        ? null
+        : responseSeconds,
+      qualifiedLeads: toCount(metrics.qualified),
+    },
+    trend: buildTrend(keys, metrics.series),
+    peak: buildPeak(metrics.hours, total, period.days || keys.length),
+    whoAttends: getWhoAttendsData(total, aiHandled),
+    funnel: [
+      funnelStep('novos', 'Novos contatos', total, '#38bdf8'),
+      funnelStep('qualificacao', 'Qualificação IA', toCount(metrics.ai_replied), '#818cf8'),
+      funnelStep('qualificados', 'Qualificados', toCount(metrics.qualified), '#a78bfa'),
+      funnelStep('agendados', 'Agendados', toCount(metrics.scheduled), '#3b82f6'),
+    ],
   };
 }
 
-export function getDashboardMetricsData(conversations = [], now = new Date()) {
-  const reference = toValidDate(now) || new Date();
-  const todayConversations = getConversationsForPeriod(conversations, 'today', reference);
-  const hourlyConversationCounts = Array(DASHBOARD_HOURS.length).fill(0);
-  const hourlyAiCounts = Array(DASHBOARD_HOURS.length).fill(0);
-  const hourlyQualifiedCounts = Array(DASHBOARD_HOURS.length).fill(0);
-  const hourlyResponseTotals = Array(DASHBOARD_HOURS.length).fill(0);
-  const hourlyResponseSamples = Array(DASHBOARD_HOURS.length).fill(0);
-  const responseSeconds = [];
-
-  todayConversations.forEach((conversation) => {
-    const hourIndex = getHourIndex(conversation, reference);
-    const response = getFirstResponseSeconds(conversation, reference);
-    if (hourIndex >= 0) {
-      hourlyConversationCounts[hourIndex] += 1;
-      if (isAiConversation(conversation)) hourlyAiCounts[hourIndex] += 1;
-      if (isQualifiedConversation(conversation)) hourlyQualifiedCounts[hourIndex] += 1;
-      if (response !== null) {
-        hourlyResponseTotals[hourIndex] += response;
-        hourlyResponseSamples[hourIndex] += 1;
-      }
-    }
-    if (response !== null) responseSeconds.push(response);
-  });
-
-  const allConversations = Array.isArray(conversations) ? conversations : [];
-  const allAiCount = allConversations.filter(isAiConversation).length;
-  const overallAiSharePct = allConversations.length > 0 ? Math.round((allAiCount / allConversations.length) * 100) : 0;
-  const allQualifiedLeads = allConversations.filter(isQualifiedConversation).length;
-
-  const aiCount = todayConversations.filter(isAiConversation).length;
-  const todayAiSharePct = todayConversations.length > 0 ? Math.round((aiCount / todayConversations.length) * 100) : 0;
-  const aiSharePct = todayConversations.length > 0 ? todayAiSharePct : overallAiSharePct;
-  const qualifiedLeads = todayConversations.length > 0
-    ? todayConversations.filter(isQualifiedConversation).length
-    : allQualifiedLeads;
-  const averageFirstResponseSeconds = responseSeconds.length > 0
-    ? Math.round(responseSeconds.reduce((sum, value) => sum + value, 0) / responseSeconds.length)
-    : null;
-  const currentHourIndex = Math.max(0, Math.min(DASHBOARD_HOURS.length - 1, reference.getHours()));
-  const visibleLength = currentHourIndex + 1;
-  let cumulativeConversations = 0;
-  let cumulativeAi = 0;
-  let cumulativeQualified = 0;
-  let cumulativeResponseTotal = 0;
-  let cumulativeResponseSamples = 0;
-  const trendSeries = {
-    conversations: [],
-    aiShare: [],
-    responseSeconds: [],
-    qualified: [],
-  };
-
-  for (let index = 0; index < visibleLength; index += 1) {
-    cumulativeConversations += hourlyConversationCounts[index];
-    cumulativeAi += hourlyAiCounts[index];
-    cumulativeQualified += hourlyQualifiedCounts[index];
-    cumulativeResponseTotal += hourlyResponseTotals[index];
-    cumulativeResponseSamples += hourlyResponseSamples[index];
-    trendSeries.conversations.push(cumulativeConversations);
-    trendSeries.aiShare.push(cumulativeConversations > 0 ? Math.round((cumulativeAi / cumulativeConversations) * 100) : 0);
-    trendSeries.responseSeconds.push(cumulativeResponseSamples > 0 ? Math.round(cumulativeResponseTotal / cumulativeResponseSamples) : 0);
-    trendSeries.qualified.push(cumulativeQualified);
+// Com períodos longos a média pode passar de um minuto: "42s", "3min 20s", "1h 30min".
+export function formatResponseTime(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return '—';
+  const total = Math.max(0, Math.round(Number(seconds)));
+  if (total < 60) return `${total}s`;
+  if (total < 3600) {
+    const rest = total % 60;
+    return rest ? `${Math.floor(total / 60)}min ${rest}s` : `${Math.floor(total / 60)}min`;
   }
-
-  return {
-    conversationsToday: todayConversations.length,
-    aiSharePct,
-    averageFirstResponseSeconds,
-    qualifiedLeads,
-    hourlyConversationCounts,
-    hourlyAiCounts,
-    hourlyQualifiedCounts,
-    hourlyResponseSeconds: hourlyResponseTotals.map((total, index) => (
-      hourlyResponseSamples[index] > 0 ? Math.round(total / hourlyResponseSamples[index]) : 0
-    )),
-    trendSeries,
-  };
+  const minutes = Math.floor((total % 3600) / 60);
+  return minutes ? `${Math.floor(total / 3600)}h ${minutes}min` : `${Math.floor(total / 3600)}h`;
 }
 
 function buildSplinePath(coordinates, padding = 4, height = 28) {
@@ -333,66 +222,5 @@ export function buildSparklinePaths(values = [], width = 88, height = 28) {
     lastPoint: last,
     isZero: allZero,
     hasData: !allZero,
-  };
-}
-
-export function getMetricTrendSeries(conversations = [], metrics = null, now = new Date()) {
-  const reference = toValidDate(now) || new Date();
-  const safeConversations = Array.isArray(conversations) ? conversations : [];
-  const baseMetrics = metrics || getDashboardMetricsData(safeConversations, reference);
-
-  if (baseMetrics.conversationsToday > 0 && baseMetrics.trendSeries?.conversations?.length >= 3) {
-    return baseMetrics.trendSeries;
-  }
-
-  if (safeConversations.length === 0) {
-    return baseMetrics.trendSeries;
-  }
-
-  const sevenDayCounts = Array(7).fill(0);
-  const sevenDayAi = Array(7).fill(0);
-  const sevenDayQualified = Array(7).fill(0);
-  const sevenDayResponseTotals = Array(7).fill(0);
-  const sevenDayResponseSamples = Array(7).fill(0);
-
-  const endOfYesterday = new Date(reference);
-  endOfYesterday.setDate(endOfYesterday.getDate() - 1);
-  endOfYesterday.setHours(23, 59, 59, 999);
-
-  safeConversations.forEach((conv) => {
-    const startedAt = getConversationStartedAt(conv, reference);
-    if (!startedAt) return;
-    const diffMs = endOfYesterday.getTime() - startedAt.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays >= 0 && diffDays < 7) {
-      const dayIndex = 6 - diffDays;
-      sevenDayCounts[dayIndex] += 1;
-      if (isAiConversation(conv)) sevenDayAi[dayIndex] += 1;
-      if (isQualifiedConversation(conv)) sevenDayQualified[dayIndex] += 1;
-      const resp = getFirstResponseSeconds(conv, reference);
-      if (resp !== null) {
-        sevenDayResponseTotals[dayIndex] += resp;
-        sevenDayResponseSamples[dayIndex] += 1;
-      }
-    }
-  });
-
-  const sevenDayAiPct = sevenDayCounts.map((count, i) => (
-    count > 0 ? Math.round((sevenDayAi[i] / count) * 100) : 0
-  ));
-  const sevenDayResponseAvg = sevenDayResponseTotals.map((tot, i) => (
-    sevenDayResponseSamples[i] > 0 ? Math.round(tot / sevenDayResponseSamples[i]) : 0
-  ));
-
-  const hasHistoricalTraffic = sevenDayCounts.some((v) => v > 0);
-  if (!hasHistoricalTraffic) {
-    return baseMetrics.trendSeries;
-  }
-
-  return {
-    conversations: sevenDayCounts,
-    aiShare: sevenDayAiPct,
-    responseSeconds: sevenDayResponseAvg,
-    qualified: sevenDayQualified,
   };
 }

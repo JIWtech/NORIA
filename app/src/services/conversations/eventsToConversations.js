@@ -19,7 +19,6 @@ import { mediaPreview } from '../media/mediaPresentation.js';
 import { normalizeMedia } from '../media/mediaNormalization.js';
 import { resolveSalesControlMode } from '../leads/leadDataReads.js';
 import { getStageLabel, findKanbanColumn } from '../kanban/stageResolution.js';
-import { isQualifiedLeadEvent } from '../kanban/cardRouting.js';
 import { shouldHideGenericLeadInquiry, isGenericLeadInquiry, isCustomerInboundEvent, isFollowUpOutboundEvent } from './conversationEventState.js';
 import { resolveContactCategory } from '../contacts/contactCategory.js';
 
@@ -101,7 +100,6 @@ export function eventsToConversations(events = [], tenantSlug = '', teamAgents =
         channelType: channelType.type,
         status: isClosed ? 'finalizado' : isHumanTransfer ? 'atendimento_humano' : 'ia_ativa',
         stage: stageName,
-        qualifiedLead: false,
         owner: initialOwner,
         ownerId: initialOwnerId,
         unread: 0,
@@ -190,7 +188,6 @@ export function eventsToConversations(events = [], tenantSlug = '', teamAgents =
       }
     }
     applyConversationLifecycle(conversation, event, stageName);
-    if (isQualifiedLeadEvent(event)) conversation.qualifiedLead = true;
     if (isClosed) {
       conversation.owner = null;
       conversation.ownerId = null;
