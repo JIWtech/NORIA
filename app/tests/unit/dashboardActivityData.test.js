@@ -23,6 +23,7 @@ function conversation(id, startedAt, options = {}) {
     status: options.status || 'ia_ativa',
     stage: options.stage || 'Qualificação',
     ownerKind: options.ownerKind || 'ai',
+    qualifiedLead: options.qualifiedLead === true,
     lastActivityAt: options.lastActivityAt || startedAt,
     messages: options.messages || [
       { from: 'contact', createdAt: startedAt },
@@ -87,7 +88,7 @@ test('dashboard metrics use real data and keep empty states at zero', () => {
 
   const conversations = [
     conversation('qualified', new Date(2026, 9, 12, 10, 0).toISOString(), {
-      stage: 'Qualificado',
+      qualifiedLead: true,
       messages: [
         { from: 'contact', createdAt: new Date(2026, 9, 12, 10, 0, 0).toISOString() },
         { from: 'ai', createdAt: new Date(2026, 9, 12, 10, 0, 30).toISOString() },

@@ -103,10 +103,9 @@ export function isAiConversation(conversation) {
   return true;
 }
 
+// Regra geral de todos os tenants: a marca vem dos eventos da conversa (isQualifiedLeadEvent, em kanban/cardRouting.js).
 export function isQualifiedConversation(conversation) {
-  if (!conversation) return false;
-  const stage = `${conversation.stage || ''} ${conversation.salesStageKey || ''}`.toLowerCase();
-  return /(qualificad|proposta|negocia|agendad|cliente.fechado|finalizad)/.test(stage);
+  return conversation?.qualifiedLead === true;
 }
 
 function getFirstResponseSeconds(conversation, reference = new Date()) {

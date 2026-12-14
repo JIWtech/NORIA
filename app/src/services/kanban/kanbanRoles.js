@@ -38,6 +38,13 @@ const AI_INHERITS_ACTIVE = new Set(['ai_resumed', 'first_contact', 'in_progress'
 // Papéis que o quadro pode configurar. "keep" (não mover) e "labelled_stage" (etapa com nome próprio) não entram.
 export const KANBAN_ROLES = new Set(Object.keys(DEFAULT_CANDIDATES));
 
+// Sinal para verificar: a cliente informou o pagamento do sinal (coluna "Verificar Sinal").
+export function isPaymentReviewEvent(event) {
+  return canonicalKanbanKey(event?.stage) === 'verificar_sinal' || normalizeStage(event?.stage) === 'Sinal informado'
+    || event?.service === 'pagamento_sinal' || event?.ai_provider === 'payment_signal'
+    || Boolean(asObject(event?.raw_payload).payment_signal);
+}
+
 export function detectKanbanRole(event, {
   humanStage, isFirstContact, direction, paymentResolved, columns, live = false, waitingForFollowUp = false, resumedFromFollowUp = false,
 } = {}) {
@@ -45,8 +52,7 @@ export function detectKanbanRole(event, {
   const stage = normalizeStage(event?.stage);
   const key = canonicalKanbanKey(event?.stage);
   if (isClosedEvent(event)) return { role: payload.close_reason === 'no_show' ? 'no_show' : 'closed' };
-  const paymentEvent = key === 'verificar_sinal' || stage === 'Sinal informado' || event?.service === 'pagamento_sinal'
-    || event?.ai_provider === 'payment_signal' || Boolean(payload.payment_signal);
+  const paymentEvent = isPaymentReviewEvent(event);
   if (paymentEvent && !paymentResolved) return { role: 'payment_review' };
   if (isExplicitAiOwnershipTransition(event)) return { role: 'ai_resumed' };
   if (humanStage) return humanStage === 'aguardando_humano' ? { role: 'human_waiting' } : { role: 'human_assigned', humanStage };

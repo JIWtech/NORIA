@@ -1,8 +1,9 @@
 import { asObject } from '../../utils/asObject.js';
 import { normalizeStage } from '../conversations/conversationPresentation.js';
-import { canonicalKanbanKey } from './kanbanHelpers.js';
+import { technicalEventPresentation } from '../conversations/technicalEventPresentation.js';
+import { canonicalKanbanKey, normalizeKey } from './kanbanHelpers.js';
 import { findKanbanColumn } from './stageResolution.js';
-import { boardRolesFromColumns, candidatesForRole, detectKanbanRole, isClosedEvent } from './kanbanRoles.js';
+import { boardRolesFromColumns, candidatesForRole, detectKanbanRole, isClosedEvent, isPaymentReviewEvent } from './kanbanRoles.js';
 
 export const HUMAN_KANBAN_COLUMNS = new Set(['aguardando_humano', 'com_humano', 'conversas_humanos', 'sales_human']);
 export const AI_KANBAN_COLUMNS = new Set(['conversas_ia', 'novas_conversas', 'conversas_andamento']);
@@ -59,6 +60,23 @@ export function humanKanbanStage(event) {
   if (isKanbanAssignedToHuman(event)) return 'com_humano';
   if (isKanbanWaitingHuman(event)) return 'aguardando_humano';
   return '';
+}
+
+// Lead qualificado (card do Dashboard, regra geral de todos os tenants, 14/12/2026): a conversa foi para "Aguardando
+// humano", tem sinal para verificar ou já passou os dados de um pedido. É um fato da conversa: continua valendo depois
+// que a equipe assume ou finaliza.
+const COLLECTED_DATA_SERVICES = new Set([
+  'agendamento_pendente', 'appointment_request_confirmed', 'appointment_deposit_requested', 'appointment_payment_confirmed',
+]);
+const COLLECTED_DATA_STAGES = new Set(['aguardando_confirmacao', 'aguardando_sinal', 'agendamento_confirmado']);
+
+export function isQualifiedLeadEvent(event) {
+  if (!event || typeof event !== 'object' || technicalEventPresentation(event)) return false;
+  if (event.service === 'contact_excluded' || event.ai_provider === 'contact_exclusion') return false;
+  if (isPaymentReviewEvent(event)) return true;
+  if (COLLECTED_DATA_SERVICES.has(event.service) || COLLECTED_DATA_STAGES.has(normalizeKey(event.stage))) return true;
+  // Mensagem da cliente com a conversa já travada no humano (a equipe puxou a conversa): não é um encaminhamento.
+  return event.ai_provider !== 'human_lock' && humanKanbanStage(event) === 'aguardando_humano';
 }
 
 export function findKanbanDestination(columns, candidates) {
