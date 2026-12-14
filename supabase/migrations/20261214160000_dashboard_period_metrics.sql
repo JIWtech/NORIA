@@ -19,6 +19,7 @@
 -- política tenant_channel_events_read e de magia_schedule_authorize). Com SECURITY INVOKER, a RLS era avaliada evento
 -- por evento (2,3 s para 30 dias da NB Bronze). A leitura fica presa ao tenant conferido (slug e tenant_id).
 -- Rollback: drop function public.dashboard_period_metrics(text, timestamptz, text, text);
+-- Aplicada na produção em 14/12/2026 (versão 20261214173011), conferida com membros reais das 7 empresas ativas.
 
 create or replace function public.dashboard_period_metrics(
   p_tenant_slug text,
@@ -34,6 +35,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_tenant_id uuid;
+  v_time_zone text := coalesce(nullif(p_time_zone, ''), 'America/Sao_Paulo');
   v_result jsonb;
 begin
   select t.id into v_tenant_id
@@ -44,6 +46,13 @@ begin
   if v_tenant_id is null then
     raise exception 'Dashboard access denied' using errcode = '42501';
   end if;
+
+  -- O fuso vem do navegador. Se o banco não o conhece, vale o de São Paulo, em vez de o painel ficar sem números.
+  begin
+    perform now() at time zone v_time_zone;
+  exception when invalid_parameter_value then
+    v_time_zone := 'America/Sao_Paulo';
+  end;
 
   -- Cada evento é lido uma vez: o JSON é aberto uma vez (jsonb_to_record) e o CTE é materializado, para que as
   -- colunas derivadas não sejam recalculadas a cada uso.
@@ -153,7 +162,7 @@ begin
   ),
   cohort as (
     select c.*,
-      c.started_at at time zone coalesce(nullif(p_time_zone, ''), 'America/Sao_Paulo') as local_start,
+      c.started_at at time zone v_time_zone as local_start,
       extract(epoch from r.first_ai_reply_at - c.first_inbound_at) as response_seconds
     from conversations c
     left join replies r on r.channel_type = c.channel_type and r.external_conversation_id = c.external_conversation_id

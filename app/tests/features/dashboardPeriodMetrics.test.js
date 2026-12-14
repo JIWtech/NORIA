@@ -181,6 +181,10 @@ test('horas e dias seguem o fuso da empresa', async () => {
   assert.deepEqual(daily.series.map((item) => [item.bucket, item.conversations]), [['2026-12-14', 2]]);
   const hourly = await metrics(db, { bucket: 'hour' });
   assert.deepEqual(hourly.series.map((item) => item.bucket), ['2026-12-14T10', '2026-12-14T22']);
+  // Fuso que o banco não conhece (vem do navegador) não derruba o painel: vale o de São Paulo.
+  for (const timeZone of ['Fuso/Inexistente', '', null]) {
+    assert.deepEqual(await metrics(db, { timeZone }), daily, String(timeZone));
+  }
 });
 
 test('sem conversas no período, devolve zeros', async () => {
