@@ -33,6 +33,34 @@ As regras vêm do [questionário respondido pela Thaís](../../docs/escopo_clien
 | [`19_intensificacao_maquina_equipe.sql`](19_intensificacao_maquina_equipe.sql) | **Aplicada em 12/12/2026.** v3.3: pergunta sobre a Intensificação de máquina passa para a equipe, sem o preço da Intensificação no lugar. |
 | [`20_whatsapp_sem_dois_pontos.sql`](20_whatsapp_sem_dois_pontos.sql) | **Aplicada em 12/12/2026.** v3.4: saudação de primeira vez em fala de WhatsApp, sem dois-pontos (prompt, legenda da tabela e confirmações). A abertura da promoção do mês e a tabela passam a sair em toda primeira pergunta de preço. |
 | [`21_saudacao_inteira.sql`](21_saudacao_inteira.sql) | **Aplicada em 12/12/2026.** v3.5: corrige a 20, que fez o redator responder só “Oi, amiga, boa tarde!” para cliente nova. |
+| [`22_flyers_da_confirmacao.sql`](22_flyers_da_confirmacao.sql) | **Aplicada em 15/12/2026.** Pedido da Thaís de 14/12: os quatro flyers saem juntos depois da confirmação do sinal. Depende das 4 imagens no Storage e do roteador que aceita lista em `payment.confirmation_flyer_id`. |
+
+### Flyers da confirmação do sinal (22, 14/12/2026)
+
+A Thaís testou a confirmação em 14/12 e mandou um áudio: “na finalização do atendimento, tem mais informações para enviar depois desse flyzinho que vocês enviaram (...) é para ir tudo junto”. Junto vieram quatro imagens.
+
+- **O que sai depois do texto da confirmação, nesta ordem:** aviso importante, endereço, informativo de fim de ano e o que trazer. Para mudar a ordem, basta mudar a lista em `payment.confirmation_flyer_id`.
+- **Atualizadas:** endereço e aviso, com o mesmo conteúdo em resolução maior.
+- **Novas:**
+  - `informativo_fim_de_ano`: sai só na confirmação e vence em 31/12/2026. A IA não o envia.
+  - `o_que_trazer`: sai na confirmação e também quando a cliente perguntar o que levar.
+- **Roteador (`Executar Comando1`, compartilhado por todos os tenants):**
+  - `payment.confirmation_flyer_id` e `appointment_request.deposit_request_flyer_id` aceitam um id ou uma lista. Só a Arte Bronze usa esses campos.
+  - Um flyer que falha não segura os outros nem desfaz a confirmação.
+  - **Defeito corrigido:** o flyer da confirmação chegava à cliente, mas não aparecia no painel. Ele repetia o `command_id` do texto, e o banco só aceita um evento por comando (409 em 14/12, 20:38 UTC).
+  - O evento do flyer é gravado sem `handoff`. Com `handoff`, ele viraria o último controle da conversa, sem origem comprovada, e a mensagem seguinte da cliente pararia em `TURN_CONTROL_ORIGIN_REQUIRED`. A IA continua pausada pelo evento da confirmação.
+- **Texto repetido:** a mensagem da confirmação já lista o que trazer, igual ao flyer novo. A Thaís não pediu para mudar, então o texto ficou.
+- **Gemini real (15/12), configuração candidata só em memória, 13 chamadas:**
+  - “O que eu preciso levar?”: texto e flyer novo.
+  - Marquinha para o ano novo: só texto, sem o informativo.
+  - Preço e endereço: os mesmos flyers de antes.
+- **Publicação (15/12/2026, cerca de 13:13 UTC, autorizada pelo responsável), nesta ordem:**
+  1. imagens no Storage, sem sobrescrever: `endereco_v2.jpg`, `aviso_sem_remarcacao_v2.jpg`, `informativo_fim_de_ano.jpg` e `o_que_trazer.jpg`, conferidas por md5 no link público;
+  2. roteador `3N5oN6sxtir9lFrA`, só o nó `Executar Comando1`: `3181fb83` → `4dff779a`;
+  3. SQL 22. O prompt continua com o md5 `097441a6…`.
+
+  A ordem importa: com o roteador anterior, a lista não enviaria flyer nenhum. O envio real dos quatro pelo WhatsApp ainda depende de um teste com uma confirmação de sinal.
+- **Rollback:** `22_flyers_da_confirmacao_rollback.sql`, que serve com qualquer versão do roteador. Só depois dele é seguro voltar o roteador para a `3181fb83`.
 
 ### Tom da Thaís e flyer novo (v3.1 a v3.3, 12/12/2026)
 
