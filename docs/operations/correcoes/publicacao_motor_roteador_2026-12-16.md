@@ -23,9 +23,7 @@ O SQL aplicado é o de `supabase/migrations_pending_review/20261205150000_appoin
 
 ## Limitações
 
-- Falha `test_release_test_inventory.cjs`: três testes da Arte Bronze não estão em `scripts/lib/release_tests.cjs` (`flyers_confirmacao_sql`, `flyer_novo_sql` e `tom_thais_sql`).
-- Falha `test_build_noria_workflows.cjs` quando os moldes são os baixados do n8n: um workflow no ar não tem `binaryMode: 'separate'`. Com os moldes do repositório, passa.
-- Enquanto a regressão falhar, o `publicar CÓDIGO` do vigia recusa publicar.
+- Os dois testes que falharam na regressão daquele dia (`test_release_test_inventory.cjs` e `test_build_noria_workflows.cjs`) foram corrigidos depois: 1.404 passaram, nenhum falhou e 11 foram pulados. O `publicar CÓDIGO` do vigia não está mais bloqueado por eles.
 - Salon e Rharo não foram publicados e continuam em versões anteriores do `dev`.
 
 ## Rollback
