@@ -1,7 +1,7 @@
 # JOYERÍA: indignação, pedido genérico e promessas falsas (16/12/2026)
 
-Estado: **em produção desde 16/12, 17h42 UTC**, com autorização do João. O código está só na branch local `fix/joyeria-atendimento`: até ela
-entrar no `dev`, uma publicação do Motor, da EXT ou do Roteador feita a partir do `dev` desfaz esta correção.
+Estado: **em produção desde 16/12, 17h42 UTC**, com autorização do João, e integrado ao `dev` no mesmo dia. Uma publicação do Motor, da EXT ou do
+Roteador feita de um `dev` anterior a essa integração desfaz esta correção.
 
 ## O que acontecia
 
