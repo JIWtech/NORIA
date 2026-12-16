@@ -1604,6 +1604,22 @@
   background: rgba(255, 255, 255, 0.22);
 }
 
+/* 0. Filtro de período (vale para o Dashboard inteiro) */
+.dashboard-period-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 100%;
+}
+
+.dashboard-period-error {
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* 1. Top Metrics 4-Card Row */
 .dashboard-top-metrics-grid {
   display: grid;

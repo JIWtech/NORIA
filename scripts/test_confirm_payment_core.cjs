@@ -10,17 +10,24 @@ const fn=new AsyncFunction('$json','$env','$vars',fs.readFileSync(path.join(__di
 const FLYER={id:'aviso_sem_remarcacao',title:'Aviso',active:true,storage_bucket:'product-catalog',storage_path:'clinic/flyers/aviso.jpg',
   mime_type:'image/jpeg',file_name:'aviso.jpg',caption:''};
 
+// failMedia: true derruba todo envio de imagem; um texto derruba só a imagem cujo link termina com ele.
 async function run({status='payment_reported',chat='chat',member=true,race=false,failSend=false,failMedia=false,metadata={},settings={}}={}) {
   const row={id:'appt',tenant_id:'clinic',channel_type:'whatsapp',external_conversation_id:chat,status,metadata,contact_name:'Ana Souza',
     starts_at:'2026-12-12T13:00:00Z',updated_at:'2026-09-25T10:00:00Z'};
   const sends=[];const writes=[];
+  // Índice único channel_events_command_unique (tenant_slug, command_id): em produção, repetir o comando não grava o evento.
+  const commands=new Set();
+  const record=(event,id)=>{
+    if(event.command_id&&commands.has(event.command_id))throw Error('409 duplicate key value violates unique constraint "channel_events_command_unique"');
+    commands.add(event.command_id);writes.push(event);return [{id}];
+  };
   const req=async({method,url,body})=>{
     const u=new URL(url);const table=u.pathname.split('/').at(-1);
     if(u.hostname==='evo.test'){
       const media=u.pathname.includes('/sendMedia/');
       if(failSend&&!media)throw Error('timeout');
-      if(failMedia&&media)throw Error('media timeout');
-      sends.push({media,body});return {key:{id:media?'flyer-message':'confirmed-message'}};
+      if(media&&(failMedia===true||(failMedia&&body.media.endsWith(failMedia))))throw Error('media timeout');
+      sends.push({media,body});return {key:{id:media?'flyer-message-'+sends.filter(s=>s.media).length:'confirmed-message'}};
     }
     if(table==='user')return {id:'owner',email:'owner@example.test'};
     if(table==='tenants')return [{id:'clinic',slug:'clinic',status:'active'}];
@@ -36,8 +43,8 @@ async function run({status='payment_reported',chat='chat',member=true,race=false
       if(u.searchParams.has('status')&&u.searchParams.get('status')!=='eq.'+row.status)return [];
       Object.assign(row,body);writes.push(body);return [{...row}];
     }
-    if(table==='channel_events'){writes.push(body);return [{id:'event'}];}
-    if(table==='magia_record_turn_control_event'){writes.push(body.p_event);return [{id:'control-event'}];}
+    if(table==='channel_events')return record(body,'event');
+    if(table==='magia_record_turn_control_event')return record(body.p_event,'control-event');
     throw Error('Unexpected '+url);
   };
   const input={headers:{authorization:'Bearer test'},body:{command:'confirm_payment_signal',tenant_slug:'clinic',payload:{appointment_id:'appt',channel_type:'whatsapp',external_conversation_id:'chat'}}};
@@ -87,9 +94,36 @@ test('flyer da confirmação (payment.confirmation_flyer_id) sai depois do texto
   assert.deepEqual(r.sends.map(s=>s.media),[false,true]);
   assert.equal(r.sends[1].body.media,'https://db.test/storage/v1/object/public/product-catalog/clinic/flyers/aviso.jpg');
   assert.equal(r.sends[1].body.mediatype,'image');
-  assert.deepEqual(r.result.flyer_delivery,{sent:true,id:'flyer-message',flyer_id:'aviso_sem_remarcacao'});
+  assert.deepEqual(r.result.flyer_delivery,[{sent:true,id:'flyer-message-1',flyer_id:'aviso_sem_remarcacao'}]);
   const flyerEvent=r.writes.find(w=>w.service==='operator_flyer');
-  assert.equal(flyerEvent.handoff,true);assert.equal(flyerEvent.raw_payload.media.origin,'operator');
+  assert.equal(flyerEvent.raw_payload.media.origin,'operator');
+  // Quem pausa a IA é o evento da confirmação, que tem origem comprovada. Um flyer com handoff viraria o último controle da
+  // conversa sem origem, e o próximo turno pararia em TURN_CONTROL_ORIGIN_REQUIRED (magia_turn_suppression_status).
+  assert.equal(flyerEvent.handoff,false);
+  assert.equal(r.writes.find(w=>w.service==='appointment_payment_confirmed').handoff,true);
+});
+const flyer=id=>({...FLYER,id,storage_path:'clinic/flyers/'+id+'.jpg',file_name:id+'.jpg'});
+const LISTA=['aviso_sem_remarcacao','endereco','informativo','o_que_trazer'];
+test('lista de flyers da confirmação: saem todos, na ordem, depois do texto, e cada um fica no histórico',async()=>{
+  const r=await run({settings:{flyers:[...LISTA].reverse().map(flyer),payment:{confirmation_flyer_id:LISTA}}});
+  assert.equal(r.result.ok,true,JSON.stringify(r.result));
+  assert.deepEqual(r.sends.map(s=>s.media),[false,true,true,true,true]);
+  assert.deepEqual(r.sends.slice(1).map(s=>s.body.fileName),LISTA.map(id=>id+'.jpg'));
+  assert.deepEqual(r.result.flyer_delivery,LISTA.map((id,i)=>({sent:true,id:'flyer-message-'+(i+1),flyer_id:id})));
+  assert.deepEqual(r.writes.filter(w=>w.service==='operator_flyer').map(w=>w.raw_payload.flyer_id),LISTA);
+});
+test('flyer da lista que falha ou venceu não segura os outros nem a confirmação',async()=>{
+  const flyers=LISTA.map(id=>id==='informativo'?{...flyer(id),valid_until:'2020-01-01'}:flyer(id));
+  const r=await run({failMedia:'/endereco.jpg',settings:{flyers,payment:{confirmation_flyer_id:LISTA}}});
+  assert.equal(r.result.ok,true,JSON.stringify(r.result));assert.equal(r.row.status,'confirmed');
+  assert.deepEqual(r.sends.slice(1).map(s=>s.body.fileName),['aviso_sem_remarcacao.jpg','o_que_trazer.jpg']);
+  assert.deepEqual(r.result.flyer_delivery.map(d=>d.sent),[true,false,false,true]);
+  assert.match(r.result.flyer_delivery[1].error,/media timeout/);
+  assert.equal(r.result.flyer_delivery[2].skipped,'inactive_or_unknown_flyer');
+});
+test('lista de flyers vazia é o mesmo que não ter flyer',async()=>{
+  const r=await run({settings:{flyers:[FLYER],payment:{confirmation_flyer_id:[]}}});
+  assert.equal(r.result.ok,true);assert.equal(r.sends.length,1);assert.equal('flyer_delivery' in r.result,false);
 });
 test('flyer fora da validade, de outro tenant ou inativo não sai, e a confirmação continua valendo',async()=>{
   const cases=[{...FLYER,valid_from:'2099-01-01T00:00:00-03:00'},{...FLYER,valid_until:'2020-01-01'},{...FLYER,valid_from:'amanhã'},
@@ -98,11 +132,11 @@ test('flyer fora da validade, de outro tenant ou inativo não sai, e a confirma�
   for(const flyer of cases){
     const r=await run({settings:{flyers:[flyer],payment:{confirmation_flyer_id:'aviso_sem_remarcacao'}}});
     assert.equal(r.result.ok,true);assert.equal(r.row.status,'confirmed');assert.equal(r.sends.length,1,JSON.stringify(flyer));
-    assert.equal(r.result.flyer_delivery.skipped,'inactive_or_unknown_flyer');
+    assert.equal(r.result.flyer_delivery[0].skipped,'inactive_or_unknown_flyer');
   }
 });
 test('falha no envio do flyer não desfaz a confirmação',async()=>{
   const r=await run({failMedia:true,settings:{flyers:[FLYER],payment:{confirmation_flyer_id:'aviso_sem_remarcacao'}}});
   assert.equal(r.result.ok,true);assert.equal(r.row.status,'confirmed');
-  assert.equal(r.result.flyer_delivery.sent,false);assert.match(r.result.flyer_delivery.error,/media timeout/);
+  assert.equal(r.result.flyer_delivery[0].sent,false);assert.match(r.result.flyer_delivery[0].error,/media timeout/);
 });

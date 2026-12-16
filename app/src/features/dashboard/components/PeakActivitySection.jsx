@@ -1,47 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React from 'react';
 import { SkeletonBlock, SkeletonLine } from '../../../components/ui/Skeletons';
-import {
-  getConversationsForPeriod,
-  getPeakActivityData,
-  getWhoAttendsData,
-  isAiConversation,
-  isQualifiedConversation,
-} from '../utils/activityData';
+import { buildDashboardView } from '../utils/activityData';
 
-const PERIOD_LABELS = {
-  today: 'hoje',
-  '7d': 'últimos 7 dias',
-  '30d': 'últimos 30 dias',
-};
+// Tela zerada para quando os números do período não chegaram (a mensagem de erro fica no topo do Dashboard).
+const EMPTY_VIEW = buildDashboardView({}, 'today');
 
-export function PeakActivitySection({ conversations = [], ready = true, kanbanColumns = [] }) {
-  const [period, setPeriod] = useState('7d');
-  const activity = useMemo(() => getPeakActivityData(conversations, period), [conversations, period]);
-  const totalConversations = useMemo(() => (Array.isArray(conversations) ? conversations : []), [conversations]);
+// view: números do período escolhido no topo do Dashboard (buildDashboardView).
+export function PeakActivitySection({ view = null, ready = true, periodDescription = '' }) {
+  const current = view || EMPTY_VIEW;
+  const activity = current.peak;
+  const stats = current.whoAttends;
+  const funnel = current.funnel;
   const circleRadius = 36;
-
-  // Estatísticas calculadas com base no total de conversas da empresa
-  const stats = useMemo(
-    () => getWhoAttendsData(totalConversations, circleRadius),
-    [totalConversations],
-  );
-
-  // Funil de etapas com base no volume total de conversas
-  const funnel = useMemo(() => {
-    const total = stats.total;
-    const qualIA = totalConversations.filter(isAiConversation).length;
-    const qualificados = totalConversations.filter(isQualifiedConversation).length;
-    const agendados = totalConversations.filter((item) => /(agendad|cliente.fechado|finalizad)/i.test(`${item.stage || ''} ${item.salesStageKey || ''}`)).length;
-
-    return [
-      { id: 'novos', label: 'Novos contatos', count: total, color: '#38bdf8', widthPct: 100 },
-      { id: 'qualificacao', label: 'Qualificação IA', count: qualIA, color: '#818cf8', widthPct: total > 0 ? (qualIA / total) * 100 : 0 },
-      { id: 'qualificados', label: 'Qualificados', count: qualificados, color: '#a78bfa', widthPct: total > 0 ? (qualificados / total) * 100 : 0 },
-      { id: 'agendados', label: 'Agendados', count: agendados, color: '#3b82f6', widthPct: total > 0 ? (agendados / total) * 100 : 0 },
-    ];
-  }, [stats.total, totalConversations]);
-
-  // Donut chart calculations come from getWhoAttendsData (safe when total === 0)
 
   return (
     <div className="dashboard-right-stack" role="region" aria-label="Painel Operacional">
@@ -50,37 +20,7 @@ export function PeakActivitySection({ conversations = [], ready = true, kanbanCo
         <div className="peak-card-header">
           <div className="peak-header-titles">
             <h3 className="peak-title">Horários de pico</h3>
-            <p className="peak-subtitle">Conversas iniciadas por hora · filtro: {PERIOD_LABELS[period]}</p>
-          </div>
-
-          <div className="peak-period-toggles" role="radiogroup" aria-label="Período do gráfico">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={period === 'today'}
-              className={`period-toggle-btn ${period === 'today' ? 'active' : ''}`}
-              onClick={() => setPeriod('today')}
-            >
-              Hoje
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={period === '7d'}
-              className={`period-toggle-btn ${period === '7d' ? 'active' : ''}`}
-              onClick={() => setPeriod('7d')}
-            >
-              7 dias
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={period === '30d'}
-              className={`period-toggle-btn ${period === '30d' ? 'active' : ''}`}
-              onClick={() => setPeriod('30d')}
-            >
-              30 dias
-            </button>
+            <p className="peak-subtitle">Conversas iniciadas por hora · {periodDescription}</p>
           </div>
         </div>
 

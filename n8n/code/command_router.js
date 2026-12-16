@@ -327,25 +327,36 @@ function flyerDelivery(flyer, supabaseUrl) {
 }
 // <<< shared_flyers
 
-  // Flyer de uma etapa do agendamento (sinal pedido ou confirmado), enviado depois do texto. A etapa já foi gravada:
-  // uma falha aqui não desfaz nada e volta em flyer_delivery para o painel.
-  async function sendConfiguredFlyer({ settings, flyerId, row, commandId, stage, handoff }) {
-    const flyer = findActiveFlyer(settings, tenantSlug, flyerId);
-    if (!flyer) return { sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) };
-    const delivery = flyerDelivery(flyer, supabaseConfig().supabaseUrl);
-    try {
-      const sent = await sendWhatsAppMedia(evolution, externalConversationId,
-        { category: 'image', mimeType: delivery.mimeType, fileName: delivery.fileName }, delivery.url, delivery.caption);
-      if (!sent.messageId) throw new Error('Evolution nao retornou identificador do flyer');
-      const saved = await recordSentEvent({ tenant_id: tenant.id, tenant_slug: tenantSlug, channel_type: normalizedChannel,
-        external_conversation_id: externalConversationId, external_message_id: sent.messageId, direction: 'outbound', sender_type: 'system',
-        contact_name: row.contact_name || 'Contato', message_text: delivery.caption, service: 'operator_flyer', stage, handoff,
-        response_text: null, ai_provider: 'operator_flyer', sent_by_user: user.email || user.id, delivery_status: 'sent', command_id: commandId,
-        raw_payload: { flyer_id: flyer.id, appointment_id: row.id, media: { ...delivery.media, origin: 'operator' } } });
-      return { sent: true, id: sent.messageId, flyer_id: flyer.id, ...eventWarning(saved) };
-    } catch (error) {
-      return { sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) };
+  // Flyers de uma etapa do agendamento (sinal pedido ou confirmado), enviados depois do texto. A configuração aceita um id
+  // ou uma lista, e a lista sai na ordem em que está. A etapa já foi gravada: uma falha aqui não desfaz nada, não segura os
+  // flyers seguintes e volta em flyer_delivery. O evento nunca leva handoff: quem muda o controle da conversa é o evento da
+  // etapa, que tem origem comprovada; um flyer com handoff viraria o último controle, sem origem, e travaria o turno seguinte.
+  async function sendConfiguredFlyers({ settings, flyerIds, row, commandId, stage }) {
+    const results = [];
+    for (const flyerId of [].concat(flyerIds || [])) {
+      const flyer = findActiveFlyer(settings, tenantSlug, flyerId);
+      if (!flyer) {
+        results.push({ sent: false, skipped: 'inactive_or_unknown_flyer', flyer_id: normalizeFlyerId(flyerId) });
+        continue;
+      }
+      const delivery = flyerDelivery(flyer, supabaseConfig().supabaseUrl);
+      try {
+        const sent = await sendWhatsAppMedia(evolution, externalConversationId,
+          { category: 'image', mimeType: delivery.mimeType, fileName: delivery.fileName }, delivery.url, delivery.caption);
+        if (!sent.messageId) throw new Error('Evolution nao retornou identificador do flyer');
+        // command_id próprio: o da etapa já está no evento do texto, e o banco só aceita um evento por comando.
+        const saved = await recordSentEvent({ tenant_id: tenant.id, tenant_slug: tenantSlug, channel_type: normalizedChannel,
+          external_conversation_id: externalConversationId, external_message_id: sent.messageId, direction: 'outbound', sender_type: 'system',
+          contact_name: row.contact_name || 'Contato', message_text: delivery.caption, service: 'operator_flyer', stage, handoff: false,
+          response_text: null, ai_provider: 'operator_flyer', sent_by_user: user.email || user.id, delivery_status: 'sent',
+          command_id: commandId + ':flyer:' + flyer.id,
+          raw_payload: { flyer_id: flyer.id, appointment_id: row.id, media: { ...delivery.media, origin: 'operator' } } });
+        results.push({ sent: true, id: sent.messageId, flyer_id: flyer.id, ...eventWarning(saved) });
+      } catch (error) {
+        results.push({ sent: false, flyer_id: flyer.id, error: String(error?.message || error).slice(0, 180) });
+      }
     }
+    return results.length ? { flyer_delivery: results } : {};
   }
 
   // Parsing técnico dos campos estruturados devolvidos pelo Gemini (não analisa prosa).
@@ -903,11 +914,9 @@ function flyerDelivery(flyer, supabaseUrl) {
         ai_provider: 'operator_confirmation', sent_by_user: null, delivery_status: 'sent', command_id: claimedMetadata.confirmation_command,
         raw_payload: { command, appointment_id: appointmentId, confirmed_by: user.id, appointment: updated[0], message_source: messageInfo.source,
           ...(messageInfo.fallback_reason ? { message_fallback_reason: messageInfo.fallback_reason } : {}) } });
-      const flyerResult = isDepositStep && config.deposit_request_flyer_id
-        ? await sendConfiguredFlyer({ settings, flyerId: config.deposit_request_flyer_id, row: updated[0],
-          commandId: claimedMetadata.confirmation_command, stage, handoff: false })
-        : null;
-      return { ok: true, command, appointment: updated[0], saved, ...(flyerResult ? { flyer_delivery: flyerResult } : {}), ...eventWarning(saved) };
+      const flyers = isDepositStep ? await sendConfiguredFlyers({ settings, flyerIds: config.deposit_request_flyer_id, row: updated[0],
+        commandId: claimedMetadata.confirmation_command, stage }) : {};
+      return { ok: true, command, appointment: updated[0], saved, ...flyers, ...eventWarning(saved) };
     };
 
     if (payload.uncertain_resolution) {
@@ -1106,11 +1115,9 @@ function flyerDelivery(flyer, supabaseUrl) {
         raw_payload: { command, appointment_id: appointmentId, confirmed_by: user.id, appointment: updated[0] } };
       // Evento de controle do atendimento (handoff): se não for gravado, a IA continuaria na conversa. O erro continua visível.
       const saved = await insertEvent(event);
-      const flyerResult = settings.payment?.confirmation_flyer_id
-        ? await sendConfiguredFlyer({ settings, flyerId: settings.payment.confirmation_flyer_id, row: updated[0], commandId,
-          stage: 'Agendamento confirmado', handoff: true })
-        : null;
-      return { ok:true, command, appointment: updated[0], saved, ...(flyerResult ? { flyer_delivery: flyerResult } : {}) };
+      const flyers = await sendConfiguredFlyers({ settings, flyerIds: settings.payment?.confirmation_flyer_id, row: updated[0], commandId,
+        stage: 'Agendamento confirmado' });
+      return { ok:true, command, appointment: updated[0], saved, ...flyers };
     }
     const confirmationText = messageText || paymentSignalConfirmationMessage(settings);
 

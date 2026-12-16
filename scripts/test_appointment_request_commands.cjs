@@ -69,6 +69,11 @@ async function run({ command = 'confirm_appointment_request', status = 'pending_
     metadata: { services: ['Corte', 'Escova'], request_version: 2, ...metadata }, updated_at: '2026-11-06T10:00:00Z' };
   let sends = 0, sentText = '';
   const writes = [], events = [];
+  // Índice único channel_events_command_unique (tenant_slug, command_id): em produção, repetir o comando não grava o evento.
+  const record = (event, id) => {
+    if (event.command_id && events.some(item => item.command_id === event.command_id)) throw Error('409 channel_events_command_unique');
+    events.push(event); return [{ id }];
+  };
   const req = async ({ method, url, body }) => {
     const u = new URL(url); const table = u.pathname.split('/').at(-1);
     if (u.hostname === 'evo.test') { sends++; sentText = body.text; if (failSend) throw Error('timeout'); return { key: { id: 'sent-1' } }; }
@@ -87,8 +92,8 @@ async function run({ command = 'confirm_appointment_request', status = 'pending_
       }
       Object.assign(row, body); writes.push(body); return [{ ...row }];
     }
-    if (table === 'channel_events') { events.push(body); return [{ id: 'event' }]; }
-    if (table === 'magia_record_turn_control_event') { events.push(body.p_event); return [{ id: 'control-event' }]; }
+    if (table === 'channel_events') return record(body, 'event');
+    if (table === 'magia_record_turn_control_event') return record(body.p_event, 'control-event');
     throw Error('Unexpected ' + url);
   };
   const input = { headers: { authorization: 'Bearer test' }, body: { command, tenant_slug: 'salon', payload: {
@@ -307,7 +312,7 @@ for (const [label, router] of routers) {
     const r = await run({ config: { ...deposit, deposit_request_flyer_id: 'dados_pix' }, settings: { flyers } });
     assert.equal(r.result.ok, true, JSON.stringify(r.result));
     assert.equal(r.sends, 2);
-    assert.equal(r.result.flyer_delivery.sent, true);
+    assert.deepEqual(r.result.flyer_delivery, [{ sent: true, id: 'sent-1', flyer_id: 'dados_pix' }]);
     const flyerEvent = r.events.at(-1);
     assert.deepEqual([flyerEvent.service, flyerEvent.stage, flyerEvent.handoff], ['operator_flyer', 'Aguardando sinal', false]);
     assert.equal(flyerEvent.raw_payload.media.storagePath, 'salon/flyers/pix.jpg');
