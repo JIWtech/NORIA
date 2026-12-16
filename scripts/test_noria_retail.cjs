@@ -29,6 +29,59 @@ test('esquema semântico usa o vocabulário declarado e restringe item_id aos ca
   }
 });
 
+// Produção JOYERÍA, dez/2026: cliente cobrando ("Vcs não vai manda o modelo não pra eu ver") recebia pergunta de venda.
+test('esquema pede insatisfação e pedido fora do catálogo, e as regras tratam cobrança e pedido genérico', () => {
+  const schema = R.retailSemanticSchema(VOCAB, [id(1)]);
+  assert.deepEqual(schema.properties.dissatisfaction.properties.level.enum, ['mild', 'strong']);
+  assert.deepEqual(schema.properties.dissatisfaction.required, ['present', 'evidence_ids']);
+  assert.equal(schema.properties.unlisted_request.properties.requested.type, 'BOOLEAN');
+  for (const field of ['dissatisfaction', 'unlisted_request']) {
+    assert.ok(schema.required.includes(field));
+    assert.ok(extCode.includes("'" + field + "'"), 'EXT não lê ' + field);
+  }
+  const rule = start => R.RETAIL_SEMANTIC_RULES.find(text => text.startsWith(start)) || '';
+  assert.match(rule('dissatisfaction:'), /tom/);
+  assert.match(rule('dissatisfaction:'), /mild/);
+  assert.match(rule('dissatisfaction:'), /strong/);
+  assert.match(rule('Pedido genérico'), /requires_clarification falso/);
+  assert.match(rule('unlisted_request:'), /catalog_complete/);
+});
+
+test('a interpretação recebe a descrição do item, limitada, para casar estilo com modelo', () => {
+  assert.match(R.retailCandidatePath(T, 2), /description/);
+  const { items } = R.retailCandidates([{ id: id(1), tenant_id: T, name: 'A', description: '  Fortes e\n marcantes. ' + 'x'.repeat(900) }, { id: id(2), tenant_id: T, name: 'B' }], T, 5);
+  const [first, second] = R.retailCatalogForModel(R.retailCatalogShortlist(items, { current: ['oi'] }).items);
+  assert.match(first.description, /^Fortes e marcantes\. x+$/);
+  assert.ok(first.description.length <= 240);
+  assert.equal(second.description, null);
+  assert.ok(R.RETAIL_SEMANTIC_RULES.some(text => /description/.test(text) && /estilo/.test(text) && /modelos diferentes/.test(text)));
+  // "Só quero ver as fotos" → pergunta de estilo → "Marcante": o pedido de fotos continua de pé até ser atendido.
+  assert.ok(R.RETAIL_SEMANTIC_RULES.some(text => text.startsWith('wants_photos:') && /photos_already_sent/.test(text)));
+  const core = fs.readFileSync(path.join(__dirname, '../n8n/sources/noria_core.js'), 'utf8');
+  assert.match(core, /photos_already_sent: mediaState\.presentedItemIds\.length > 0/);
+});
+
+test('preço por extenso ou sem cifrão vira centavos para a conferência', () => {
+  const cents = text => R.retailSpokenPrices(text);
+  assert.deepEqual(cents('Temos opções a partir de quatrocentos e noventa e nove reais.'), [49900]);
+  assert.deepEqual(cents('Sai por mil e quinhentos e quarenta reais o par.'), [154000]);
+  assert.deepEqual(cents('São dois mil reais.'), [200000]);
+  assert.deepEqual(cents('Fica 499 reais ou 1.540,00 reais.'), [49900, 154000]);
+  assert.deepEqual(cents('O par custa R$ 980,00.'), [], 'com cifrão já é conferido à parte');
+  for (const text of ['São duas alianças reais.', 'Momentos reais do casal.', 'Até 10 dias úteis.', 'Uma das opções, e reais.']) assert.deepEqual(cents(text), [], text);
+});
+
+test('promessa de preparar ou mandar modelos e fotos é reconhecida; texto comum não é', () => {
+  for (const text of ['Estou providenciando as imagens para você.', 'As imagens já estão sendo preparadas.', 'Nossa equipe já está finalizando a seleção das imagens.',
+    'Estou separando os modelos mais lindos para você ver.', 'Vou te enviar em instantes.', 'Já estou reunindo algumas opções para te mostrar.']) {
+    assert.equal(R.retailPendingDeliveryClaim(text), true, text);
+  }
+  for (const text of ['A foto desse modelo vai ser verificada pela equipe para você.', 'As alianças são preparadas sob medida.', 'Vou verificar a foto para você.',
+    'Quer que eu separe alguns modelos?', 'Não consigo enviar fotos dela por aqui.', 'A Essence é discreta e a Queem é marcante.', 'Você pode me enviar uma foto da peça.']) {
+    assert.equal(R.retailPendingDeliveryClaim(text), false, text);
+  }
+});
+
 test('catálogo grande: item_id sem lista fechada no esquema', () => {
   const many = Array.from({ length: 200 }, (_, i) => 'c' + (i + 1));
   const schema = R.retailSemanticSchema(VOCAB, many);

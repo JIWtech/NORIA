@@ -120,6 +120,8 @@ test('despachante: o gerador é instruído a retomar, nunca a se despedir ou res
   assert.match(rules, /retomada/i);
   assert.match(rules, /despedida|agradecimento/i);
   assert.match(rules, /skip/);
+  // Produção JOYERÍA, dez/2026: quem esperava fotos prometidas recebeu "Ficou alguma dúvida sobre as alianças?".
+  assert.match(rules, /irritacao[^']*esperando algo que o negocio prometeu[^']*action skip/);
   assert.deepEqual(r.prompt.generationConfig.responseSchema.properties.action.enum, ['send', 'skip']);
 });
 

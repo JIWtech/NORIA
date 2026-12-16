@@ -16,6 +16,7 @@ const RETAIL_NOTICE_CONTRACT = 'noria_specialist_notice_v1';
 const RETAIL_PHOTO_SERVICE = 'retail_product_photo';
 const RETAIL_ENUM_LIMIT = 40;
 const RETAIL_SHORTLIST_DEFAULT = 30;
+const RETAIL_DESCRIPTION_LIMIT = 240;
 
 const retailIsObj = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const retailStrings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item) : [];
@@ -31,10 +32,14 @@ const RETAIL_SEMANTIC_RULES = [
   'commercial_interest: verdadeiro quando o cliente quer comprar, saber preço, medida, prazo ou condição de pagamento. Dúvida sobre cuidados, garantia ou uso não é interesse comercial.',
   'customer_decision: refere-se a uma compra NOVA nesta conversa. decided quando o cliente já sabe exatamente o que quer comprar agora, seja desde a primeira mensagem ou depois de conversar; exploring quando está escolhendo ou condiciona a compra (ultimato, "só fecho se..."); undefined quando não há sinal ou quando fala de uma peça que já comprou (pós-venda, cuidados, troca).',
   'Use model e width_mm de cada item de catalog para casar o pedido do cliente; não cite item de outro modelo ou medida. Se vários itens correspondem igualmente (variações com o mesmo nome), cite todos.',
+  'Quando o cliente descreve um estilo ou uma característica em vez do nome, inclusive em resposta a uma pergunta do negócio, use a description dos itens e cite em products, com role interested, até 3 itens de modelos diferentes cuja description corresponde (uma medida de cada modelo, salvo se ele pediu a medida ou o modelo).',
+  'Pedido genérico de preço, fotos, catálogo ou modelos, sem dizer qual ("quais os valores?", "manda foto dos modelos"): é um pedido claro. Deixe products vazio e requires_clarification falso; use price_inquiry para preço e browsing para ver modelos, com wants_photos verdadeiro quando quer ver ou receber modelos, fotos ou catálogo.',
+  'unlisted_request: verdadeiro só quando catalog_complete for verdadeiro e o cliente pedir um tipo de produto que não existe em catalog. Pedido genérico, dúvida ou variação (cor, medida, gravação) de produto de catalog é false.',
+  'dissatisfaction: verdadeiro quando o cliente mostra, pelas palavras ou pelo tom das mensagens atuais, irritação, indignação, impaciência ou decepção com este atendimento: cobra algo que já pediu e não recebeu, reclama da demora, de pergunta repetida ou de resposta que não atendeu, ironiza ou corrige quem o trata como se já estivesse comprando. level mild: cobrança ou impaciência; level strong: ofendido, indignado, acusa o negócio, diz que vai desistir ou que desistiu por causa do atendimento. Pressa, dúvida, pedido de desconto ou preço achado caro, sem queixa do atendimento, é false; insatisfação antiga já resolvida também. primary_intent continua sendo o que o cliente quer (por exemplo, price_inquiry para quem cobra os valores que pediu).',
   'material_requested: material que o próprio cliente pediu, segundo o vocabulário de materiais. Sem pedido de material, use none.',
   'human: só verdadeiro quando o cliente pede expressamente para falar com uma pessoa, atendente ou humano. Não é pedido de humano: querer fechar a compra, perguntar "como faço o pedido" ou checar se há alguém respondendo ("tem alguém aí?", "oi??").',
-  'wants_photos: só verdadeiro quando o cliente pede para ver ou receber foto. Perguntar sobre uma foto já enviada não é pedido de nova foto. wants_photos.item_ids: só os item_id de catalog de que o cliente pediu foto ("foto da X"); cite os itens que ele nomeou ou indicou, não os que apareceram só na conversa. Vazio quando o pedido não indica produto ("manda foto").',
-  'complaint só para reclamação de pedido, entrega, defeito ou atendimento. Citar preço visto em anúncio, site ou Instagram, ou pedir desconto, não é reclamação.',
+  'wants_photos: só verdadeiro quando o cliente pede para ver ou receber foto. Perguntar sobre uma foto já enviada não é pedido de nova foto. Se photos_already_sent for falso e o cliente já pediu fotos ou modelos nesta conversa, o pedido continua valendo quando ele responde a uma pergunta do negócio: marque verdadeiro, com a mensagem do pedido como evidência. wants_photos.item_ids: só os item_id de catalog de que o cliente pediu foto ("foto da X"); cite os itens que ele nomeou ou indicou, não os que apareceram só na conversa. Vazio quando o pedido não indica produto ("manda foto").',
+  'complaint só para reclamação de um pedido já feito, entrega ou defeito. Queixa da própria conversa (demora, falta de resposta, fotos ou preços que não vieram) vai em dissatisfaction, não em complaint. Citar preço visto em anúncio, site ou Instagram, ou pedir desconto, não é reclamação.',
   'exchange: pedido de troca. home_visit: só quando o cliente quer atendimento na casa dele (agendar ida ao showroom ou à loja não é home_visit); preencha locality só se o cliente disse a cidade ou bairro.',
   'showroom_visit: verdadeiro quando o cliente quer ir ao showroom/escritório ou marcar uma visita presencial (ex.: "posso ir amanhã às 15h?", "quero passar aí para ver", "quero agendar para medir", ou aceita um convite para ver horários disponíveis). Perguntar só endereço, horário de funcionamento ou se abre sábado, sem querer ir, é false. Atendimento na casa do cliente continua sendo home_visit, não showroom_visit.',
   'Marque requires_clarification ou ambiguities quando não for possível saber a que produto ou pedido o cliente se refere. Na dúvida, prefira confidence low.',
@@ -56,11 +61,12 @@ function retailSemanticSchema(vocabulary, itemIds) {
       customer_decision: { type: 'OBJECT', properties: { value: enumOf(vocabulary.decisions), evidence_ids: ids }, required: ['value', 'evidence_ids'] },
       commercial_interest: flag('present'), wants_photos: flag('requested', { item_ids: { type: 'ARRAY', items: itemId } }), human: flag('requested'), exchange: flag('requested'),
       home_visit: flag('requested', { locality: str }), showroom_visit: flag('requested'),
+      unlisted_request: flag('requested'), dissatisfaction: flag('present', { level: enumOf(['mild', 'strong']) }),
       conversation: { type: 'OBJECT', properties: { topic_change: bool, requires_clarification: bool }, required: ['topic_change', 'requires_clarification'] },
       ambiguities: { type: 'ARRAY', items: { type: 'OBJECT', properties: { kind: str }, required: ['kind'] } },
     },
     required: ['primary_intent', 'confidence', 'evidence_ids', 'products', 'material_requested', 'customer_decision', 'commercial_interest',
-      'wants_photos', 'human', 'exchange', 'home_visit', 'showroom_visit', 'conversation', 'ambiguities'],
+      'wants_photos', 'human', 'exchange', 'home_visit', 'showroom_visit', 'unlisted_request', 'dissatisfaction', 'conversation', 'ambiguities'],
   };
 }
 
@@ -81,7 +87,7 @@ function retailVocabulary(offered) {
 function retailCandidatePath(tenantId, limit) {
   if (!RETAIL_UUID.test(String(tenantId || ''))) throw new Error('NORIA_RETAIL_TENANT_INVALID');
   const max = Number.isInteger(limit) && limit > 0 && limit <= 500 ? limit : 250;
-  return 'product_catalog_items?select=id,tenant_id,name,category,product_line,model,width_mm,material_class'
+  return 'product_catalog_items?select=id,tenant_id,name,category,product_line,model,width_mm,material_class,description'
     + '&tenant_id=eq.' + encodeURIComponent(tenantId) + '&active=eq.true&offerable=eq.true'
     + '&order=category.asc,name.asc,id.asc&limit=' + (max + 1);
 }
@@ -94,6 +100,8 @@ function retailCandidates(rows, tenantId, limit) {
     complete: rows.length <= max,
     items: own.slice(0, max).map(row => ({ item_id: row.id, name: String(row.name || ''), category: row.category || null,
       line: row.product_line || null, model: row.model || null,
+      // Descrição curta: é nela que está o estilo ("delicada", "marcante") que o cliente costuma pedir.
+      description: String(row.description || '').replace(/\s+/g, ' ').trim().slice(0, RETAIL_DESCRIPTION_LIMIT) || null,
       width_mm: row.width_mm === null || row.width_mm === undefined ? null : Number(row.width_mm) })),
   };
 }
@@ -210,7 +218,7 @@ function retailCatalogShortlist(items, texts = {}, options = {}) {
 // O que o Gemini vê de cada item: código curto no lugar do id interno.
 function retailCatalogForModel(shortlist) {
   return (Array.isArray(shortlist) ? shortlist : []).map(item => ({ item_id: item.code, name: item.name, category: item.category,
-    line: item.line, model: item.model, width_mm: item.width_mm }));
+    line: item.line, model: item.model, width_mm: item.width_mm, description: item.description || null }));
 }
 
 // Traduz os códigos citados pelo Gemini para o item_id; código desconhecido ou item fora do recorte é descartado
@@ -350,6 +358,77 @@ function retailMediaPlan({ tenantId, storageOrigin, authorized, item, links, ass
     file_name: 'produto-' + (index + 1) + '.' + RETAIL_MEDIA_MIME[entry.mime_type] })), skipped };
 }
 
+// Fotos de produtos diferentes no mesmo turno levam o nome de cada um na legenda; de um produto só, o texto já diz qual é.
+function retailMediaCaptions(send, items) {
+  const names = new Map((Array.isArray(items) ? items : []).map(item => [item.id, String(item.name || '')]));
+  const several = new Set(send.map(entry => entry.item_id)).size > 1;
+  return send.map(entry => ({ ...entry, caption: several ? names.get(entry.item_id) || '' : '' }));
+}
+
+// ------------------------------------------------------------------- condução e conferência da redação
+
+// O que a EXT decidiu sobre a condução do turno. EXT que não declara os campos mantém o comportamento anterior.
+function retailConduct(decision) {
+  const actions = retailIsObj(decision?.actions) ? decision.actions : {};
+  const care = actions.customer_care;
+  const selection = actions.present_information?.selection;
+  return {
+    dissatisfaction: care?.dissatisfied === true ? { level: care.level === 'mild' ? 'mild' : 'strong' } : null,
+    order_details_allowed: actions.collect_order?.allowed !== false,
+    selection: ['sample', 'referenced'].includes(selection) ? selection : null,
+  };
+}
+
+const RETAIL_NUMBER_WORDS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20,
+  trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200,
+  trezentos: 300, quatrocentos: 400, quinhentos: 500, seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900 };
+
+// Valores escritos sem "R$" ("quatrocentos e noventa e nove reais", "499 reais"), em centavos. Os com cifrão são conferidos à parte.
+function retailSpokenPrices(text) {
+  const words = String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/);
+  const clean = words.map(word => word.replace(/^[^a-z0-9$]+|[^a-z0-9]+$/g, ''));
+  const value = word => /^\d[\d.]*(?:,\d{1,2})?$/.test(word) ? Number(word.replace(/\./g, '').replace(',', '.')) : RETAIL_NUMBER_WORDS[word];
+  const prices = [];
+  clean.forEach((word, index) => {
+    if (word !== 'reais') return;
+    let start = index;
+    while (start > 0 && (clean[start - 1] === 'mil' || clean[start - 1] === 'e' || value(clean[start - 1]) !== undefined)) start--;
+    while (clean[start] === 'e') start++;
+    if (start === index || clean[start - 1] === 'r$') return;
+    let total = 0, partial = 0;
+    for (const part of clean.slice(start, index)) {
+      if (part === 'mil') { total += (partial || 1) * 1000; partial = 0; } else if (part !== 'e') partial += value(part);
+    }
+    prices.push(Math.round((total + partial) * 100));
+  });
+  return prices;
+}
+
+// Frase que promete preparar ou mandar fotos, modelos ou opções. Conferência técnica do texto da IA quando nada sairá no turno.
+function retailPendingDeliveryClaim(sentence) {
+  const text = String(sentence || '');
+  if (/\?\s*$/.test(text) || /\bn[aã]o\s+(?:consigo|conseguimos|posso|podemos|vou|vamos)\b/i.test(text)) return false;
+  const photo = '(?:fotos?|imagens?|imagem)';
+  const shown = '(?:fotos?|imagens?|imagem|modelos?|op[cç][oõ]es|pe[cç]as?|produtos?|itens|cat[aá]logo)';
+  const preparing = '(?:providenci(?:ando|ar|o)|prepar(?:ando|ad[ao]s?)|separ(?:ando|ad[ao]s?)|selecion(?:ando|ad[ao]s?)|sele[cç][aã]o|reunindo)';
+  return [
+    '\\b' + preparing + '\\b[^.!?\\n]{0,50}\\b' + photo + '\\b',
+    '\\b' + photo + '\\b[^.!?\\n]{0,50}\\b' + preparing + '\\b',
+    '\\b(?:providenciando|preparando|separando|selecionando|reunindo)\\b[^.!?\\n]{0,60}\\b' + shown + '\\b',
+    '\\b(?:vou|vamos|irei|estou|estamos)\\s+(?:j[aá]\\s+)?(?:(?:te|lhe|lhes)\\s+)?(?:envi|mand|mostr)(?:ar|ando)\\b[^.!?\\n]{0,40}(?:\\b' + shown + '\\b|\\bem (?:instantes|breve|seguida)\\b)',
+  ].some(pattern => new RegExp(pattern, 'i').test(text));
+}
+
+// Conferência da resposta a quem está insatisfeito com o atendimento: pedir desculpas, não devolver pergunta e não vender.
+function retailDissatisfactionFailures(reply) {
+  const text = String(reply || ''), failures = [];
+  if (!/\bdesculp|\blament|\bsinto muito\b/i.test(text)) failures.push('APOLOGY_MISSING');
+  if (text.includes('?')) failures.push('QUESTION_TO_DISSATISFIED');
+  if (/\b(?:fechar|finalizar|confirmar|garantir|reservar|concluir)\b[^.!?\n]{0,30}\b(?:pedido|compra|reserva|encomenda)\b/i.test(text)) failures.push('SALES_PUSH_TO_DISSATISFIED');
+  return failures;
+}
+
 // ------------------------------------------------------------------- aviso ao especialista
 
 // Número do lead a partir do JID de telefone. LID, grupo ou broadcast não têm número utilizável.
@@ -479,6 +558,6 @@ if (typeof module === 'object' && module && module.exports) {
     retailCatalogShortlist, retailCatalogForModel, retailResolveProducts,
     retailVerifiedDecision, retailAuthorized, retailMediaPlan, retailLeadPhone, retailSpecialistRecipient,
     retailSpecialistNoticeKey, retailSpecialistMessage, retailProviderOutcome, retailNoticeReservation, retailNoticeOutcome,
-    retailSpecialistCustomerLine,
+    retailSpecialistCustomerLine, retailMediaCaptions, retailConduct, retailSpokenPrices, retailPendingDeliveryClaim, retailDissatisfactionFailures,
   };
 }

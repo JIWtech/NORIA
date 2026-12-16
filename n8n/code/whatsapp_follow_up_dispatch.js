@@ -211,6 +211,7 @@ async function generate(job, settings, history) {
       'Nunca escreva despedida ou agradecimento (por nada, obrigada pela preferencia, tenha um otimo dia): isso nao e retomada.',
       'Se o cliente encerrou a conversa, recusou a oferta ou nao houver o que retomar, retorne action skip com reply vazio.',
       'Se o cliente apenas adiou a decisao (disse que vai pensar, que avisa ou que volta depois), nao e recusa: retorne action send com uma retomada acolhedora e educada, escrita por voce conforme o contexto, que retome o ponto em que a conversa parou, sem cobrar resposta, e respeite a personalidade do system prompt.',
+      'Se o cliente demonstrou irritacao ou reclamou do atendimento, ou se ficou esperando algo que o negocio prometeu e nao enviou (fotos, modelos, valores, retorno), uma retomada automatica piora a situacao: retorne action skip.',
       'Escreva uma unica mensagem curta, em portugues do Brasil.',
       'Respeite integralmente a personalidade, fatos e limites do system prompt.',
       'Nao invente preco, disponibilidade, desconto, endereco ou pagamento.',

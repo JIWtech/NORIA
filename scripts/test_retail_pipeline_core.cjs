@@ -56,7 +56,7 @@ test('etapa 2: services_v1 continua idêntico (mesma seleção e vocabulário de
 });
 
 test('auditoria da redação: preço não autorizado, link e telefone são recusados', () => {
-  const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {});
   const items = [{ price_cents: 98000 }, { price_cents: 188500 }];
   assert.deepEqual(retailAuditReply('O par sai por R$ 980,00 e o outro por R$ 1.885,00.', items), []);
   assert.deepEqual(retailAuditReply('Fica R$ 880,00.', items), ['PRICE_NOT_AUTHORIZED']);
@@ -282,6 +282,61 @@ test('revisão da redação explica a falha em português e cita a versão anter
   assert.match(stubborn.log.delivered, /^Não temos esse modelo/);
 });
 
+// Produção JOYERÍA, 10 a 15/12/2026: respostas reais que passaram na conferência sem foto saindo e com preço inventado.
+test('conferência: promessa de preparar fotos ou modelos e preço por extenso fora do catálogo são barrados', () => {
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {});
+  const none = { photosSent: false, linkAppended: false, teamHandoff: false };
+  for (const text of ['Estou providenciando as imagens das alianças. Vou te enviar em instantes.', 'As imagens já estão sendo preparadas para você.',
+    'Nossa equipe já está finalizando a seleção das imagens.', 'Estou separando os modelos para você ver.', 'Logo abaixo você poderá conferir os detalhes de cada peça.']) {
+    assert.deepEqual(retailAuditReply(text, [], none), ['PHOTO_CLAIM_WITHOUT_PHOTO'], text);
+  }
+  assert.deepEqual(retailAuditReply('Logo abaixo você confere os valores:\nEssence: R$ 980,00.', [{ price_cents: 98000 }], none), [], 'os valores estão no próprio texto');
+  assert.deepEqual(retailAuditReply('Nossa equipe vai continuar por aqui e vai te enviar as fotos.', [], { ...none, teamHandoff: true }), [], 'quem envia é a equipe que assumiu');
+  assert.deepEqual(retailAuditReply('Temos opções a partir de quatrocentos e noventa e nove reais.', [{ price_cents: 98000 }], none), ['PRICE_NOT_AUTHORIZED']);
+  assert.deepEqual(retailAuditReply('O par sai por novecentos e oitenta reais.', [{ price_cents: 98000 }], none), []);
+});
+
+const careMild = { customer_care: { dissatisfied: true, level: 'mild' }, collect_order: { allowed: false } };
+test('cliente insatisfeito: a resposta reconhece, entrega e não vende; insistindo na venda, a equipe assume', async () => {
+  const h = finalizeHarness({ actions: { ...present, ...careMild }, replies: ['Que alegria! R$ 980,00 o par. Qual a numeração de vocês para fechar o pedido?',
+    'Você tem razão, me desculpe pela demora. O par da Aliança Teste 2 mm sai por R$ 980,00.'] });
+  await h.run();
+  assert.match(h.log.delivered, /^Você tem razão/);
+  assert.deepEqual(h.log.composeInputs[0].customer_dissatisfaction, { level: 'mild' });
+  assert.equal(h.log.composeInputs[0].order_details_allowed, false);
+  assert.ok(h.log.composeRules[0].some(rule => /customer_dissatisfaction/.test(rule) && /desculpas/.test(rule) && /prevalece/.test(rule)));
+  assert.match(h.log.composeRules[1].at(-1), /peça desculpas/);
+  const stubborn = finalizeHarness({ actions: { ...present, ...careMild }, replies: ['Me desculpe. R$ 980,00 o par. Me passe a numeração para fechar o pedido.'] });
+  await stubborn.run();
+  assert.equal(stubborn.log.delivered, 'CONTINGENCIA');
+  assert.equal(stubborn.log.events[0].handoff, true);
+  // Só o tom imperfeito (sem desculpas ou com pergunta) é refeito uma vez e segue: não derruba a entrega do que foi pedido.
+  const soft = finalizeHarness({ actions: { ...present, ...careMild }, replies: ['O par sai por R$ 980,00. Quer ver outro modelo?'] });
+  await soft.run();
+  assert.match(soft.log.delivered, /R\$ 980,00/);
+  assert.equal(soft.log.composeInputs.length, 2);
+});
+
+test('EXT antiga (sem customer_care nem collect_order): redação e conferência ficam como eram', async () => {
+  const h = finalizeHarness({ actions: present, replies: ['R$ 980,00 o par. Qual a numeração de vocês?'] });
+  await h.run();
+  assert.equal(h.log.composeInputs.length, 1);
+  assert.equal(h.log.composeInputs[0].customer_dissatisfaction, null);
+  assert.equal(h.log.composeInputs[0].order_details_allowed, true);
+});
+
+test('amostra do catálogo: a redação sabe que é amostra; foto de vários produtos vai com o nome de cada um', async () => {
+  const sample = { present_information: { allowed: true, item_ids: [id(1)], selection: 'sample' } };
+  const h = finalizeHarness({ actions: sample });
+  await h.run();
+  assert.equal(h.log.composeInputs[0].product_selection, 'sample');
+  assert.ok(h.log.composeRules[0].some(rule => /product_selection/.test(rule) && /sample/.test(rule)));
+  const { retailMediaCaptions } = loadCore(['retailMediaCaptions'], {});
+  const items = [{ id: id(1), name: 'Peça A' }, { id: id(2), name: 'Peça B' }];
+  assert.deepEqual(retailMediaCaptions([{ item_id: id(1) }, { item_id: id(2) }], items).map(entry => entry.caption), ['Peça A', 'Peça B']);
+  assert.deepEqual(retailMediaCaptions([{ item_id: id(1) }, { item_id: id(1) }], items).map(entry => entry.caption), ['', ''], 'um produto só: o texto já diz qual é');
+});
+
 test('EXT com erro estruturado: o finalize recusa antes de qualquer efeito (o CORE fecha o turno para revisão)', async () => {
   const h = finalizeHarness({ status: 'error', actions: present });
   await assert.rejects(h.run(), /COMMERCIAL_DECISION_UNAVAILABLE/);
@@ -352,7 +407,7 @@ test('redação recebe há quantas horas foi o contato anterior e a regra de ret
     turn: { messages: [{ event_id: 'm9', text: 'Olá', received_at: at(0) }] },
     audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), cleanReplyText: text => text,
     servicesGeminiJson: async (context, label, input, schema, rules) => { calls.push({ input, rules }); return { value: { reply: 'Olá!' }, model: 'm', usage: {} }; },
-  }, { withRegion: false });
+  });
   const old = [{ direction: 'inbound', message_text: 'Quero com ametista escarlate', created_at: at(96) },
     { direction: 'outbound', sender_type: 'assistant', message_text: 'Vou verificar com a equipe.', created_at: at(95.9) },
     { id: 'm9', direction: 'inbound', message_text: 'Olá', created_at: at(0) }];
@@ -367,7 +422,7 @@ test('redação recebe há quantas horas foi o contato anterior e a regra de ret
 });
 
 test('conferência de fotos: 15 frases reais (revisão do Gemini) e casos anteriores', () => {
-  const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {});
   const claim = (text, opts = {}) => retailAuditReply(text, [], { photosSent: false, ...opts }).includes('PHOTO_CLAIM_WITHOUT_PHOTO');
   // Com foto saindo neste turno, nada é barrado.
   assert.equal(claim('Seguem as fotos logo abaixo para você ver a delicadeza do modelo.', { photosSent: true }), false);
@@ -401,7 +456,7 @@ test('conferência de fotos: 15 frases reais (revisão do Gemini) e casos anteri
 });
 
 test('plano de fotos permite promessa futura, mas não afirma envio concluído', () => {
-  const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {});
   const audit = text => retailAuditReply(text, [], { photosSent: false, photosPlanned: true });
   for (const text of ['Enviei a foto.', 'Mandei as fotos.', 'Segue a foto.', 'Já encaminhei as fotos.', 'Aqui estão as fotos.'])
     assert.deepEqual(audit(text), ['PHOTO_CLAIM_ALREADY_SENT'], text);
@@ -411,7 +466,7 @@ test('plano de fotos permite promessa futura, mas não afirma envio concluído',
 // Simulador Joyeria com Gemini real (01/12): com fotos aprovadas e planejadas, a redação anunciava o envio no gerúndio ou como
 // chegada iminente, a conferência reprovava as duas versões e a cliente ia para a equipe numa simples pergunta de preço.
 test('plano de fotos: gerúndio e chegada iminente passam; passado, "seguem" e "acima" continuam barrados (frases reais)', () => {
-  const { retailAuditReply, retailAuditHint } = loadCore(['retailAuditReply', 'retailAuditHint'], {}, { withRegion: false });
+  const { retailAuditReply, retailAuditHint } = loadCore(['retailAuditReply', 'retailAuditHint'], {});
   const audit = text => retailAuditReply(text, [], { photosSent: false, photosPlanned: true });
   for (const text of [
     'O par da Aliança Blend Essence 2 mm custa R$ 980,00. Estou enviando fotos para você conhecer melhor o modelo.',
@@ -452,7 +507,7 @@ test('finalização revisa afirmação prematura antes de tentar enviar fotos', 
 // Especialista (28/11): a frase aprovada não é mais colada ao fim da resposta. A IA recebe o compromisso e escreve com as
 // próprias palavras, no tom do tenant; a frase aprovada só entra no fim como rede de segurança, se a revisão não a mencionar.
 test('conferência da especialista: menção exigida com aviso, promessa recusada sem aviso', () => {
-  const { retailAuditReply } = loadCore(['retailAuditReply'], {}, { withRegion: false });
+  const { retailAuditReply } = loadCore(['retailAuditReply'], {});
   const audit = (text, specialistNotice, teamHandoff = false) => retailAuditReply(text, [], { specialistNotice, teamHandoff });
   assert.deepEqual(audit('O par sai por um ótimo valor.', true), ['SPECIALIST_CONTACT_MISSING']);
   assert.deepEqual(audit('Uma especialista da nossa equipe vai falar com você em seguida para cuidar dos detalhes.', true), []);
@@ -516,7 +571,7 @@ test('redação de varejo: contexto sem registros internos e regras de responder
     turn: { messages: [{ event_id: 'm9', text: 'Vocês entregam em Macaé?', received_at: new Date().toISOString() }] },
     audioHistoryText: row => row.message_text, tenantBusinessHoursStatus: () => ({ configured: false, is_open: false }), cleanReplyText: text => text,
     servicesGeminiJson: async (context, label, input, schema, rules) => { calls.push({ input, rules }); return { value: { reply: 'Sim.' }, model: 'm', usage: {} }; },
-  }, { withRegion: false });
+  });
   const history = [
     { direction: 'inbound', sender_type: 'contact', message_text: 'Quanto custa a Essence de 2mm?' },
     { direction: 'outbound', sender_type: 'assistant', message_text: 'O par custa R$ 980,00.' },

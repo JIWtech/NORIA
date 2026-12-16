@@ -35,6 +35,7 @@ function relatorio(textos, r, sessao) {
   const s = r.preparado?.semantic_intent || {};
   if (r.preparado?.semantic_failure) linhas.push('  [interpretação falhou] ' + r.preparado.semantic_failure);
   linhas.push('  [interpretação] intenção=' + s.primary_intent + ' confiança=' + s.confidence + ' decisão=' + s.customer_decision?.value
+    + ' insatisfação=' + (s.dissatisfaction?.present ? s.dissatisfaction.level || 'sem nível' : 'não') + ' fora_do_catálogo=' + (s.unlisted_request?.requested === true)
     + ' interesse=' + s.commercial_interest?.present + ' material=' + s.material_requested?.value
     + ' produtos=' + (s.products || []).map((p) => nomeDe(p.item_id) + '(' + p.role + ')').join('; '));
   const d = r.decidido?.commercial_decision || {};
