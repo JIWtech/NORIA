@@ -16,11 +16,12 @@ const GLOBAIS_DE_ENTRADA = Object.freeze(['helpers', 'ingressItem', 'inputJson',
 
 const cacheDeFonte = new Map();
 
-function carregarFonteDoMotor({ raiz, arquivo = 'n8n/sources/noria_core.js', sobrescritas = SOBRESCRITAS_PADRAO, globaisDeEntrada = GLOBAIS_DE_ENTRADA } = {}) {
+// SIM_MOTOR_ARQUIVO (caminho absoluto) simula outro código do motor, como o montado para publicar.
+function carregarFonteDoMotor({ raiz, arquivo = process.env.SIM_MOTOR_ARQUIVO || 'n8n/sources/noria_core.js', sobrescritas = SOBRESCRITAS_PADRAO, globaisDeEntrada = GLOBAIS_DE_ENTRADA } = {}) {
   const chave = [raiz, arquivo, sobrescritas.join(','), globaisDeEntrada.join(',')].join('|');
   if (cacheDeFonte.has(chave)) return cacheDeFonte.get(chave);
   const ts = require(path.join(raiz, 'app/node_modules/typescript'));
-  const codigo = fs.readFileSync(path.join(raiz, arquivo), 'utf8').replace(/\r\n/g, '\n');
+  const codigo = fs.readFileSync(path.resolve(raiz, arquivo), 'utf8').replace(/\r\n/g, '\n');
   const ast = ts.createSourceFile('motor.js', codigo, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const fora = new Set(sobrescritas);
   const entrada = new Set(globaisDeEntrada);

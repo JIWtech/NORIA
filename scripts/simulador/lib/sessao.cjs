@@ -106,7 +106,8 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
   function motor(entrada, turno, sink, exportacoes) {
     const texto = turno.messages.map((m) => m.text).join('\n');
     const globais = {
-      helpers: {}, ingressItem: {}, inputJson: entrada, noriaPhase: entrada.noria_phase || 'prepare', tenantSlug: tenant.slug, chatId: entrada.remoteJid,
+      // $json: o código compilado para o n8n lê a fase do nó na primeira linha.
+      $json: {}, helpers: {}, ingressItem: {}, inputJson: entrada, noriaPhase: entrada.noria_phase || 'prepare', tenantSlug: tenant.slug, chatId: entrada.remoteJid,
       from: { first_name: 'Cliente' }, firstName: 'Cliente', chat: { id: entrada.remoteJid }, message: {}, update: {},
       rawText: texto, originalTextOrCaption: '', displayMessageText: '', normalized: texto.toLowerCase().trim(),
       turn: turno, tenantBusinessRules: entrada.noria_client_policy || {},
@@ -131,7 +132,7 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
     };
     if (!turno.messages.some((m) => audios.has(m.id))) return instanciarMotor(motorFonte, globais, exportacoes);
     delete globais.transcribeTurnAudio;
-    Object.assign(globais, { helpers: { httpRequest: baixarAudio }, $json: {}, $binary: {},
+    Object.assign(globais, { helpers: { httpRequest: baixarAudio }, $binary: {},
       supabasePost: (endpoint, linha) => (endpoint === '/rest/v1/rpc/magia_merge_channel_event_raw' ? { applied: true } : banco.post(endpoint, linha)) });
     return instanciarMotor(carregarFonteDoMotor({ raiz, sobrescritas: SEM_TRANSCRICAO_SIMULADA }), globais, exportacoes,
       { exigir: [...SEM_TRANSCRICAO_SIMULADA, ...GLOBAIS_DE_ENTRADA] });
