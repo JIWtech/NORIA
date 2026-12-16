@@ -352,6 +352,20 @@ function formatarAviso(tipo, dados = {}) {
       texto = '⏸️ O vigia não investigou porque não há nenhuma marca no-ar/* no repositório. Rode o arranque das marcas (ops/vigia/README.md) para registrar o que está no ar.';
       break;
     }
+    case 'fora_do_dev': {
+      const nomes = (Array.isArray(d.nomes) ? d.nomes : []).map((nome) => `• ${sanitizarLivre(nome)}`);
+      texto = [
+        '⚠️ O que está no ar no n8n não bate com o código do dev:',
+        ...nomes,
+        'Não investigo erros deles até o dev no GitHub ter o mesmo código. Quando tiver, volto sozinho.',
+      ].join('\n');
+      break;
+    }
+    case 'sincronizacao_falhou': {
+      const detalhe = d.detalhe ? ` (${sanitizarLivre(d.detalhe)})` : '';
+      texto = `⚠️ Não consegui comparar o que está no ar com o dev${detalhe}. Não investigo nada até conseguir; tento de novo na próxima rodada.`;
+      break;
+    }
     case 'branch_divergente': {
       const alvo = d.tenant ? ` (${d.tenant})` : '';
       const esperado = d.esperado ? ` esperado ${d.esperado}` : '';

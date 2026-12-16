@@ -413,6 +413,63 @@ function montarFichaSegura({ montarFichaFn, repoDir, tenant, marcasMapa, aoLog, 
   }
 }
 
+const UM_DIA_MS = 24 * 60 * 60 * 1000;
+
+// Registra o aviso da chave e diz se ele já pode sair de novo (no máximo um por dia).
+async function podeAvisarHoje({ estadoArquivo, estadoMod, chave, instante }) {
+  let avisar = false;
+  await estadoMod.atualizarEstado(estadoArquivo, (est) => {
+    const avisos = (est.avisosDiarios ||= {});
+    for (const [nome, em] of Object.entries(avisos)) {
+      if (instante.getTime() - Date.parse(em) >= UM_DIA_MS) delete avisos[nome];
+    }
+    if (avisos[chave]) return;
+    avisos[chave] = instante.toISOString();
+    avisar = true;
+  });
+  return avisar;
+}
+
+// Alinha as marcas com o que está no ar; devolve se a rodada pode investigar e quantos avisos saíram.
+async function sincronizarMarcas({ deps, modulos, instante, aoLog, segredos }) {
+  if (typeof deps.sincronizar !== 'function') return { ok: true, avisos: 0 };
+
+  let anterior = null;
+  await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
+    anterior = est.sincronizacao || null;
+  });
+
+  let resultado;
+  try {
+    resultado = await deps.sincronizar(anterior);
+  } catch (erro) {
+    const detalhe = ocultarSegredos(erro?.message || String(erro), segredos).replace(/\s+/g, ' ').slice(0, 300);
+    aoLog(`[vigia] sincronização com o que está no ar falhou; rodada sem investigações: ${detalhe}`);
+    const avisar = await podeAvisarHoje({
+      estadoArquivo: deps.estadoArquivo, estadoMod: modulos.estado, chave: 'sincronizacao_falhou', instante,
+    });
+    if (avisar) {
+      await deps.whatsapp.enviarTexto(deps.grupoJid, modulos.relatorio.formatarAviso('sincronizacao_falhou', { detalhe }));
+    }
+    return { ok: false, avisos: avisar ? 1 : 0 };
+  }
+
+  const ids = resultado.divergentes.map((d) => d.workflowId);
+  const avisados = anterior?.avisados || [];
+  const temNovo = ids.some((id) => !avisados.includes(id));
+  if (temNovo) {
+    await deps.whatsapp.enviarTexto(
+      deps.grupoJid,
+      modulos.relatorio.formatarAviso('fora_do_dev', { nomes: resultado.divergentes.map((d) => d.nome) }),
+    );
+  }
+  // Só depois do envio: se o WhatsApp falhar, o aviso volta na rodada seguinte.
+  await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
+    est.sincronizacao = { chave: resultado.chave, divergentes: resultado.divergentes, avisados: ids };
+  });
+  return { ok: true, avisos: temNovo ? 1 : 0 };
+}
+
 // Executa um ciclo completo de checagem do vigia respeitando trava, limites e tetos.
 async function executarChecagem(deps) {
   validarDependencias(deps);
@@ -531,9 +588,10 @@ async function executarChecagem(deps) {
     });
 
     let investigados = 0;
-    let avisos = 0;
+    const sincronia = await sincronizarMarcas({ deps, modulos, instante: instanteColeta, aoLog, segredos });
+    let avisos = sincronia.avisos;
 
-    if (fila.length > 0) {
+    if (fila.length > 0 && sincronia.ok) {
       const marcasMapa = lerMarcasDisponiveis(deps, modulos.marcas);
       const semNenhumaMarca =
         Object.keys(marcasMapa).length === 0 && typeof deps.resolverBase !== 'function';
@@ -544,6 +602,8 @@ async function executarChecagem(deps) {
         let avisarAgora = false;
         await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
           const ultimo = Date.parse(est.avisoSemMarcasEm || '') || 0;
+          // Com a sincronização ligada, o grupo já soube quais workflows estão fora do dev.
+          if (typeof deps.sincronizar === 'function') return;
           if (instanteColeta.getTime() - ultimo >= 24 * 60 * 60 * 1000) {
             est.avisoSemMarcasEm = instanteColeta.toISOString();
             avisarAgora = true;
@@ -554,7 +614,6 @@ async function executarChecagem(deps) {
           avisos += 1;
         }
       } else {
-        const limite = Math.min(fila.length, maxInvestigacoes);
         const montarFichaFn =
           typeof deps.montarFicha === 'function'
             ? deps.montarFicha
@@ -563,8 +622,10 @@ async function executarChecagem(deps) {
               : fichaTenantPadrao.montarFicha;
         const repoRaizFicha = deps.repoDir || RAIZ_REPO_PADRAO;
 
-        for (let indice = 0; indice < limite; indice += 1) {
-          const item = fila[indice];
+        // Caso sem marca não conta: os que têm base seguem na mesma rodada.
+        let tentativas = 0;
+        for (const item of fila) {
+          if (tentativas >= maxInvestigacoes) break;
           const ehInfraestrutura = item.tenant === null || item.tenant === undefined;
           const nomeAlvo = ehInfraestrutura ? 'infraestrutura' : item.tenant;
 
@@ -587,8 +648,10 @@ async function executarChecagem(deps) {
             break;
           }
 
-          const branchNome = gerarNomeBranch(instanteColeta, indice + 1);
-          const workflowId = extrairWorkflowId(item);
+          const branchNome = gerarNomeBranch(instanteColeta, tentativas + 1);
+          const workflowId =
+            extrairWorkflowId(item) ||
+            (!ehInfraestrutura && typeof deps.workflowDoTenant === 'function' ? deps.workflowDoTenant(item.tenant) : null);
           const lerMarcaFn = deps.git || deps.marcas?.lerMarca ? modulos.marcas.lerMarca : null;
           const base =
             typeof deps.resolverBase === 'function'
@@ -602,6 +665,13 @@ async function executarChecagem(deps) {
 
           // Nunca cai em HEAD: sem marca válida para a base, avisa e segue para o próximo caso.
           if (typeof base !== 'string' || !base.trim()) {
+            const avisar = await podeAvisarHoje({
+              estadoArquivo: deps.estadoArquivo,
+              estadoMod: modulos.estado,
+              chave: `sem_marca:${workflowId || 'geral'}`,
+              instante: instanteColeta,
+            });
+            if (!avisar) continue;
             const detalheBase = workflowId
               ? `Marca no-ar/${workflowId} não encontrada no repositório`
               : 'Nenhuma marca no-ar/* com data válida para definir a base';
@@ -614,6 +684,7 @@ async function executarChecagem(deps) {
             avisos += 1;
             continue;
           }
+          tentativas += 1;
 
           let worktreeInfo = null;
           let pacoteInfo = null;

@@ -120,7 +120,7 @@ git config user.email "vigia@noria.local"
 npm --prefix /dados/repo/app ci
 ```
 
-> **Nota sobre `n8n/workflows/`:** os exports `n8n/workflows/*--<id>.json` são ignorados pelo git e servem de molde para `scripts/build_noria_workflows.cjs`. Após o clone novo em `/dados/repo`, copie os arquivos atuais de `n8n/workflows/` para `/dados/repo/n8n/workflows/` antes do passo de arranque.
+> **Nota sobre `n8n/workflows/`:** os exports `n8n/workflows/*--<id>.json` são ignorados pelo git e servem de molde para `scripts/build_noria_workflows.cjs`. Após o clone novo em `/dados/repo`, a primeira rodada do serviço baixa do n8n a versão ativa de cada um (seção 6). Não é preciso copiar nada.
 >
 > **Sem o clone inicial:** se o serviço subir antes do clone existir em `/dados/repo` (sem `/dados/repo/.git`), o processo não derruba o contêiner: o vigia apenas pula cada rodada agendada com log claro até o repositório estar clonado.
 
@@ -140,9 +140,20 @@ Requisições com token errado recebem `404`. Mensagens de outros grupos, `fromM
 
 ---
 
-## 6. Arranque das marcas (`no-ar/<workflowId>`)
+## 6. Marcas do que está no ar (`no-ar/<workflowId>`)
 
-Antes de deixar o vigia publicar automaticamente, crie as marcas iniciais que ligam cada workflow ativo no n8n ao commit do `HEAD` em `/dados/repo`:
+As marcas são automáticas. Antes de investigar, cada rodada (`lib/sincronizacao.cjs`):
+
+1. Puxa o `dev` do GitHub e avança o clone.
+2. Baixa do n8n a versão ativa de cada workflow (só `GET`) e atualiza os moldes em `n8n/workflows/`.
+3. Procura o commit que gera exatamente o que está no ar: primeiro o `dev` atual, depois as marcas existentes e os últimos 40 commits que mexeram em workflows. Se nada mudou desde a rodada anterior, pula esta etapa.
+4. Move as marcas (só no clone). Workflow que não bate com nenhum commit perde a marca, não é investigado e gera um aviso único no grupo. Quando o `dev` recebe o mesmo código, a marca volta sozinha.
+
+**Regra para a equipe:** publicou no n8n por fora do vigia, envie o mesmo código para o `dev`.
+
+Erros de um tenant usam a marca do workflow dele (motor próprio ou CORE). Se a sincronização falhar, a rodada não investiga, os casos ficam na fila e o grupo recebe no máximo um aviso por dia.
+
+Para conferir à mão só contra o `HEAD` (o `--aplicar` não é mais necessário):
 
 1. **Simulação (não altera nada, só `GET` no n8n e build em diretório temporário):**
 

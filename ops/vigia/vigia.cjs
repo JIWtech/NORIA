@@ -21,7 +21,10 @@ const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
 const { montarChamada, investigar } = require('./lib/investigador.cjs');
 const { prepararWorktree: prepararWorktreeBuild } = require('./lib/worktree.cjs');
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
-const { comTravaGitSync } = require('./lib/trava_git.cjs');
+const { comTravaGitSync, serializarGit } = require('./lib/trava_git.cjs');
+const { sincronizarNoAr, workflowDoTenant } = require('./lib/sincronizacao.cjs');
+const { criarClienteN8nLeitura } = require('./arranque_marcas.cjs');
+const { rodarPadrao } = require('./lib/publicacao.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
@@ -307,6 +310,17 @@ function montarDependencias(env = process.env, opcoes = {}) {
     }),
     grupoJid,
     git,
+    // Antes de investigar: puxa o dev, lê o que está no ar e move as marcas no-ar/*.
+    sincronizar: (anterior) => sincronizarNoAr({
+      repoDir,
+      worktreesDir,
+      env,
+      n8n: criarClienteN8nLeitura({ baseUrl: n8nBaseUrl, chave: n8nApiKey }),
+      rodar: serializarGit(rodarPadrao, travaGitArquivo),
+      anterior,
+      aoLog: (msg) => aoLog(ocultarSegredos(msg, segredos)),
+    }),
+    workflowDoTenant: (slug) => workflowDoTenant(repoDir, slug),
     simuladorDir,
     tetoExecucaoUsd,
     tetoDiaUsd,
