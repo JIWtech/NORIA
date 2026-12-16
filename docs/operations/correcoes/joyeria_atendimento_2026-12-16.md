@@ -44,7 +44,28 @@ Sem a proposta de prompt e vitrine, a cobrança de valores pede desculpas e pass
 - Cada caso rodou uma vez (o de "Marcante", duas); o Gemini varia entre execuções.
 - Os modelos da vitrine e a ordem foram escolhidos aqui para variar estilo e preço. A loja precisa confirmar a lista.
 - O código da vitrine só age depois de aplicar a proposta SQL.
-- A lentidão de `magia_turn_suppression_status` (erros 500 e timeouts) não foi tratada: exige mudança no banco de todos os tenants.
+- Os erros 500 continuam em produção até a migração da seção abaixo ser aplicada.
+
+## Fotos sem citar o modelo (segunda rodada)
+
+Cenários em `clients/joyeria/simulador/cenarios_fotos_sem_modelo.json`. Aprovados: delicada, grossa, com detalhe, mais barata, mais
+cara, até um valor, abaixo do menor preço, "tem outros modelos?" e conversa solta. O que a rodada revelou e foi corrigido:
+
+- "Gosto de coisa moderna" listava modelos sem foto. Agora cada modelo que combina vai com foto, uma vez por sessão.
+- "Vou casar em março" mandava mais fotos sem avisar, e "vi o anúncio" abria a vitrine. Comentário solto abre a vitrine no máximo
+  uma vez, e só com interesse de compra.
+- "A mais barata" era respondida só com a vitrine. Novo campo `price_preference`: a EXT consulta o catálogo inteiro do tenant.
+
+## Erros 500 (todos os tenants)
+
+De 15/12 17h a 16/12 17h (UTC): 10 erros 500 em 603 chamadas, todos em `magia_turn_suppression_status`, com 10 cancelamentos pelo
+limite de 8 s do banco. A função auxiliar `magia_turn_control_evidence` compara `c.id::text` sem filtro de tenant e percorre
+`channel_events` inteira (67 mil linhas) a cada mensagem. A mesma busca levou 4.724 ms assim e 52 ms pelo índice; piora conforme a tabela cresce.
+
+A correção já existe desde 03/12 e não foi aplicada:
+[`20261203190000_turn_suppression_status_performance.sql`](../../../supabase/migrations/20261203190000_turn_suppression_status_performance.sql).
+Conferido em 16/12: as duas funções em produção são idênticas (md5 do corpo) à base da migração, e os 7 testes de equivalência e
+isolamento passam. O rollback está no fim do arquivo. Falta a autorização para aplicar.
 
 ## Para colocar no ar (com autorização)
 
