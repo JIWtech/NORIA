@@ -1,0 +1,11 @@
+{
+  "audio_valores": ["[áudio] Oi, boa tarde! Eu queria saber os valores das alianças e ver umas fotos, por favor."],
+  "audio_estilo": ["[áudio] Então, eu queria uma aliança mais fininha, bem delicada, tem como me mostrar?"],
+  "audio_irritado": {
+    "historico": [
+      ["cliente", "Boa tarde, quais os valores das alianças?", 2],
+      ["empresa", "Olá! Para eu preparar a melhor opção, me diga a numeração de vocês e a data do casamento.", 1.9]
+    ],
+    "turnos": ["[áudio: irritado e impaciente] Eu já perguntei o valor e vocês não me respondem! Eu só quero saber quanto custa, gente."]
+  }
+}

@@ -3,11 +3,13 @@
 // Diferença do simulador antigo: o catálogo vem da cópia do que está no ar, não dos arquivos de proposta do repositório,
 // e o motor entra inteiro (menos o que o simulador substitui), não por uma lista fixa de funções.
 
+const { prepararAudios } = require('../lib/audio.cjs');
+
 const TABELAS_DA_COPIA = { tenant_settings: 'tenant_id,settings', channels: 'tenant_id,type,status,external_id,config',
   product_catalog_items: '*', product_catalog_item_images: '*', product_catalog_assets: '*', follow_up_policies: '*' };
 
 async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
-  const { turno, ultimoEvento, atuais } = sessao.novoTurno(chatId, textos, { nome: 'Cliente Teste' });
+  const { turno, ultimoEvento, atuais } = sessao.novoTurno(chatId, await prepararAudios(sessao, textos), { nome: 'Cliente Teste' });
   const settings = sessao.settings();
   const politica = rota.noria_client_policy || settings.noria_client_policy;
   if (!politica) throw new Error('SIM_VAREJO_SEM_POLITICA');
@@ -25,13 +27,14 @@ async function rodarTurno({ sessao, rota, arquivoExt, chatId, textos }) {
   const antes = sessao.enviados.length;
   const chamadasAntes = sessao.chamadas.length;
   const resultado = await sessao.motor(decidido, turno, sink, fases).runRetailTurnFinalize(context, pipeline, historico, { raw_payload: {} }, { lockedByHuman: false });
-  return { preparado, decidido, resultado, sink, enviados: sessao.enviados.slice(antes), chamadas: sessao.chamadas.slice(chamadasAntes) };
+  return { preparado, decidido, resultado, sink, transcricoes: Object.values(turno.audio_transcriptions || {}).map((a) => a.text), enviados: sessao.enviados.slice(antes), chamadas: sessao.chamadas.slice(chamadasAntes) };
 }
 
 function relatorio(textos, r, sessao) {
   const itens = sessao.copia.tabelas.product_catalog_items || [];
   const nomeDe = (id) => itens.find((item) => item.id === id)?.name || id;
   const linhas = ['CLIENTE: ' + textos.join(' | ')];
+  for (const texto of r.transcricoes || []) linhas.push('  [transcrição] ' + texto);
   const s = r.preparado?.semantic_intent || {};
   if (r.preparado?.semantic_failure) linhas.push('  [interpretação falhou] ' + r.preparado.semantic_failure);
   linhas.push('  [interpretação] intenção=' + s.primary_intent + ' confiança=' + s.confidence + ' decisão=' + s.customer_decision?.value

@@ -5,7 +5,7 @@
 const crypto = require('node:crypto');
 const { criarBancoMemoria } = require('./banco_memoria.cjs');
 const { criarFonteDaCopia } = require('./fonte_dados.cjs');
-const { carregarFonteDoMotor, instanciarMotor, criarExecutorExt, carregarCodigoExt } = require('./motor.cjs');
+const { SOBRESCRITAS_PADRAO, GLOBAIS_DE_ENTRADA, carregarFonteDoMotor, instanciarMotor, criarExecutorExt, carregarCodigoExt } = require('./motor.cjs');
 
 const ORIGEM_SUPABASE = 'https://simulador.supabase.co';
 const ORIGEM_EVOLUTION = 'https://evolution.simulador';
@@ -44,6 +44,14 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
   const enviados = [];
   const chamadas = [];
   const motorFonte = carregarFonteDoMotor({ raiz });
+  const audios = new Map();
+  // Turno com áudio usa a transcrição do motor real: arquivo vindo da Evolution simulada e gravação só em memória.
+  const SEM_TRANSCRICAO_SIMULADA = SOBRESCRITAS_PADRAO.filter((nome) => nome !== 'transcribeTurnAudio');
+  const baixarAudio = async ({ url, body }) => {
+    const audio = audios.get(body?.message?.key?.id);
+    if (!String(url).startsWith(ORIGEM_EVOLUTION + '/chat/getBase64FromMediaMessage/') || !audio) throw new Error('SIM_AUDIO_NAO_ENCONTRADO');
+    return audio;
+  };
 
   const envDoMotor = (nome, padrao = '') => {
     const fixo = { SUPABASE_URL: ORIGEM_SUPABASE, SUPABASE_SERVICE_ROLE_KEY: 'simulador', GEMINI_API_KEY: 'via-simulador' };
@@ -73,12 +81,16 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
 
   // Mensagens do lote como eventos de entrada e o turno reivindicado na fila, como o despachante faz em produção.
   function novoTurno(chatId, textos, { nome = 'Cliente' } = {}) {
-    const mensagens = textos.map((texto, i) => {
+    const mensagens = textos.map((item, i) => {
+      // Áudio (lib/audio.cjs) chega ao motor como em produção: "[audio]" no texto e o arquivo na Evolution.
+      const texto = item?.audio ? '[audio]' : item;
+      const raw = { content_type: item?.audio ? 'audio' : 'text' };
       const criado = new Date(Date.now() + i * 1000).toISOString();
       const id = crypto.randomUUID();
       banco.inserir('channel_events', { id, tenant_id: tenant.id, tenant_slug: tenant.slug, channel_type: 'whatsapp', external_conversation_id: chatId,
-        external_message_id: 'SIM' + id.slice(0, 8), direction: 'inbound', sender_type: 'contact', message_text: texto, created_at: criado, ai_provider: null });
-      return { event_id: id, id: 'SIM' + id.slice(0, 8), text: texto, name: nome, received_at: criado, raw: { content_type: 'text' } };
+        external_message_id: 'SIM' + id.slice(0, 8), direction: 'inbound', sender_type: 'contact', message_text: texto, raw_payload: raw, created_at: criado, ai_provider: null });
+      if (item?.audio) audios.set('SIM' + id.slice(0, 8), item.audio);
+      return { event_id: id, id: 'SIM' + id.slice(0, 8), text: texto, name: nome, received_at: criado, raw: { ...raw } };
     });
     const token = crypto.randomUUID();
     const turno = { claimed: true, contract: 'noria_turn_lifecycle_v1', tenant_slug: tenant.slug, instance: instancia, token, boundary_id: 'initial', messages: mensagens };
@@ -117,7 +129,12 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
       usageGate: () => ({ allowed: true }),
       markUsage: () => {},
     };
-    return instanciarMotor(motorFonte, globais, exportacoes);
+    if (!turno.messages.some((m) => audios.has(m.id))) return instanciarMotor(motorFonte, globais, exportacoes);
+    delete globais.transcribeTurnAudio;
+    Object.assign(globais, { helpers: { httpRequest: baixarAudio }, $json: {}, $binary: {},
+      supabasePost: (endpoint, linha) => (endpoint === '/rest/v1/rpc/magia_merge_channel_event_raw' ? { applied: true } : banco.post(endpoint, linha)) });
+    return instanciarMotor(carregarFonteDoMotor({ raiz, sobrescritas: SEM_TRANSCRICAO_SIMULADA }), globais, exportacoes,
+      { exigir: [...SEM_TRANSCRICAO_SIMULADA, ...GLOBAIS_DE_ENTRADA] });
   }
 
   const lerParaExt = (url) => banco.get(url);
