@@ -14,18 +14,11 @@ const { resolverCaminhos } = require('./lib/caminhos.cjs');
 const { comTravaGitSync } = require('./lib/trava_git.cjs');
 const { coletarSegredos } = require('./lib/sanitizar.cjs');
 const { lerAutorizados, motivoIgnorada } = require('./lib/whatsapp.cjs');
+const { recolherMensagens } = require('./lib/mensagens_abertas.cjs');
 
 const PREFIXO_WEBHOOK = '/webhook/';
 const MAX_BYTES_PADRAO = 1024 * 1024;
-
-const MOTIVOS_RECUSA = Object.freeze({
-  inexistente: 'código inexistente',
-  vencido: 'código vencido (mais de 24 h)',
-  usado: 'código já utilizado',
-  desatualizado: 'correção desatualizada',
-  fora_de_ordem: 'existe correção mais antiga pendente ou em publicação',
-  em_ajuste: 'a correção está em ajuste; aguarde o relatório novo',
-});
+const MAX_IDS_LEMBRADOS = 500;
 
 function tokensIguais(recebido, esperado) {
   if (typeof recebido !== 'string' || typeof esperado !== 'string') return false;
@@ -177,22 +170,25 @@ function criarServidor({ token, aoComando, maxBytes = MAX_BYTES_PADRAO, aoErro }
   return servidor;
 }
 
-function formatarAvisoSeguro(formatarAvisoFn, tipo, dados, segredos) {
-  let texto;
-  try {
-    texto = formatarAvisoFn(tipo, dados);
-  } catch (erro) {
-    // Fallback defensivo caso relatorio.cjs pré-R1-C não reconheça falha_publicacao.
-    if (tipo === 'falha_publicacao') {
-      const codigo = dados.codigo ? ` ${dados.codigo}` : '';
-      const etapa = dados.etapa ? ` na etapa ${dados.etapa}` : '';
-      const detalhe = dados.detalhe ? `: ${dados.detalhe}` : '';
-      texto = `❌ Falha na publicação da correção${codigo}${etapa}${detalhe}.`;
-    } else {
-      throw erro;
-    }
-  }
-  return ocultarSegredos(texto, segredos);
+// O WhatsApp às vezes entrega a mesma mensagem duas vezes: devolve true só na primeira.
+function criarFiltroDeRepetidas(maximo = MAX_IDS_LEMBRADOS) {
+  const vistos = new Set();
+  return (id) => {
+    if (typeof id !== 'string' || !id) return true;
+    if (vistos.has(id)) return false;
+    vistos.add(id);
+    if (vistos.size > maximo) vistos.delete(vistos.values().next().value);
+    return true;
+  };
+}
+
+// Linha do log com o que saiu da mensagem do grupo: etapa, motivo cru, versões e como voltar atrás.
+function descreverPublicacao(codigo, { etapa, detalhe, antes, depois, rollback } = {}) {
+  const partes = { etapa, detalhe, antes, depois, rollback };
+  const texto = Object.entries(partes)
+    .filter(([, valor]) => valor !== undefined && valor !== null && valor !== '')
+    .map(([nome, valor]) => `${nome}: ${typeof valor === 'string' ? valor : JSON.stringify(valor)}`);
+  return `[publicador] ${codigo} — ${texto.join('; ') || 'sem detalhe'}`;
 }
 
 // Monta o processador de eventos recebidos no webhook usando as interfaces da Tarefa 8 e R1.
@@ -245,16 +241,16 @@ function criarProcessadorComandos(deps = {}) {
     return atualizarEstadoFn(estadoArquivo, fn);
   }
 
+  // Nomes do cadastro guardados pela checagem; lidos junto com cada decisão.
+  let nomesClientes = {};
+
   async function enviarAviso(tipo, dados) {
-    const dadosLimpos = {
-      ...dados,
-      ...(dados.detalhe !== undefined ? { detalhe: ocultarSegredos(dados.detalhe, segredos) } : {}),
-    };
-    const mensagem = formatarAvisoSeguro(formatarAvisoFn, tipo, dadosLimpos, segredos);
-    await whatsapp.enviarTexto(grupoJid, mensagem);
+    const mensagem = formatarAvisoFn(tipo, { agora: agora(), nomesClientes, ...dados });
+    await whatsapp.enviarTexto(grupoJid, ocultarSegredos(mensagem, segredos));
   }
 
   const temConversador = Boolean(conversador && typeof conversador.receber === 'function');
+  const primeiraVez = criarFiltroDeRepetidas();
 
   async function processarPayload(payload) {
     const mensagem = lerMensagemFn(payload, { grupoJid, autorizados, roboIds });
@@ -263,48 +259,68 @@ function criarProcessadorComandos(deps = {}) {
       if (motivo) aoLog(`[conversa] mensagem ignorada: ${motivo}`);
       return { ignorado: true };
     }
+    if (!primeiraVez(payload?.data?.key?.id)) {
+      aoLog('[publicador] mensagem repetida pelo WhatsApp; já atendida');
+      return { ignorado: true };
+    }
     if (mensagem.tipo === 'conversa') {
       // Sem conversador (CLI do publicador, ou conversa desligada) a conversa é ignorada.
-      if (!conversador || typeof conversador.receber !== 'function') return { ignorado: true };
+      if (!temConversador) return { ignorado: true };
       await conversador.receber(mensagem);
       return { conversa: true };
     }
     if (mensagem.tipo !== 'comando') return { ignorado: true };
-    // O aprovador registrado continua sendo o número.
-    const comando = { codigo: mensagem.codigo, acao: mensagem.acao, autor: mensagem.autor };
+    // O aprovador registrado continua sendo o número; o nome só aparece no aviso.
+    return executarComando({
+      codigo: mensagem.codigo, acao: mensagem.acao, autor: mensagem.autor, autorNome: mensagem.autorNome,
+    });
+  }
 
+  // Quem mandou o comando sempre recebe uma resposta, mesmo quando algo quebra fora do previsto.
+  async function executarComando(comando) {
+    const andamento = { publicando: false, correcao: null };
+    try {
+      const decisao = await decidir(comando);
+      andamento.correcao = decisao?.correcao ?? null;
+      if (!decisao?.ok || comando.acao === 'recusar') return await responderDecisao(comando, decisao);
+      andamento.publicando = true;
+      return await publicarAprovada(comando, decisao.correcao);
+    } catch (erro) {
+      await enviarAviso('comando_falhou', {
+        codigo: comando.codigo, tenant: andamento.correcao?.tenant, incerto: andamento.publicando,
+      });
+      throw erro;
+    }
+  }
+
+  async function decidir({ codigo, acao }) {
     let decisao;
     await mutarEstado((estado) => {
-      decisao = decidirCorrecaoFn(estado, {
-        codigo: comando.codigo,
-        acao: comando.acao,
-        agora: agora(),
-      });
+      nomesClientes = estado.nomesTenants || {};
+      decisao = decidirCorrecaoFn(estado, { codigo, acao, agora: agora() });
     });
+    return decisao;
+  }
 
-    if (!decisao || !decisao.ok) {
-      const motivoCodigo = decisao?.motivo || 'inexistente';
-      await enviarAviso('recusado', {
-        codigo: comando.codigo,
-        autor: comando.autor,
-        motivo: MOTIVOS_RECUSA[motivoCodigo] || motivoCodigo,
-      });
-      return { ok: false, motivo: motivoCodigo };
-    }
+  // Responde o que não vira publicação: recusa pedida pela equipe ou código que não dá para publicar.
+  async function responderDecisao(comando, decisao) {
+    const motivo = decisao?.ok ? 'manual' : decisao?.motivo || 'inexistente';
+    await enviarAviso('recusado', {
+      codigo: comando.codigo,
+      autor: comando.autor,
+      tenant: decisao?.correcao?.tenant,
+      motivo,
+      publicando: decisao?.publicando === true,
+      naFrente: decisao?.naFrente,
+    });
+    return decisao?.ok ? { ok: true, acao: 'recusar', codigo: comando.codigo } : { ok: false, motivo };
+  }
 
-    if (comando.acao === 'recusar') {
-      await enviarAviso('recusado', {
-        codigo: comando.codigo,
-        autor: comando.autor,
-        motivo: 'recusada manualmente',
-      });
-      return { ok: true, acao: 'recusar', codigo: comando.codigo };
-    }
-
+  async function publicarAprovada(comando, correcao) {
     // Publicação roda fora da trava do estado para não bloquear o vigia.
     let resultado;
     try {
-      resultado = await publicarCorrecaoFn(decisao.correcao, {
+      resultado = await publicarCorrecaoFn(correcao, {
         ...depsPublicacao,
         aprovador: comando.autor,
         agora,
@@ -322,12 +338,13 @@ function criarProcessadorComandos(deps = {}) {
     // Decisão R1: com apply feito, status é sempre 'publicada' e marcarDesatualizadas sempre roda.
     const foiPublicado = Boolean(resultado?.publicado ?? resultado?.ok);
     const foiIntegrado = Boolean(resultado?.integrado ?? resultado?.ok);
-    const workflowsPublicados = resultado?.workflowsPublicados || decisao.correcao.workflows || [];
+    const workflowsPublicados = resultado?.workflowsPublicados || correcao.workflows || [];
+    aoLog(ocultarSegredos(descreverPublicacao(correcao.codigo, resultado), segredos));
 
     let desatualizadas = [];
     await mutarEstado((estado) => {
       concluirPublicacaoFn(estado, {
-        codigo: decisao.correcao.codigo,
+        codigo: correcao.codigo,
         ok: foiPublicado,
         etapa: resultado?.etapa ?? null,
         agora: agora(),
@@ -337,42 +354,21 @@ function criarProcessadorComandos(deps = {}) {
       }
     });
 
+    const dados = {
+      codigo: correcao.codigo,
+      tenant: correcao.tenant,
+      autor: comando.autor,
+      autorNome: comando.autorNome,
+      desatualizadas,
+    };
     if (foiPublicado && foiIntegrado) {
-      await enviarAviso('publicado', {
-        codigo: decisao.correcao.codigo,
-        tenant: decisao.correcao.tenant,
-        autor: comando.autor,
-        antes: resultado.antes,
-        depois: resultado.depois,
-        workflows: workflowsPublicados,
-        rollback: resultado.rollback,
-        desatualizadas,
-      });
+      await enviarAviso('publicado', dados);
     } else if (foiPublicado && resultado?.etapa === 'conflito_dev') {
       // Conflito no dev só gera o aviso conflito_dev (já publicado no n8n).
-      await enviarAviso('conflito_dev', {
-        codigo: decisao.correcao.codigo,
-        tenant: decisao.correcao.tenant,
-        branch: decisao.correcao.branch,
-        autor: comando.autor,
-        antes: resultado.antes,
-        depois: resultado.depois,
-        workflows: workflowsPublicados,
-        rollback: resultado.rollback,
-        desatualizadas,
-      });
+      await enviarAviso('conflito_dev', { ...dados, branch: correcao.branch });
     } else {
       await enviarAviso('falha_publicacao', {
-        codigo: decisao.correcao.codigo,
-        tenant: decisao.correcao.tenant,
-        autor: comando.autor,
-        etapa: resultado?.etapa || 'desconhecida',
-        detalhe: resultado?.detalhe || '',
-        publicado: foiPublicado,
-        antes: resultado?.antes,
-        depois: resultado?.depois,
-        rollback: resultado?.rollback,
-        desatualizadas,
+        ...dados, etapa: resultado?.etapa || 'desconhecida', publicado: foiPublicado,
       });
     }
 
@@ -412,7 +408,7 @@ async function recuperarPublicacoesInterrompidas({
     for (const correcao of estado.correcoes || []) {
       if (correcao.status !== 'aprovada') continue;
       estadoMod.concluirPublicacao(estado, { codigo: correcao.codigo, ok: false, etapa: 'interrompida', agora: agora() });
-      presas.push({ codigo: correcao.codigo, tenant: correcao.tenant, workflows: correcao.workflows || [] });
+      presas.push({ codigo: correcao.codigo, tenant: correcao.tenant, nomesClientes: estado.nomesTenants });
     }
   }, travaArquivo ? { travaArquivo } : {});
 
@@ -440,6 +436,28 @@ async function recuperarAjustesInterrompidos({
     await whatsapp.enviarTexto(grupoJid, formatarAvisoFn('ajuste_interrompido', { codigos: liberadas }));
   }
   return liberadas;
+}
+
+// Mensagens que o reinício deixou sem resposta: um pedido só para mandarem de novo, citando a última.
+async function recuperarConversasInterrompidas({
+  estadoArquivo,
+  travaArquivo,
+  grupoJid,
+  whatsapp,
+  agora = () => new Date(),
+  estadoMod = require('./lib/estado.cjs'),
+  formatarAvisoFn = require('./lib/relatorio.cjs').formatarAviso,
+} = {}) {
+  let abertas = [];
+  await estadoMod.atualizarEstado(estadoArquivo, (estado) => {
+    abertas = recolherMensagens(estado, agora());
+  }, travaArquivo ? { travaArquivo } : {});
+  if (abertas.length > 0) {
+    const { msgId, texto } = abertas[abertas.length - 1];
+    const aviso = formatarAvisoFn('conversa_interrompida', { quantas: abertas.length });
+    await whatsapp.enviarTexto(grupoJid, aviso, { citar: { id: msgId, texto } });
+  }
+  return abertas.map(({ msgId }) => msgId);
 }
 
 function exigirEnv(env, nome) {
@@ -499,22 +517,22 @@ function carregarConfiguracaoPublicador(env = process.env) {
 // Monta clientes reais e o processador de comandos; usado pelo CLI e pelo servico.cjs.
 // `criarConversadorFn(whatsapp)` liga a conversa com a IA; sem ela, as conversas são ignoradas.
 function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}) {
-  const { criarClienteEvolution, comRegistroDeEnvios } = require('./lib/whatsapp.cjs');
+  const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
+  const { criarMensageiro } = require('./lib/caixa_saida.cjs');
   const estado = require('./lib/estado.cjs');
   const aoLog = (msg) => console.log(ocultarSegredos(msg, config.segredos));
-  const whatsapp = comRegistroDeEnvios(
-    criarClienteEvolution({
+  const whatsapp = criarMensageiro({
+    cliente: criarClienteEvolution({
       baseUrl: config.evolutionBaseUrl,
       chave: config.evolutionApiKey,
       instancia: config.evolutionInstancia,
     }),
-    (envio) => estado.atualizarEstado(
-      config.estadoArquivo,
-      (e) => estado.registrarMensagemRobo(e, { ...envio, agora: new Date() }),
-      config.travaArquivo ? { travaArquivo: config.travaArquivo } : {},
+    atualizar: (fn) => estado.atualizarEstado(
+      config.estadoArquivo, fn, config.travaArquivo ? { travaArquivo: config.travaArquivo } : {},
     ),
+    estadoMod: estado,
     aoLog,
-  );
+  });
   const conversador = typeof criarConversadorFn === 'function' ? criarConversadorFn(whatsapp) : null;
   const n8n = criarClienteN8nPublicacao({
     baseUrl: config.n8nBaseUrl,
@@ -593,5 +611,6 @@ module.exports = {
   montarProcessadorPadrao,
   recuperarPublicacoesInterrompidas,
   recuperarAjustesInterrompidos,
+  recuperarConversasInterrompidas,
   iniciarPublicador,
 };

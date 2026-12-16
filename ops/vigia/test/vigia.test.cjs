@@ -368,7 +368,8 @@ describe('checagem do vigia (executarChecagem)', () => {
 
     try {
       const resultado = await executarChecagem(ctx.deps);
-      assert.deepEqual(resultado, { investigados: 0, novos: 0, avisos: 0 });
+      // `pulada` conta para o aviso de "parado": uma trava presa não pode calar o vigia para sempre.
+      assert.deepEqual(resultado, { investigados: 0, novos: 0, avisos: 0, pulada: true });
       assert.equal(coletou, false);
       assert.equal(ctx.mensagens.length, 0);
       assert.equal(ctx.investigacoesChamadas.length, 0);
@@ -477,7 +478,7 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.deepEqual(resultado, { investigados: 0, novos: 2, avisos: 1 });
     assert.equal(chamadasInv, 1);
     assert.equal(ctx.mensagens.length, 1);
-    assert.match(ctx.mensagens[0].texto, /AVISO:limite_plano:nb_bronze/);
+    assert.match(ctx.mensagens[0].texto, /AVISO:limite_plano/);
     assert.equal(ctx.dubleEstado.lerDisco().assinaturas['nb_bronze::nb_bronze:e1'].vistaEm, null);
   });
 
@@ -595,7 +596,8 @@ describe('checagem do vigia (executarChecagem)', () => {
     await executarChecagem(ctx.deps);
 
     assert.equal(investigados.length, 0);
-    assert.match(ctx.mensagens[0].texto, /AVISO:teto_diario/);
+    // O saldo volta quando a conversa terminar: não é o teto do dia, então não avisa.
+    assert.equal(ctx.mensagens.length, 0);
   });
 
   it('rodada começa liberando worktrees de conversas vencidas', async () => {
@@ -1273,7 +1275,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     assert.equal(ctx.investigacoesChamadas.length, 0);
     assert.equal(ctx.worktreesCriadas.length, 0);
     assert.equal(ctx.mensagens.length, 1);
-    assert.match(ctx.mensagens[0].texto, /no-ar/i);
+    assert.match(ctx.mensagens[0].texto, /qual versão de cada IA está no ar/);
     assert.equal(ctx.logs.some((linha) => /marca/i.test(linha)), true);
 
     // As duas assinaturas ficam na fila persistente para quando houver marcas.
@@ -1318,7 +1320,9 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     assert.equal(ctx.worktreesCriadas.length, 1);
     assert.equal(ctx.worktreesCriadas[0].tenant, 'clinica_nubia_oficial');
     assert.equal(ctx.worktreesCriadas[0].base, 'aaaa1111');
-    assert.match(ctx.mensagens[0].texto, /wf_inexistente|sem_marca/i);
+    // O grupo sabe que falta a versão; o nome do workflow fica no log.
+    assert.match(ctx.mensagens[0].texto, /não sei qual versão está no ar/);
+    assert.equal(ctx.logs.some((linha) => /wf_inexistente/.test(linha)), true);
   });
 
   it('item 3: desatualizada que volta como sem_acao encerra como substituida com substituidaPor null usando estado.cjs real', async () => {
@@ -1391,9 +1395,10 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     const salvo = estadoReal.carregarEstado(ctx.deps.estadoArquivo);
     assert.equal(salvo.correcoes.length, 0);
     assert.equal(ctx.mensagens.length, 2);
-    assert.match(ctx.mensagens[0].texto, /requer revisão humana/i);
-    assert.doesNotMatch(ctx.mensagens[0].texto, /Responda: publicar/);
-    assert.match(ctx.mensagens[1].texto, /branch_divergente|branch/i);
+    assert.match(ctx.mensagens[0].texto, /Alguém da equipe precisa olhar/);
+    assert.doesNotMatch(ctx.mensagens[0].texto, /publicar [A-Z0-9]{4}/);
+    assert.match(ctx.mensagens[1].texto, /saiu do lugar combinado/);
+    assert.equal(ctx.logs.some((linha) => /branch divergente.*recebido dev/.test(linha)), true);
   });
 
   it('item 5: fila persistente preserva excedente do limite de 2 com exemplos e o investiga na rodada seguinte antes das novas', async () => {
@@ -1551,7 +1556,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     const res = await executarChecagem(ctx.deps);
     assert.deepEqual(res, { investigados: 0, novos: 1, avisos: 1 });
     assert.equal(ctx.mensagens.length, 1);
-    assert.match(ctx.mensagens[0].texto, /US\$ 20\.00 \/ US\$ 20\.00/);
+    assert.match(ctx.mensagens[0].texto, /US\$ 20,00 de US\$ 20,00/);
   });
 
   it('item 7: pacote do caso é gravado com mode 0o600, oculta segredos de env e é removido no finally mesmo em falha', async () => {
@@ -1770,7 +1775,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     });
 
     const resChecagem = await executarChecagem(ctx.deps);
-    assert.deepEqual(resChecagem, { investigados: 0, novos: 0, avisos: 0 });
+    assert.deepEqual(resChecagem, { investigados: 0, novos: 0, avisos: 0, pulada: true });
     assert.equal(coletou, false);
     assert.equal(ctx.mensagens.length, 0);
     assert.equal(logsChecagem.some((linha) => /\.git|repositório/i.test(linha)), true);
@@ -1781,7 +1786,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
       { NORIA_VIGIA_REPO_DIR: dirSemGit },
       { aoLog: (msg) => logsCli.push(msg) },
     );
-    assert.deepEqual(resCli, { investigados: 0, novos: 0, avisos: 0 });
+    assert.deepEqual(resCli, { investigados: 0, novos: 0, avisos: 0, pulada: true });
     assert.equal(logsCli.some((linha) => /\.git|repositório/i.test(linha)), true);
   });
 });

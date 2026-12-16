@@ -264,7 +264,8 @@ function salvarEstado(arquivo, estado, { fsImpl = fs } = {}) {
   const conteudo = `${JSON.stringify(estado, null, 2)}\n`;
 
   try {
-    fsImpl.writeFileSync(temporario, conteudo, 'utf8');
+    // flush: sem ele, uma queda do servidor logo após o rename pode deixar o arquivo vazio.
+    fsImpl.writeFileSync(temporario, conteudo, { encoding: 'utf8', flush: true });
     fsImpl.renameSync(temporario, arquivo);
   } catch (erro) {
     try {
@@ -477,12 +478,12 @@ function decidirCorrecao(estado, { codigo, acao, agora }) {
   if (acao === 'publicar') {
     // Bloqueia nova aprovação enquanto houver outra publicação aprovada sem conclusão.
     if (estado.correcoes.some((c) => c.status === 'aprovada')) {
-      return { ok: false, motivo: 'fora_de_ordem', correcao };
+      return { ok: false, motivo: 'fora_de_ordem', publicando: true, correcao };
     }
     expirarPendentesVencidas(estado.correcoes, agora);
     const maisAntiga = encontrarPendenteMaisAntiga(estado.correcoes);
     if (maisAntiga !== correcao) {
-      return { ok: false, motivo: 'fora_de_ordem', correcao };
+      return { ok: false, motivo: 'fora_de_ordem', naFrente: maisAntiga?.codigo ?? null, correcao };
     }
     // Aprovada não é publicada: o publicador confirma o resultado com concluirPublicacao.
     correcao.status = 'aprovada';
@@ -594,7 +595,7 @@ function exigirConversa(estado, id) {
   return conversa;
 }
 
-function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, worktree, branch = null, base = null, tenant = null, assinatura = null, agora }) {
+function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, worktree, branch = null, base = null, tenant = null, assinatura = null, relatorio = null, agora }) {
   validarData(agora);
   completarEstado(estado);
   if (typeof id !== 'string' || !id) throw new Error('id da conversa obrigatório');
@@ -610,6 +611,8 @@ function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, 
     tenant,
     // A correção criada por um ajuste herda a assinatura do caso.
     assinatura,
+    // Se a sessão do Claude se perder (novo deploy), a conversa recomeça a partir do relatório.
+    ...(relatorio ? { relatorio } : {}),
     criadaEm: agora.toISOString(),
     ultimaEm: agora.toISOString(),
     encerrada: null,

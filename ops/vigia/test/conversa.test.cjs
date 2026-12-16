@@ -13,10 +13,10 @@ const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 const SHA_BASE = 'f'.repeat(40);
 const AGORA = new Date('2026-12-11T15:00:00.000Z');
-const TEXTO_VENCIDA = 'Essa conversa venceu. Para retomar, me mencione no grupo.';
+const TEXTO_VENCIDA = 'Essa conversa já encerrou. Pra continuar o assunto, é só me mencionar no grupo.';
 const TEXTO_DESATUALIZADA =
-  'Esse caso ficou desatualizado: vou reinvestigar sobre o que está no ar e o código novo vem no próximo relatório.';
-const TEXTO_TETO = 'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.';
+  'Outra correção entrou no ar e mexeu na mesma parte desse caso. Vou analisar de novo em cima da versão nova e mando outro código.';
+const TEXTO_TETO = '⏸️ Já gastei o que podia por hoje. Volto a conversar hoje às 21h. Publicar e recusar continuam funcionando.';
 
 function adiado() {
   let resolve;
@@ -261,7 +261,7 @@ test('5. precisa_retrato monta o retrato e pergunta de novo uma vez; tenant desc
   await amb.conversador.receber(msg('e o xyz?'));
   await amb.conversador.aguardarOcioso();
   assert.equal(amb.chamadas.length, 3);
-  assert.equal(amb.envios.at(-1).texto, 'Não conheço o tenant xyz.');
+  assert.equal(amb.envios.at(-1).texto, '🤔 Não achei nenhum cliente chamado "Xyz". Como é o nome dele no painel?');
 });
 
 test('6a. ajustar no caso cria correção nova presa ao commit novo e substitui a antiga', async () => {
@@ -322,7 +322,7 @@ test('6b. ajuste sem commit novo volta a correção a pendente e avisa', async (
   const est = amb.lerEstado();
   assert.equal(est.correcoes.length, 1);
   assert.equal(est.correcoes[0].status, 'pendente');
-  assert.match(amb.envios.at(-1).texto, /sem mudança.*AB2C continua valendo/);
+  assert.match(amb.envios.at(-1).texto, /não precisei mudar nada[\s\S]*AB2C continua valendo/);
 });
 
 test('6c. ajuste que falha volta a pendente e avisa', async () => {
@@ -335,7 +335,7 @@ test('6c. ajuste que falha volta a pendente e avisa', async () => {
   await amb.conversador.receber(msg('ajusta'));
   await amb.conversador.aguardarOcioso();
   assert.equal(amb.lerEstado().correcoes[0].status, 'pendente');
-  assert.match(amb.envios.at(-1).texto, /ajuste em AB2C falhou \(tempo\)/);
+  assert.match(amb.envios.at(-1).texto, /Não consegui terminar o ajuste: demorou demais[\s\S]*AB2C continua valendo/);
 });
 
 test('7. ajustar na conversa geral é tratado como nenhuma', async () => {
@@ -470,7 +470,7 @@ test('6d. ajuste com commit que não toca workflow não troca a correção', asy
   const est = amb.lerEstado();
   assert.equal(est.correcoes.length, 1);
   assert.equal(est.correcoes[0].status, 'pendente');
-  assert.match(amb.envios.at(-1).texto, /sem mudança/);
+  assert.match(amb.envios.at(-1).texto, /não precisei mudar nada/);
 });
 
 test('6e. correção desatualizada durante o ajuste não gera correção nova', async () => {
@@ -584,7 +584,7 @@ test('11b. limite do plano gera aviso curto e não reprocessa', async () => {
   await amb.conversador.receber(msg('oi'));
   await amb.conversador.aguardarOcioso();
   assert.equal(amb.chamadas.length, 1);
-  assert.match(amb.envios.at(-1).texto, /Limite do plano/);
+  assert.match(amb.envios.at(-1).texto, /limite de uso do Claude/);
 });
 
 test('12. aguardarOcioso só resolve quando não há execução nem fila', async () => {

@@ -6,30 +6,42 @@
 
 const {
   mascarar,
+  aceitarRelatorio,
   formatarAviso: formatarAvisoPadrao,
   formatarMensagem: formatarMensagemPadrao,
-  validarRelatorio,
 } = require('./relatorio.cjs');
 const { ocultarSegredos } = require('./sanitizar.cjs');
 const { validarRespostaConversa } = require('./conversa_claude.cjs');
-const { deveCriarCorrecao: deveCriarCorrecaoPadrao } = require('./checagem.cjs');
+const { criarExecucaoConversa } = require('./execucao_conversa.cjs');
+const { deveCriarCorrecao: deveCriarCorrecaoPadrao, normalizarWorkflows } = require('./caso.cjs');
+const { abrirMensagem, fecharMensagens } = require('./mensagens_abertas.cjs');
+const { nomeDoCliente } = require('./linguagem.cjs');
+const { motivoDoErro } = require('./falhas_claude.cjs');
+const episodios = require('./episodios.cjs');
 
 const TEXTO_VENDO = '🔎 vendo…';
 const TEXTO_PAREI = '⏹️ parei.';
 const TEXTO_NADA_RODANDO = 'Nada rodando agora.';
 const PREFIXO_PARALELA = '(enquanto ajusto) ';
-const TEXTO_VENCIDA = 'Essa conversa venceu. Para retomar, me mencione no grupo.';
+const TEXTO_VENCIDA = 'Essa conversa já encerrou. Pra continuar o assunto, é só me mencionar no grupo.';
 const TEXTO_DESATUALIZADA =
-  'Esse caso ficou desatualizado: vou reinvestigar sobre o que está no ar e o código novo vem no próximo relatório.';
+  'Outra correção entrou no ar e mexeu na mesma parte desse caso. Vou analisar de novo em cima da versão nova e mando outro código.';
 const REGEX_PARAR = /^(parar|para|cancela)[\s.!?…]*$/i;
 const JANELA_24H_MS = 24 * 60 * 60 * 1000;
 const FUSO_MS = -3 * 60 * 60 * 1000;
 const HORAS_RETRATO_PADRAO = 24;
 const STATUS_CORRECAO_ENCERRADA = new Set(['publicada', 'recusada', 'substituida', 'vencida']);
-const MOTIVOS_SEM_CUSTO_CONHECIDO = new Set(['cancelado', 'tempo']);
 
 function textoAnotado(nome) {
   return `📝 anotado, ${nome}. Entra quando eu terminar.`;
+}
+
+function textoNaoAjustavel(codigo) {
+  return `✋ Não dá mais pra ajustar a correção ${codigo}: ela já foi decidida ou está sendo publicada agora.`;
+}
+
+function textoClienteDesconhecido(slug) {
+  return `🤔 Não achei nenhum cliente chamado "${nomeDoCliente(slug)}". Como é o nome dele no painel?`;
 }
 
 // Dia no horário de Brasília (UTC−3): a conversa geral recomeça a cada dia.
@@ -43,10 +55,6 @@ function mensagemDaEquipe(m) {
     texto: m.texto,
     ...(m.textoCitado ? { citado: m.textoCitado, citaRobo: m.citaRobo === true } : {}),
   };
-}
-
-function citacao(m) {
-  return m ? { id: m.msgId, texto: m.texto } : undefined;
 }
 
 function validarDeps(deps) {
@@ -64,11 +72,11 @@ function criarConversador(deps) {
   validarDeps(deps);
   const est = deps.estadoMod;
   const agora = typeof deps.agora === 'function' ? deps.agora : () => new Date();
-  const aoLog = typeof deps.aoLog === 'function' ? deps.aoLog : () => {};
+  const segredos = Array.isArray(deps.segredos) ? deps.segredos : [];
+  const aoLog = typeof deps.aoLog === 'function' ? (msg) => deps.aoLog(ocultarSegredos(msg, segredos)) : () => {};
   const formatarAviso = deps.formatarAviso || formatarAvisoPadrao;
   const formatarMensagem = deps.formatarMensagem || formatarMensagemPadrao;
   const deveCriarCorrecao = deps.deveCriarCorrecao || deveCriarCorrecaoPadrao;
-  const segredos = Array.isArray(deps.segredos) ? deps.segredos : [];
   const tetoConversaUsd = deps.tetoConversaUsd ?? 1;
   const tetoAjusteUsd = deps.tetoAjusteUsd ?? 5;
 
@@ -80,6 +88,8 @@ function criarConversador(deps) {
   const atualizar = (fn) => est.atualizarEstado(deps.estadoArquivo, fn);
   const lerEstado = () => est.carregarEstado(deps.estadoArquivo);
   const lerConversa = (id) => lerEstado().conversas[id] || null;
+  const lerCorrecao = (codigo) => (codigo ? lerEstado().correcoes.find((c) => c.codigo === codigo) || null : null);
+  const execucao = criarExecucaoConversa({ deps, atualizar, agora, aoLog });
 
   function comecar() {
     ativos += 1;
@@ -100,7 +110,7 @@ function criarConversador(deps) {
     comecar();
     Promise.resolve()
       .then(tarefa)
-      .catch((erro) => aoLog(`[conversa] erro inesperado: ${ocultarSegredos(String(erro?.message || erro), segredos)}`))
+      .catch((erro) => aoLog(`[conversa] erro inesperado: ${erro?.message || erro}`))
       .finally(terminar);
   }
 
@@ -114,73 +124,80 @@ function criarConversador(deps) {
     if (mem && !mem.ocupada && mem.fila.length === 0 && mem.paralelas === 0) memoria.delete(id);
   }
 
-  // Envia ao grupo e liga a mensagem à conversa: quem responder a ela continua a mesma conversa.
-  async function enviar(texto, { citar, conversaId } = {}) {
-    const enviado = await deps.whatsapp.enviarTexto(deps.grupoJid, texto, citar ? { citar } : {});
-    const id = enviado && typeof enviado.id === 'string' && enviado.id ? enviado.id : null;
-    if (id && conversaId) {
-      atualizar((e) => {
-        if (e.conversas[conversaId]) est.vincularMensagemRobo(e, { msgId: id, conversaId, agora: agora() });
+  // Para o que é secundário a uma mensagem: falhar aqui não pode virar "não consegui responder".
+  function tentarAtualizar(descricao, fn) {
+    try {
+      atualizar(fn);
+    } catch (erro) {
+      aoLog(`[conversa] aviso: ${descricao}: ${erro?.message || erro}`);
+    }
+  }
+
+  // Envia ao grupo citando `m` e liga a mensagem à conversa: quem responder a ela continua a mesma conversa.
+  async function enviar(texto, { m, conversaId, efemera } = {}) {
+    const enviado = await deps.whatsapp.enviarTexto(deps.grupoJid, texto, {
+      ...(m ? { citar: { id: m.msgId, texto: m.texto } } : {}),
+      ...(conversaId ? { conversaId } : {}),
+      ...(efemera ? { efemera } : {}),
+    });
+    const msgId = typeof enviado?.id === 'string' ? enviado.id : '';
+    if (msgId && conversaId) {
+      tentarAtualizar('envio sem conversa', (e) => {
+        if (e.conversas[conversaId]) est.vincularMensagemRobo(e, { msgId, conversaId, agora: agora() });
       });
     }
-    return id;
+  }
+
+  function nomesClientes() {
+    try {
+      return lerEstado().nomesTenants || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function avisar(tipo, dados, envio) {
+    return enviar(formatarAviso(tipo, { agora: agora(), nomesClientes: nomesClientes(), ...dados }), envio);
   }
 
   function enviarResposta(texto, m, conversaId, prefixo = '') {
     const limpo = mascarar(ocultarSegredos(String(texto), segredos));
-    return enviar(`${prefixo}${limpo}`, { citar: citacao(m), conversaId });
+    return enviar(`${prefixo}${limpo}`, { m, conversaId });
   }
 
+  function marcarRespondidas(mensagens) {
+    tentarAtualizar('mensagens respondidas', (e) => fecharMensagens(e, mensagens.map((m) => m.msgId)));
+  }
+
+  // Uma vez por dia de gasto: repetir a cada pergunta só encheria o grupo.
   async function avisarTeto(m, conversaId) {
-    const dia = diaLocal(agora());
-    const jaAvisou = atualizar((e) => {
-      if (e.avisoTetoConversaEm === dia) return true;
-      e.avisoTetoConversaEm = dia;
-      return false;
-    });
-    if (!jaAvisou) await enviar(formatarAviso('teto_conversa'), { citar: citacao(m), conversaId });
+    const instante = agora();
+    const chave = `teto_conversa:${instante.toISOString().slice(0, 10)}`;
+    if (!atualizar((e) => episodios.podeAvisar(e, chave, instante))) return;
+    await avisar('teto_conversa', { volta: episodios.proximaViradaDoTeto(instante) }, { m, conversaId });
   }
 
-  // Uma chamada do claude: reserva o teto, ocupa uma vaga e registra o custo real.
-  async function chamarClaude(id, opcoes) {
-    const { modo, prioridade, tetoUsd, signal, validar, avisoInicial, citarTeto } = opcoes;
-    const reserva = deps.limites.reservar(tetoUsd);
-    if (!reserva.ok) {
-      await avisarTeto(citarTeto, id);
-      return null;
-    }
-    let liberarVaga = null;
+  function registrarFalha(oQue, { motivo, detalhe }) {
+    aoLog(`[conversa] ${oQue} não terminou: ${motivo}${detalhe ? ` — ${detalhe}` : ''}`);
+  }
+
+  // Cancelada não precisa de explicação: quem mandou parar já recebeu o "parei".
+  async function explicarFalha(resultado, m, conversaId) {
+    const motivo = resultado?.motivo || 'falha';
+    if (motivo === 'cancelado') return;
+    registrarFalha('resposta', { motivo, detalhe: resultado?.detalhe });
+    if (motivo === 'teto') await avisarTeto(m, conversaId);
+    else await avisar('conversa_falhou', { motivo, volta: resultado?.voltaEm }, { m, conversaId });
+  }
+
+  // Erro que ninguém previu: o motivo vai para o log e a pessoa recebe uma resposta assim mesmo.
+  async function explicarErro(erro, m, conversaId) {
+    const detalhe = String(erro?.message || erro);
+    aoLog(`[conversa] erro inesperado: ${detalhe}`);
     try {
-      if (avisoInicial) await enviar(TEXTO_VENDO, { citar: citacao(avisoInicial), conversaId: id });
-      liberarVaga = await deps.limites.adquirir(prioridade);
-      const resumosParalelos = opcoes.consumirResumos
-        ? atualizar((e) => est.consumirResumosParalelos(e, id))
-        : [];
-      const chamada = deps.montarChamadaConversa({
-        modo,
-        sessionId: opcoes.sessionId || null,
-        worktree: opcoes.worktree,
-        mensagens: opcoes.mensagens || [],
-        retrato: opcoes.retrato,
-        resumosParalelos,
-        avisosRecentes: opcoes.avisosRecentes || [],
-        instrucaoAjuste: opcoes.instrucaoAjuste,
-        pedidoPor: opcoes.pedidoPor,
-        tetoUsd,
-      });
-      const resultado = await deps.executarClaude(chamada, { signal, validar });
-      const custo = resultado?.custoUsd;
-      if (typeof custo === 'number' && Number.isFinite(custo) && custo > 0) {
-        atualizar((e) => est.registrarCusto(e, { usd: custo, agora: agora() }));
-      } else if (MOTIVOS_SEM_CUSTO_CONHECIDO.has(resultado?.motivo)) {
-        // Processo morto (parar ou tempo) não informa o gasto: conta o teto reservado, para o teto do dia valer.
-        const margem = Number.isFinite(deps.limites.margem) ? deps.limites.margem : 1;
-        atualizar((e) => est.registrarCusto(e, { usd: tetoUsd * margem, agora: agora() }));
-      }
-      return resultado;
-    } finally {
-      if (liberarVaga) liberarVaga();
-      reserva.confirmar();
+      await avisar('conversa_falhou', { motivo: motivoDoErro(detalhe) }, { m, conversaId });
+    } catch (erroAviso) {
+      aoLog(`[conversa] não consegui avisar do erro: ${erroAviso?.message || erroAviso}`);
     }
   }
 
@@ -188,52 +205,56 @@ function criarConversador(deps) {
     atualizar((e) => est.tocarConversa(e, { id, agora: agora(), sessionId }));
   }
 
-  // Pergunta (ou paralela) com o pedido de retrato tratado uma vez: devolve a resposta final ou null.
-  async function perguntar(id, conversa, { modo, prioridade, mensagens, signal, m, avisoInicial, consumirResumos }) {
-    const base = { modo, prioridade, tetoUsd: tetoConversaUsd, signal, validar: validarRespostaConversa, citarTeto: m, worktree: conversa.worktree };
-    const primeira = await chamarClaude(id, {
-      ...base, sessionId: conversa.sessionId, mensagens, avisoInicial, consumirResumos,
-      // Na conversa geral, "desconsidera" pode se referir a um aviso que ninguém citou.
-      avisosRecentes: conversa.tipo === 'geral' ? est.listarAvisosRecentes(lerEstado(), agora()) : [],
-    });
-    if (!(await resultadoUtil(primeira, m, id))) return null;
-    if (modo === 'pergunta') guardarSessao(id, primeira.sessionId);
-    const resposta = primeira.relatorio;
-    if (resposta.acao !== 'precisa_retrato') return resposta;
-
-    let retrato;
+  // Um de três: { retrato }, { resposta } já pronta (cliente que não existe) ou { falha }.
+  async function obterRetrato({ tenant, periodo_horas: periodoHoras }) {
     try {
-      retrato = await deps.montarRetrato({
-        slug: resposta.tenant,
-        periodoHoras: resposta.periodo_horas ?? HORAS_RETRATO_PADRAO,
-      });
+      return { retrato: await deps.montarRetrato({ slug: tenant, periodoHoras: periodoHoras ?? HORAS_RETRATO_PADRAO }) };
     } catch (erro) {
       if (erro?.code === 'TENANT_DESCONHECIDO') {
-        return { resposta: `Não conheço o tenant ${resposta.tenant}.`, acao: 'nenhuma' };
+        return { resposta: { resposta: textoClienteDesconhecido(tenant), acao: 'nenhuma' } };
       }
-      aoLog(`[conversa] falha ao montar retrato: ${ocultarSegredos(String(erro?.message || erro), segredos)}`);
-      await enviar(formatarAviso('conversa_falhou', { motivo: 'retrato' }), { citar: citacao(m), conversaId: id });
+      return { falha: { motivo: 'retrato', detalhe: erro?.message || String(erro) } };
+    }
+  }
+
+  // Pergunta (ou paralela) com o pedido de retrato tratado uma vez: devolve a resposta final ou null.
+  async function perguntar(id, conversa, { modo, mensagens, signal, m, avisoInicial, consumirResumos }) {
+    const chamar = async (params) => {
+      const resultado = await execucao.chamar(conversa, {
+        modo, prioridade: 'alta', tetoUsd: tetoConversaUsd, signal, validar: validarRespostaConversa, ...params,
+      });
+      if (resultado?.ok !== true) {
+        await explicarFalha(resultado, m, id);
+        return null;
+      }
+      if (modo === 'pergunta') guardarSessao(id, resultado.sessionId);
+      return resultado;
+    };
+
+    const primeira = await chamar({
+      sessionId: conversa.sessionId,
+      mensagens,
+      consumirResumos,
+      // Na conversa geral, "desconsidera" pode se referir a um aviso que ninguém citou.
+      avisosRecentes: conversa.tipo === 'geral' ? est.listarAvisosRecentes(lerEstado(), agora()) : [],
+      aoComecar: avisoInicial
+        ? () => enviar(TEXTO_VENDO, { m: avisoInicial, conversaId: id, efemera: true })
+        : null,
+    });
+    if (!primeira || primeira.relatorio.acao !== 'precisa_retrato') return primeira?.relatorio ?? null;
+
+    const { retrato, resposta, falha } = await obterRetrato(primeira.relatorio);
+    if (resposta) return resposta;
+    if (falha) {
+      await explicarFalha(falha, m, id);
       return null;
     }
-
-    const segunda = await chamarClaude(id, {
-      ...base, sessionId: primeira.sessionId || conversa.sessionId, mensagens: [], retrato,
-    });
-    if (!(await resultadoUtil(segunda, m, id))) return null;
-    if (modo === 'pergunta') guardarSessao(id, segunda.sessionId);
+    const segunda = await chamar({ sessionId: primeira.sessionId || conversa.sessionId, mensagens: [], retrato });
+    if (!segunda) return null;
     // Um segundo pedido de retrato não gera outro: vale como resposta final.
     return segunda.relatorio.acao === 'precisa_retrato'
       ? { ...segunda.relatorio, acao: 'nenhuma' }
       : segunda.relatorio;
-  }
-
-  async function resultadoUtil(resultado, m, id) {
-    if (!resultado) return false;
-    if (resultado.ok === true) return true;
-    if (resultado.motivo !== 'cancelado') {
-      await enviar(formatarAviso('conversa_falhou', { motivo: resultado.motivo }), { citar: citacao(m), conversaId: id });
-    }
-    return false;
   }
 
   async function garantirConversa(id) {
@@ -248,7 +269,6 @@ function criarConversador(deps) {
     const conversa = await garantirConversa(id);
     const resposta = await perguntar(id, conversa, {
       modo: 'pergunta',
-      prioridade: 'alta',
       mensagens: mensagens.map(mensagemDaEquipe),
       signal: mem.ocupada.controller.signal,
       m: ultima,
@@ -258,128 +278,118 @@ function criarConversador(deps) {
     if (!resposta) return;
     await enviarResposta(resposta.resposta, ultima, id);
     // Ajuste só existe na conversa de um caso; na geral a resposta basta.
-    if (resposta.acao === 'ajustar' && conversa.tipo === 'caso') {
-      await ajustar(id, mem, {
-        instrucao: resposta.instrucao_ajuste,
-        autorNome: ultima.autor.nome,
-        mensagens: [],
-        m: ultima,
-      });
-    }
-  }
-
-  function correcaoDesatualizada(codigo) {
-    return Boolean(lerEstado().correcoes.find((c) => c.codigo === codigo)?.desatualizarAoFim);
+    if (resposta.acao !== 'ajustar' || conversa.tipo !== 'caso') return;
+    // Daqui em diante, um reinício é contado como ajuste interrompido.
+    marcarRespondidas(mensagens);
+    await ajustar(id, mem, {
+      instrucao: resposta.instrucao_ajuste, autorNome: ultima.autor.nome, mensagens: [], m: ultima,
+    });
   }
 
   function liberarCorrecao(codigo) {
-    if (!codigo) return;
-    try {
-      atualizar((e) => est.encerrarAjuste(e, { codigo, codigoNovo: null }));
-    } catch (erro) {
-      aoLog(`[conversa] ao liberar ${codigo}: ${erro.message}`);
+    if (codigo) tentarAtualizar(`ao liberar ${codigo}`, (e) => est.encerrarAjuste(e, { codigo, codigoNovo: null }));
+  }
+
+  // Troca a correção antiga pela ajustada, ou devolve null se ela ficou desatualizada no meio tempo.
+  function trocarCorrecao(e, { id, conversa, relatorio, commit, workflows, assinatura }) {
+    const { codigo } = conversa;
+    if (codigo && e.correcoes.find((c) => c.codigo === codigo)?.desatualizarAoFim) return null;
+    const nova = est.criarCorrecao(e, {
+      assinatura,
+      tenant: conversa.tenant,
+      branch: conversa.branch,
+      base: conversa.base,
+      commit,
+      workflows,
+      agora: agora(),
+      gerarCodigo: deps.gerarCodigo || est.gerarCodigo,
+    });
+    if (codigo) est.encerrarAjuste(e, { codigo, codigoNovo: nova.codigo });
+    est.trocarCodigoConversa(e, { id, codigo: nova.codigo });
+    e.conversas[id].relatorio = relatorio;
+    return nova;
+  }
+
+  // Confere o que o ajuste produziu e manda o código novo. Devolve true só quando a correção foi trocada.
+  async function entregarAjuste(id, conversa, pedido, { relatorio, custoUsd }) {
+    const { codigo } = conversa;
+    const atual = lerCorrecao(codigo);
+    // Outra correção do mesmo workflow foi publicada durante o ajuste: nada de correção nova.
+    if (atual?.desatualizarAoFim) {
+      await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
+      return false;
     }
+    if (relatorio.branch && relatorio.branch !== conversa.branch) {
+      await avisar('ajuste_falhou', { codigo, motivo: 'branch_divergente' }, { conversaId: id });
+      return false;
+    }
+
+    const commit = await deps.resolverCommit(conversa.branch);
+    const mudou = commit !== (atual?.commit || conversa.base);
+    const aprovado = deveCriarCorrecao(relatorio);
+    // Commit que não toca workflow não se publica: a correção atual continua valendo.
+    const workflows = mudou && aprovado
+      ? normalizarWorkflows(await deps.calcularWorkflowsAfetados(conversa.base, commit))
+      : [];
+    if (workflows.length === 0) {
+      await avisar('ajuste_sem_mudanca', {
+        codigo, descartado: mudou && !aprovado, explicacao: relatorio.pergunta || relatorio.causa,
+      }, { conversaId: id });
+      return false;
+    }
+
+    const assinatura = conversa.assinatura ?? atual?.assinatura ?? null;
+    const nova = atualizar((e) => trocarCorrecao(e, { id, conversa, relatorio, commit, workflows, assinatura }));
+    if (!nova) {
+      await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
+      return false;
+    }
+    await enviar(formatarMensagem({
+      relatorio, correcao: nova, custoUsd, pedidoPor: pedido.autorNome, nomes: nomesClientes(), agora: agora(),
+    }), { conversaId: id });
+    return true;
   }
 
   async function ajustar(id, mem, pedido) {
     const controller = new AbortController();
     mem.ocupada = { modo: 'ajuste', controller };
     const conversa = lerConversa(id);
-    const codigo = conversa.codigo;
-
-    if (codigo) {
-      const inicio = atualizar((e) => est.iniciarAjuste(e, { codigo, agora: agora() }));
-      if (!inicio.ok) {
-        await enviar(`Não dá para ajustar ${codigo} agora: a correção não está pendente.`, { citar: citacao(pedido.m), conversaId: id });
-        return;
-      }
+    const { codigo } = conversa;
+    if (codigo && !atualizar((e) => est.iniciarAjuste(e, { codigo, agora: agora() })).ok) {
+      await enviar(textoNaoAjustavel(codigo), { m: pedido.m, conversaId: id });
+      return;
     }
 
-    let concluido = false;
+    let trocada = false;
     try {
-      const resultado = await chamarClaude(id, {
+      const resultado = await execucao.chamar(conversa, {
         modo: 'ajuste',
         prioridade: 'normal',
         tetoUsd: tetoAjusteUsd,
         signal: controller.signal,
-        validar: validarRelatorio,
-        citarTeto: pedido.m,
+        validar: aceitarRelatorio,
         sessionId: conversa.sessionId,
-        worktree: conversa.worktree,
         mensagens: pedido.mensagens,
         instrucaoAjuste: pedido.instrucao,
         pedidoPor: pedido.autorNome,
         consumirResumos: true,
       });
-      if (!resultado || controller.signal.aborted) return;
-      if (resultado.ok !== true) {
-        if (resultado.motivo !== 'cancelado') {
-          await enviar(formatarAviso('ajuste_falhou', { codigo, motivo: resultado.motivo, detalhe: resultado.detalhe }), { conversaId: id });
-        }
+      if (controller.signal.aborted || resultado?.motivo === 'cancelado') return;
+      if (resultado?.ok !== true) {
+        const motivo = resultado?.motivo || 'falha';
+        registrarFalha('ajuste', { motivo, detalhe: resultado?.detalhe });
+        await avisar('ajuste_falhou', { codigo, motivo, volta: resultado?.voltaEm }, { conversaId: id });
         return;
       }
       guardarSessao(id, resultado.sessionId);
-
-      // Outra correção do mesmo workflow foi publicada durante o ajuste: nada de correção nova.
-      if (codigo && correcaoDesatualizada(codigo)) {
-        concluido = true;
-        atualizar((e) => est.encerrarAjuste(e, { codigo, codigoNovo: null }));
-        await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
-        return;
-      }
-
-      const relatorio = resultado.relatorio;
-      if (relatorio.branch !== conversa.branch) {
-        await enviar(formatarAviso('ajuste_falhou', { codigo, motivo: 'branch_divergente' }), { conversaId: id });
-        return;
-      }
-      const correcaoAtual = codigo ? lerEstado().correcoes.find((c) => c.codigo === codigo) : null;
-      const commitAnterior = correcaoAtual?.commit || conversa.base;
-      const commitNovo = await deps.resolverCommit(conversa.branch);
-      if (commitNovo === commitAnterior || !deveCriarCorrecao(relatorio)) {
-        await enviar(formatarAviso('ajuste_sem_mudanca', { codigo }), { conversaId: id });
-        return;
-      }
-
-      const workflowsBrutos = await deps.calcularWorkflowsAfetados(conversa.base, commitNovo);
-      const workflows = Array.isArray(workflowsBrutos)
-        ? workflowsBrutos.filter((w) => typeof w === 'string' && w)
-        : [];
-      // Commit que não toca workflow não se publica: a correção atual continua valendo.
-      if (workflows.length === 0) {
-        await enviar(formatarAviso('ajuste_sem_mudanca', { codigo }), { conversaId: id });
-        return;
-      }
-      const nova = atualizar((e) => {
-        const atual = codigo ? e.correcoes.find((c) => c.codigo === codigo) : null;
-        if (atual?.desatualizarAoFim) return null;
-        const criada = est.criarCorrecao(e, {
-          assinatura: conversa.assinatura ?? correcaoAtual?.assinatura ?? null,
-          tenant: conversa.tenant,
-          branch: conversa.branch,
-          base: conversa.base,
-          commit: commitNovo,
-          workflows,
-          agora: agora(),
-          gerarCodigo: deps.gerarCodigo || est.gerarCodigo,
-        });
-        if (codigo) est.encerrarAjuste(e, { codigo, codigoNovo: criada.codigo });
-        est.trocarCodigoConversa(e, { id, codigo: criada.codigo });
-        return criada;
-      });
-      if (!nova) {
-        // Desatualizada entre o fim do claude e a criação: o finally a encerra como desatualizada.
-        await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
-        return;
-      }
-      concluido = true;
-      const texto = formatarMensagem({ relatorio, correcao: nova, custoUsd: resultado.custoUsd, pedidoPor: pedido.autorNome });
-      await enviar(texto, { conversaId: id });
+      trocada = await entregarAjuste(id, conversa, pedido, resultado);
     } catch (erro) {
-      aoLog(`[conversa] ajuste falhou: ${ocultarSegredos(String(erro?.message || erro), segredos)}`);
-      await enviar(formatarAviso('ajuste_falhou', { codigo, motivo: 'falha' }), { conversaId: id });
+      const detalhe = String(erro?.message || erro);
+      const motivo = motivoDoErro(detalhe);
+      registrarFalha('ajuste', { motivo, detalhe });
+      await avisar('ajuste_falhou', { codigo, motivo }, { conversaId: id });
     } finally {
-      if (!concluido) liberarCorrecao(codigo);
+      if (!trocada) liberarCorrecao(codigo);
     }
   }
 
@@ -392,15 +402,28 @@ function criarConversador(deps) {
     return { tipo: 'msgs', mensagens };
   }
 
+  // Nenhum erro deixa a pessoa sem resposta nem derruba as mensagens que esperam.
+  async function atenderLote(id, mem, lote, avisoInicial) {
+    const ehAjuste = lote.tipo === 'ajuste';
+    const mensagens = ehAjuste ? [lote.m] : lote.mensagens;
+    mem.ocupada = { modo: ehAjuste ? 'ajuste' : 'pergunta', controller: new AbortController() };
+    try {
+      if (ehAjuste) await ajustar(id, mem, lote);
+      else await responder(id, mensagens, mem, avisoInicial);
+    } catch (erro) {
+      await explicarErro(erro, mensagens[mensagens.length - 1], id);
+    } finally {
+      marcarRespondidas(mensagens);
+    }
+  }
+
   async function ciclo(id, primeiro, avisoInicial) {
     const mem = obterMemoria(id);
     let lote = primeiro || proximoLote(mem);
     let aviso = avisoInicial;
     try {
       while (lote) {
-        mem.ocupada = { modo: lote.tipo === 'ajuste' ? 'ajuste' : 'pergunta', controller: new AbortController() };
-        if (lote.tipo === 'ajuste') await ajustar(id, mem, lote);
-        else await responder(id, lote.mensagens, mem, aviso);
+        await atenderLote(id, mem, lote, aviso);
         aviso = null;
         lote = proximoLote(mem);
       }
@@ -416,34 +439,35 @@ function criarConversador(deps) {
     rodar(() => ciclo(id, primeiro, avisoInicial));
   }
 
+  async function responderEmParalelo(id, m, mem, signal) {
+    const conversa = lerConversa(id);
+    const resposta = await perguntar(id, conversa, {
+      modo: 'paralela', mensagens: [mensagemDaEquipe(m)], signal, m, avisoInicial: m, consumirResumos: false,
+    });
+    // Depois de um `parar`, nem a resposta nem um pedido de ajuste da paralela seguem.
+    if (!resposta || signal.aborted) return;
+    await enviarResposta(resposta.resposta, m, id, PREFIXO_PARALELA);
+    atualizar((e) => est.adicionarResumoParalelo(e, {
+      id, autor: m.autor.nome, pergunta: m.texto, resposta: resposta.resposta,
+    }));
+    if (resposta.acao === 'ajustar' && conversa.tipo === 'caso' && !signal.aborted) {
+      // Um ajuste de cada vez: este entra depois do atual.
+      mem.fila.push({ tipo: 'ajuste', instrucao: resposta.instrucao_ajuste, autorNome: m.autor.nome, mensagens: [], m });
+      if (!mem.ocupada) iniciarCiclo(id, null, null);
+    }
+  }
+
   async function paralela(id, m) {
     const mem = obterMemoria(id);
     const controller = new AbortController();
     mem.paralelas += 1;
     mem.controllersParalelas.add(controller);
     try {
-      const conversa = lerConversa(id);
-      const resposta = await perguntar(id, conversa, {
-        modo: 'paralela',
-        prioridade: 'alta',
-        mensagens: [mensagemDaEquipe(m)],
-        signal: controller.signal,
-        m,
-        avisoInicial: m,
-        consumirResumos: false,
-      });
-      // Depois de um `parar`, nem a resposta nem um pedido de ajuste da paralela seguem.
-      if (!resposta || controller.signal.aborted) return;
-      await enviarResposta(resposta.resposta, m, id, PREFIXO_PARALELA);
-      atualizar((e) => est.adicionarResumoParalelo(e, {
-        id, autor: m.autor.nome, pergunta: m.texto, resposta: resposta.resposta,
-      }));
-      if (resposta.acao === 'ajustar' && conversa.tipo === 'caso' && !controller.signal.aborted) {
-        // Um ajuste de cada vez: este entra depois do atual.
-        mem.fila.push({ tipo: 'ajuste', instrucao: resposta.instrucao_ajuste, autorNome: m.autor.nome, mensagens: [], m });
-        if (!mem.ocupada) iniciarCiclo(id, null, null);
-      }
+      await responderEmParalelo(id, m, mem, controller.signal);
+    } catch (erro) {
+      await explicarErro(erro, m, id);
     } finally {
+      marcarRespondidas([m]);
       mem.paralelas -= 1;
       mem.controllersParalelas.delete(controller);
       soltarMemoriaSeOciosa(id);
@@ -476,6 +500,19 @@ function criarConversador(deps) {
     return null;
   }
 
+  async function pararTudo(id, mem, m) {
+    if (!mem.ocupada && mem.controllersParalelas.size === 0) {
+      soltarMemoriaSeOciosa(id);
+      await enviar(TEXTO_NADA_RODANDO, { m, conversaId: id, efemera: true });
+      return;
+    }
+    // Para o que roda (inclusive paralelas) e os ajustes que esperavam; mensagens anotadas seguem.
+    mem.fila = mem.fila.filter((item) => item.tipo !== 'ajuste');
+    mem.ocupada?.controller.abort();
+    for (const controller of mem.controllersParalelas) controller.abort();
+    await enviar(TEXTO_PAREI, { m, conversaId: id, efemera: true });
+  }
+
   async function tratar(recebida) {
     const instante = agora();
     const rota = rotear(recebida, instante);
@@ -488,32 +525,25 @@ function criarConversador(deps) {
 
     const encerrada = motivoEncerrada(rota, instante);
     if (encerrada) {
-      await enviar(encerrada, { citar: citacao(m) });
+      await enviar(encerrada, { m });
       return;
     }
 
     const mem = obterMemoria(id);
     if (REGEX_PARAR.test(String(m.texto).trim())) {
-      if (mem.ocupada || mem.controllersParalelas.size > 0) {
-        // Para o que roda (inclusive paralelas) e os ajustes que esperavam; mensagens anotadas seguem.
-        mem.fila = mem.fila.filter((item) => item.tipo !== 'ajuste');
-        mem.ocupada?.controller.abort();
-        for (const controller of mem.controllersParalelas) controller.abort();
-        await enviar(TEXTO_PAREI, { citar: citacao(m), conversaId: id });
-      } else {
-        soltarMemoriaSeOciosa(id);
-        await enviar(TEXTO_NADA_RODANDO, { citar: citacao(m), conversaId: id });
-      }
+      await pararTudo(id, mem, m);
       return;
     }
 
+    // Se o serviço cair antes da resposta, na subida ele pede para mandarem de novo.
+    tentarAtualizar('mensagem em aberto', (e) => abrirMensagem(e, { msgId: m.msgId, texto: m.texto, agora: instante }));
     if (mem.ocupada?.modo === 'ajuste') {
       rodar(() => paralela(id, m));
       return;
     }
     if (mem.ocupada) {
       mem.fila.push({ tipo: 'msg', m });
-      await enviar(textoAnotado(m.autor.nome), { citar: citacao(m), conversaId: id });
+      await enviar(textoAnotado(m.autor.nome), { m, conversaId: id, efemera: true });
       return;
     }
     iniciarCiclo(id, { tipo: 'msgs', mensagens: [m] }, m);
@@ -525,7 +555,9 @@ function criarConversador(deps) {
     try {
       await tratar(m);
     } catch (erro) {
-      aoLog(`[conversa] erro ao receber: ${ocultarSegredos(String(erro?.message || erro), segredos)}`);
+      // Sem saber com quem era a mensagem, só responde a quem chamou o robô de forma explícita.
+      if (m.mencionaRobo || m.citaRobo) await explicarErro(erro, m);
+      else aoLog(`[conversa] erro ao receber: ${erro?.message || erro}`);
     } finally {
       terminar();
     }

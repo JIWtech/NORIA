@@ -83,6 +83,14 @@ function construirMapaTenants(linhasTenants) {
   return mapa;
 }
 
+// slug -> nome do cadastro, para as mensagens falarem do cliente pelo nome.
+function construirNomesClientes(linhasTenants) {
+  const pares = (Array.isArray(linhasTenants) ? linhasTenants : [])
+    .filter((row) => typeof row?.slug === 'string' && row.slug.trim() && typeof row?.name === 'string' && row.name.trim())
+    .map((row) => [row.slug.trim(), row.name.trim()]);
+  return Object.fromEntries(pares);
+}
+
 function resolverTenantSlug(row, slugPorTenantId) {
   if (row?.tenant_id != null) {
     const slugMapeado = slugPorTenantId?.get(String(row.tenant_id));
@@ -453,7 +461,7 @@ async function coletarErros({ supabase, n8n, desde }) {
   ].join('&');
 
   const [tenantsBrutos, eventosBrutos, filaBruta, execucoesBrutas] = await Promise.all([
-    supabase.select('tenants', 'select=id,slug'),
+    supabase.select('tenants', 'select=id,slug,name'),
     supabase.select('channel_events', queryEventos),
     supabase.select('conversation_turn_queue', queryFila),
     n8n.execucoesComErro(desdeData),
@@ -480,7 +488,7 @@ async function coletarErros({ supabase, n8n, desde }) {
     if (oc) ocorrencias.push(oc);
   }
 
-  return { ocorrencias, truncado, ateQuando };
+  return { ocorrencias, truncado, ateQuando, nomes: construirNomesClientes(tenantsBrutos) };
 }
 
 /**

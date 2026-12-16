@@ -59,8 +59,11 @@ function criarLimitesClaude({ maxProcessos = 2, tetoDiaUsd, lerCustoDoDia, marge
       throw new TypeError('usd deve ser um número finito não negativo');
     }
     const usd = arredondar(tetoChamadaUsd * margem);
-    const total = arredondar(lerCustoDoDia() + somaReservas + usd);
-    if (total > tetoDiaUsd) return { ok: false };
+    const semReservas = arredondar(lerCustoDoDia() + usd);
+    if (arredondar(semReservas + somaReservas) > tetoDiaUsd) {
+      // `temporario`: o saldo existe, mas está reservado por uma chamada em andamento.
+      return { ok: false, temporario: semReservas <= tetoDiaUsd };
+    }
 
     somaReservas = arredondar(somaReservas + usd);
     let ativa = true;

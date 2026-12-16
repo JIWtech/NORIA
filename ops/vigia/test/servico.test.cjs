@@ -433,6 +433,97 @@ test('serviço libera ajustes interrompidos ao subir e avisa', async () => {
   }
 });
 
+// Sobe o serviço com a montagem real (só o envio ao WhatsApp é falso) sobre o estado deixado por uma queda.
+async function subirDepoisDeQueda(t, { prepararPasta = () => {}, executarChecagemImpl = async () => null } = {}) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const estadoMod = require('../lib/estado.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vigia-queda-'));
+  const enviadas = [];
+  const erros = [];
+  const fetchOriginal = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    enviadas.push(JSON.parse(init.body).text);
+    const corpo = { key: { id: `R${enviadas.length}` } };
+    return { ok: true, status: 200, json: async () => corpo, text: async () => JSON.stringify(corpo) };
+  };
+  const agora = new Date();
+  estadoMod.atualizarEstado(path.join(dir, 'estado.json'), (est) => {
+    estadoMod.criarCorrecao(est, {
+      assinatura: 's', tenant: 'salon', branch: 'vigia/x', base: 'f'.repeat(40), commit: 'a'.repeat(40),
+      workflows: ['wf'], agora, gerarCodigo: () => 'AB2C',
+    });
+    estadoMod.decidirCorrecao(est, { codigo: 'AB2C', acao: 'publicar', agora });
+    est.mensagensEmAberto = { M1: { texto: 'por que deu erro?', em: agora.toISOString() } };
+  });
+  prepararPasta({ dir, fs, path });
+
+  const relogio = criarRelogioFalso();
+  const servico = await iniciarServico({
+    env: {
+      NORIA_VIGIA_HOME: dir,
+      NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-queda',
+      NORIA_VIGIA_GRUPO_JID: 'grupo@g.us',
+      NORIA_VIGIA_AUTORIZADOS: 'Ana:5511900000001',
+      SUPABASE_URL: 'http://127.0.0.1:1',
+      SUPABASE_SERVICE_ROLE_KEY: 'chave-de-teste-supabase',
+      N8N_BASE_URL: 'http://127.0.0.1:1',
+      N8N_API_KEY: 'chave-de-teste-n8n',
+      EVOLUTION_BASE_URL: 'http://127.0.0.1:1',
+      EVOLUTION_API_KEY: 'chave-de-teste-evolution',
+      EVOLUTION_INSTANCE: 'teste',
+    },
+    porta: 0,
+    host: '127.0.0.1',
+    executarChecagemImpl,
+    setTimeoutImpl: relogio.setTimeoutImpl,
+    clearTimeoutImpl: relogio.clearTimeoutImpl,
+    registrarSinal: () => {},
+    removerSinal: () => {},
+    aoLog: () => {},
+    aoErro: (msg) => erros.push(msg),
+  });
+  t.after(async () => {
+    await servico.desligar();
+    globalThis.fetch = fetchOriginal;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { enviadas, erros, relogio };
+}
+
+test('depois de uma queda, avisa da publicação e da pergunta pendente mesmo se uma trava não sair', async (t) => {
+  const { enviadas, erros } = await subirDepoisDeQueda(t, {
+    // Uma pasta no lugar da trava do git não pode ser apagada como arquivo.
+    prepararPasta: ({ dir, fs, path }) => {
+      const trava = path.join(dir, 'git.trava');
+      fs.mkdirSync(trava);
+      const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      fs.utimesSync(trava, ontem, ontem);
+    },
+  });
+  assert.equal(enviadas.length, 2);
+  assert.match(enviadas[0], /no meio de uma publicação[\s\S]*AB2C/);
+  assert.match(enviadas[1], /Pode mandar de novo\?/);
+  assert.equal(erros.length, 1);
+});
+
+test('três rodadas sem conseguir olhar os erros viram um aviso só no grupo', async (t) => {
+  const { enviadas, relogio } = await subirDepoisDeQueda(t, {
+    executarChecagemImpl: async () => { throw new Error('ECONNREFUSED 127.0.0.1:1'); },
+  });
+  enviadas.length = 0;
+  await relogio.avancar(ATRASO_INICIAL_MS);
+  await relogio.avancar(INTERVALO_CHECAGEM_MS);
+  assert.equal(enviadas.length, 0);
+  await relogio.avancar(INTERVALO_CHECAGEM_MS);
+  await relogio.avancar(INTERVALO_CHECAGEM_MS);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(enviadas.length, 1);
+  assert.match(enviadas[0], /Faz mais de uma hora que não consigo olhar os erros/);
+  assert.doesNotMatch(enviadas[0], /ECONNREFUSED/);
+});
+
 test('desligar espera o conversador ficar ocioso', async () => {
   let liberarConversa;
   let desligou = false;

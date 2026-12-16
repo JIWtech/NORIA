@@ -7,12 +7,15 @@ const {
   montarProcessadorPadrao: montarProcessadorPublicador,
   recuperarPublicacoesInterrompidas,
   recuperarAjustesInterrompidos,
+  recuperarConversasInterrompidas,
 } = require('./publicador.cjs');
 const { executarCli, montarDependenciasConversa } = require('./vigia.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 const { criarLimitesClaude } = require('./lib/limites_claude.cjs');
 const { criarConversador } = require('./lib/conversa.cjs');
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
+const { limparTravasAntigas } = require('./lib/trava.cjs');
+const { formatarAviso } = require('./lib/avisos.cjs');
 const { carregarEstado, custoDoDia } = require('./lib/estado.cjs');
 const { TETO_DIA_PADRAO_USD } = require('./lib/checagem.cjs');
 
@@ -20,6 +23,8 @@ const PORTA_PADRAO = 8787;
 const HOST_PADRAO = '0.0.0.0';
 const ATRASO_INICIAL_MS = 60 * 1000;
 const INTERVALO_CHECAGEM_MS = 45 * 60 * 1000;
+const FALHAS_PARA_AVISAR = 3;
+const RODADAS_POR_DIA = (24 * 60 * 60 * 1000) / INTERVALO_CHECAGEM_MS;
 
 // Propaga NORIA_VIGIA_REPO para NORIA_VIGIA_REPO_DIR sem sobrescrever configuração explícita.
 function normalizarAmbienteServico(env = {}) {
@@ -68,6 +73,8 @@ function criarAgendador({
   clearTimeoutImpl = clearTimeout,
   aoLog = (msg) => console.log(msg),
   aoErro = (erro) => console.error(erro),
+  // Rodadas seguidas sem conseguir olhar os erros: alguém precisa saber.
+  aoFalhaPersistente = () => {},
 } = {}) {
   if (typeof executarChecagem !== 'function') {
     throw new Error('executarChecagem deve ser uma função');
@@ -84,6 +91,14 @@ function criarAgendador({
   let executando = false;
   let timerId = null;
   let rodadaAtual = null;
+  let falhasSeguidas = 0;
+
+  // Contagem em memória de propósito: funciona mesmo com o arquivo de estado ilegível.
+  function contarRodada(falhou) {
+    falhasSeguidas = falhou ? falhasSeguidas + 1 : 0;
+    const alem = falhasSeguidas - FALHAS_PARA_AVISAR;
+    if (alem >= 0 && alem % RODADAS_POR_DIA === 0) aoFalhaPersistente();
+  }
 
   function agendarProxima(atrasoMs) {
     if (encerrando || timerId !== null) return;
@@ -102,9 +117,11 @@ function criarAgendador({
         if (resumo && typeof resumo === 'object') {
           aoLog(`[servico] checagem concluída: ${JSON.stringify(resumo)}`);
         }
+        contarRodada(resumo?.pulada === true);
       })
       .catch((erro) => {
         aoErro(erro);
+        contarRodada(true);
       })
       .finally(() => {
         executando = false;
@@ -165,7 +182,17 @@ function criarLimitesDoServico(envEfetivo) {
   });
 }
 
-function montarProcessadorPadrao(envEfetivo, { limites } = {}) {
+// Uma etapa da recuperação que falha vai para o log e não impede as seguintes.
+async function tentarRecuperar(etapa, fn, { aoErro, segredos }) {
+  try {
+    return await fn();
+  } catch (erro) {
+    aoErro(`[servico] falha ao recuperar ${etapa}: ${ocultarSegredos(erro?.message || String(erro), segredos)}`);
+    return [];
+  }
+}
+
+function montarProcessadorPadrao(envEfetivo, { limites, aoErro } = {}) {
   const config = carregarConfiguracaoPublicador(envEfetivo);
   let conversador = null;
   const { whatsapp, aoComando } = montarProcessadorPublicador(config, envEfetivo, {
@@ -174,19 +201,27 @@ function montarProcessadorPadrao(envEfetivo, { limites } = {}) {
       return conversador;
     },
   });
-  // Publicação ou ajuste interrompidos por queda anterior: libera e avisa o grupo antes de aceitar comandos.
+  // O que uma queda anterior interrompeu: libera e avisa o grupo antes de aceitar comandos.
   const recuperar = async () => {
+    const { travaArquivo, travaEstadoArquivo, travaGitArquivo } = resolverCaminhos(envEfetivo);
     const opcoes = {
       estadoArquivo: config.estadoArquivo,
       travaArquivo: config.travaArquivo,
       grupoJid: config.grupoJid,
       whatsapp,
+      segredos: config.segredos,
     };
-    const publicacoes = await recuperarPublicacoesInterrompidas({ ...opcoes, segredos: config.segredos });
-    const ajustes = await recuperarAjustesInterrompidos(opcoes);
+    const tentar = (etapa, fn) => tentarRecuperar(etapa, fn, { aoErro, segredos: config.segredos });
+    for (const trava of [travaEstadoArquivo, travaArquivo, travaGitArquivo]) {
+      await tentar('trava antiga', () => limparTravasAntigas([trava]));
+    }
+    const publicacoes = await tentar('publicações', () => recuperarPublicacoesInterrompidas(opcoes));
+    const ajustes = await tentar('ajustes', () => recuperarAjustesInterrompidos(opcoes));
+    await tentar('conversas', () => recuperarConversasInterrompidas(opcoes));
     return [...publicacoes, ...ajustes];
   };
-  return { token: config.token, aoComando, segredos: config.segredos, recuperar, conversador };
+  const avisarParado = () => whatsapp.enviarTexto(config.grupoJid, formatarAviso('vigia_parado'));
+  return { token: config.token, aoComando, segredos: config.segredos, recuperar, conversador, avisarParado };
 }
 
 function escutarServidor(servidor, portaFinal, hostFinal) {
@@ -257,6 +292,7 @@ async function iniciarServico({
   let aoComando;
   let recuperar = null;
   let conversador = null;
+  let avisarParado = null;
   if (typeof criarProcessadorImpl === 'function') {
     const resultadoProc = criarProcessadorImpl(envEfetivo, { limites });
     if (typeof resultadoProc === 'function') {
@@ -267,13 +303,15 @@ async function iniciarServico({
       token = resultadoProc?.token || envEfetivo.NORIA_VIGIA_WEBHOOK_TOKEN;
       recuperar = resultadoProc?.recuperar || null;
       conversador = resultadoProc?.conversador || null;
+      avisarParado = resultadoProc?.avisarParado || null;
     }
   } else {
-    const padrao = montarProcessadorPadrao(envEfetivo, { limites });
+    const padrao = montarProcessadorPadrao(envEfetivo, { limites, aoErro });
     token = padrao.token;
     aoComando = padrao.aoComando;
     recuperar = padrao.recuperar;
     conversador = padrao.conversador;
+    avisarParado = padrao.avisarParado;
   }
 
   if (typeof recuperar === 'function') {
@@ -311,6 +349,12 @@ async function iniciarServico({
     aoErro: (erro) => {
       const msg = ocultarSegredos(erro?.message || String(erro), segredos);
       aoErro(`[vigia] erro na checagem agendada: ${msg}`);
+    },
+    aoFalhaPersistente: () => {
+      if (typeof avisarParado !== 'function') return;
+      Promise.resolve()
+        .then(avisarParado)
+        .catch((erro) => aoErro(`[vigia] não consegui avisar que estou parado: ${ocultarSegredos(erro?.message || String(erro), segredos)}`));
     },
   });
 

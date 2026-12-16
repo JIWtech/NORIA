@@ -99,7 +99,24 @@ function adquirirTrava(
   return null;
 }
 
+// Na subida do serviço: no contêiner o node tem sempre o mesmo PID, então a trava de um serviço morto
+// à força parece viva e pararia o vigia para sempre. Trava mais velha que este processo não é dele.
+function limparTravasAntigas(arquivos, { fsImpl = fs, inicioMs = Date.now() - process.uptime() * 1000 } = {}) {
+  const removidas = [];
+  for (const arquivo of arquivos) {
+    try {
+      if (fsImpl.statSync(arquivo).mtimeMs >= inicioMs) continue;
+      fsImpl.unlinkSync(arquivo);
+      removidas.push(arquivo);
+    } catch (erro) {
+      if (erro?.code !== 'ENOENT') throw erro;
+    }
+  }
+  return removidas;
+}
+
 module.exports = {
   adquirirTrava,
+  limparTravasAntigas,
   verificarProcessoVivo,
 };

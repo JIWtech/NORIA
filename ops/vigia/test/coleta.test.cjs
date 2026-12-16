@@ -568,7 +568,19 @@ describe('criarClienteN8n', () => {
 });
 
 describe('coletarErros', () => {
-  test('monta queries com filtro de data, tenants select=id,slug e ai_error.neq."" codificado', async () => {
+  test('devolve o nome de cada cliente do cadastro', async () => {
+    const supabase = {
+      select: async (tabela) => (tabela === 'tenants'
+        ? [{ id: 1, slug: 'clinica_nubia_oficial', name: 'NB Bronze' }, { id: 2, slug: 'sem_nome', name: ' ' }, { id: 3 }]
+        : []),
+    };
+    const { nomes } = await coletarErros({
+      supabase, n8n: { execucoesComErro: async () => [] }, desde: new Date('2026-12-11T13:00:00.000Z'),
+    });
+    assert.deepEqual(nomes, { clinica_nubia_oficial: 'NB Bronze' });
+  });
+
+  test('monta queries com filtro de data, tenants com nome e ai_error.neq."" codificado', async () => {
     const desde = new Date('2026-12-11T13:00:00.000Z');
     const { fetchImpl, chamadas } = criarFetchSomenteLeitura((url) => {
       if (url.includes('/rest/v1/tenants')) return { body: [] };
@@ -604,7 +616,7 @@ describe('coletarErros', () => {
       '(ai_error.neq."",ai_provider.in.(services_contingency,services_delivery_cancelled))',
     );
 
-    assert.equal(urlTenants, 'https://exemplo.supabase.co/rest/v1/tenants?select=id,slug');
+    assert.equal(urlTenants, 'https://exemplo.supabase.co/rest/v1/tenants?select=id,slug,name');
     assert.ok(urlEventos.includes(`created_at=gt.${isoCodificado}`));
     assert.ok(urlEventos.includes(`or=${orCodificado}`));
     assert.ok(decodeURIComponent(urlEventos).includes('ai_error.neq.""'));

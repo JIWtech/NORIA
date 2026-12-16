@@ -278,7 +278,9 @@ O `settings.json` usa `failIfUnavailable: true`: se o sandbox não subir, o inve
 
 No Easypanel, clique em **Stop** no serviço. O contêiner recebe `SIGTERM`, cancela o próximo timer de checagem e espera terminar o que já estava em andamento: a checagem e qualquer publicação aceita no grupo (ela roda depois da resposta HTTP 202). Para retomar, clique em **Start**. O ponto de controle salvo em `/dados/vigia/estado.json` evita perder eventos do período parado, e os casos que ficaram para depois continuam na fila.
 
-O desligamento também espera as conversas em andamento (perguntas e ajustes) terminarem. **Se o serviço cair no meio de um ajuste**, ao subir de novo a correção volta a pendente, com o código e o commit de antes, e o grupo é avisado.
+O desligamento também espera as conversas em andamento (perguntas e ajustes) terminarem. **Se o serviço cair no meio de um ajuste**, ao subir de novo a correção volta a pendente, com o código e o commit de antes, e o grupo é avisado. **Se cair antes de responder uma pergunta**, ele pede no grupo, uma vez só, para mandarem de novo.
+
+Um deploy novo apaga as pastas temporárias e as sessões do Claude, que não ficam nos volumes. Ao retomar uma conversa, o serviço recria a pasta do caso e recomeça com o relatório gravado no estado. Travas deixadas por um processo morto são removidas na subida.
 
 **Se o serviço cair no meio de uma publicação** (queda, OOM ou um Stop forçado antes do fim), a correção fica presa como aprovada. Ao subir de novo, o serviço a marca como falha (etapa `interrompida`) e avisa o grupo. **Antes de qualquer nova publicação, confira no n8n se a versão do workflow mudou.** Se mudou, siga o rollback abaixo ou registre a publicação à mão.
 
@@ -290,9 +292,9 @@ Se uma correção publicada precisar ser desfeita:
 
 1. **Parar o serviço** no Easypanel (evita novas checagens ou publicações durante a reversão).
 2. **Reativar a versão anterior no n8n:**
-   - Consulte o campo **Antes** na mensagem de confirmação do grupo ou em `docs/operations/vigia_publicacoes.md` e reative a versão anterior no histórico de versões do workflow no n8n; ou
+   - Consulte a versão anterior em `docs/operations/vigia_publicacoes.md` ou na linha `[publicador] <CÓDIGO>` dos logs do serviço (campo `antes`) e reative essa versão no histórico do workflow no n8n; ou
    - Restaure o JSON salvo antes do `apply` em `/dados/vigia/backups/<data>-<codigo>/<workflowId>.json`.
-   - Se o aviso do grupo disse "Produção JÁ FOI ALTERADA" numa falha (aplicação parcial, check pós-apply, registro ou push), as versões e o caminho do backup estão nessa mensagem.
+   - Se o aviso do grupo disse "Publiquei a correção…, mas nem tudo deu certo" (aplicação parcial, conferência depois de publicar, registro ou push), a etapa, o motivo, as versões e o caminho do backup estão nessa mesma linha dos logs. O aviso do grupo não traz esses dados.
 3. **Reverter o merge no `dev` e devolver a marca `no-ar/<workflowId>`:**
    ```bash
    cd /dados/repo
@@ -319,7 +321,7 @@ Por decisão registrada no desenho (`docs/superpowers/specs/2026-12-11-vigia-err
 
 ## 11. Conversar com a IA no grupo
 
-O relatório automático continua igual: a cada caso novo, o vigia manda sozinho o erro, a descrição técnica e o contexto. A conversa vem por cima disso.
+A cada caso novo, o vigia manda sozinho o que aconteceu, por quê, o que mudou e o que a equipe precisa fazer, sem termo técnico. Quem quiser o detalhe técnico responde à mensagem e pergunta. Veja as regras dos avisos na seção 12.
 
 **Como abrir uma conversa:**
 
@@ -340,9 +342,9 @@ O relatório automático continua igual: a cada caso novo, o vigia manda sozinho
 - **`parar`** (ou `para`, `cancela`), respondendo à conversa, interrompe o que está rodando, inclusive perguntas paralelas: `⏹️ parei.`. Num ajuste, a correção volta a pendente. As mensagens que já tinham recebido "anotado" seguem e são respondidas em seguida. O `parar` chega na hora mesmo durante uma publicação.
 - Se outra correção do mesmo workflow for publicada durante um ajuste, o ajuste não gera correção nova: o caso fica desatualizado e volta reinvestigado.
 - **A conversa nunca publica.** Publicar continua só com `publicar CÓDIGO`.
-- A conversa de um caso vale 24 h depois da última mensagem, ou até a correção ser publicada, recusada, substituída ou ficar desatualizada. Depois disso a IA avisa que a conversa venceu, e a worktree do caso é removida na rodada seguinte do vigia.
+- A conversa de um caso vale 24 h depois da última mensagem, ou até a correção ser publicada, recusada, substituída ou ficar desatualizada. Depois disso a IA avisa que a conversa encerrou, e a worktree do caso é removida na rodada seguinte do vigia.
 
-**Custos:** cada resposta tem teto de `NORIA_VIGIA_TETO_CONVERSA_USD` (padrão US$ 1). Cada ajuste tem teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. Tudo soma no teto diário `NORIA_VIGIA_TETO_DIA_USD`. O teto de cada chamada não é rígido: o `claude` só o confere entre uma etapa e outra, e no teste real uma chamada com teto de US$ 0,60 custou US$ 0,99. Por isso o serviço reserva o dobro do teto antes de cada chamada, e uma chamada interrompida pelo `parar` ou por tempo esgotado (que não informa o gasto real) conta esse dobro. O `claude` do vigia roda sem MCP, plugins e skills da máquina, e só com as ferramentas que o settings permite. No teste real, uma pergunta custou cerca de US$ 0,07 e a retomada como ajuste, US$ 0,09. Ao atingir o teto do dia, a IA avisa uma vez (`Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.`) e só volta a responder no dia seguinte.
+**Custos:** cada resposta tem teto de `NORIA_VIGIA_TETO_CONVERSA_USD` (padrão US$ 1). Cada ajuste tem teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. Tudo soma no teto diário `NORIA_VIGIA_TETO_DIA_USD`. O teto de cada chamada não é rígido: o `claude` só o confere entre uma etapa e outra, e no teste real uma chamada com teto de US$ 0,60 custou US$ 0,99. Por isso o serviço reserva o dobro do teto antes de cada chamada, e uma chamada interrompida pelo `parar` ou por tempo esgotado (que não informa o gasto real) conta esse dobro. O `claude` do vigia roda sem MCP, plugins e skills da máquina, e só com as ferramentas que o settings permite. No teste real, uma pergunta custou cerca de US$ 0,07 e a retomada como ajuste, US$ 0,09. Ao atingir o teto do dia, a IA avisa uma vez (`⏸️ Já gastei o que podia por hoje. Volto a conversar hoje às 21h. Publicar e recusar continuam funcionando.`) e só volta a responder quando o dia UTC vira, às 21h de Brasília.
 
 **Como descobrir os IDs do robô (`NORIA_VIGIA_ROBO_IDS`):**
 
@@ -355,3 +357,24 @@ O relatório automático continua igual: a cada caso novo, o vigia manda sozinho
 - Para desligar só as menções, remova `NORIA_VIGIA_ROBO_IDS`. Responder a uma mensagem do robô ainda abre a conversa do caso.
 - Para desligar a conversa inteira, volte a imagem para a versão anterior a esta mudança. Sem conversador, o publicador ignora as mensagens de conversa, e `publicar`/`recusar` seguem iguais.
 - Correções que ficaram em ajuste voltam a pendente quando o serviço sobe.
+
+---
+
+## 12. Avisos no grupo
+
+Todo texto do grupo sai de `lib/avisos.cjs`, `lib/relatorio.cjs` e `lib/conversa.cjs`, em linguagem de gente. O motivo técnico vai só para os logs do serviço. O teste `test/linguagem_humana.test.cjs` reprova um aviso novo que traga termo técnico, código de erro ou texto cru de uma ferramenta.
+
+**Quando cada problema avisa:**
+
+| Situação | Aviso | Depois |
+| --- | --- | --- |
+| Limite de uso do Claude | Um só, com a hora em que libera | As investigações param até essa hora e voltam sozinhas. Novo aviso só num limite novo. |
+| Login do Claude vencido, conta sem saldo ou problema na instalação | Um por dia | Tenta a cada rodada e volta sozinho. |
+| Claude instável | Um por dia, só depois de 3 rodadas seguidas | Tenta a cada rodada. |
+| Falha ao analisar um caso | Um na primeira falha e um ao desistir | Desiste na 3ª tentativa. Volta a tentar no dia seguinte se o erro continuar. |
+| Teto de gasto do dia | Um por dia | Volta quando o dia UTC vira (21h de Brasília). |
+| Vigia sem conseguir checar há mais de uma hora | Um por dia | Tenta a cada rodada. |
+| WhatsApp fora do ar | Nenhum na hora | A mensagem fica no estado (até 30, por até 3 dias) e sai na rodada seguinte. Com mais de 30 minutos de atraso, diz quando era para ter chegado. |
+| A mesma mensagem entregue duas vezes pelo WhatsApp | Nenhum | A repetida é ignorada. |
+
+Para investigar um aviso, procure nos logs do serviço as linhas `[vigia]`, `[publicador]` e `[conversa]` do mesmo horário.

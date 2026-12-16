@@ -8,12 +8,18 @@ const marcasPadrao = require('./marcas.cjs');
 const fichaTenantPadrao = require('./ficha_tenant.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
 const { criarLimitesClaude } = require('./limites_claude.cjs');
+const episodios = require('./episodios.cjs');
+const {
+  deveCriarCorrecao, nomeDoAlvo, calcularTeto, analisarCaso, registrarFalha, concluirCaso,
+} = require('./caso.cjs');
 
 const INTERVALO_PADRAO_MS = 45 * 60 * 1000;
 const MAX_INVESTIGACOES_PADRAO = 2;
 const TETO_EXECUCAO_PADRAO_USD = 5;
 const TETO_DIA_PADRAO_USD = 20;
 const RAIZ_REPO_PADRAO = path.resolve(__dirname, '..', '..', '..');
+// Nada foi olhado: o serviço conta como falha, e várias seguidas avisam o grupo.
+const RODADA_PULADA = Object.freeze({ investigados: 0, novos: 0, avisos: 0, pulada: true });
 
 // Gera nome do branch de investigação no formato vigia/<AAAAMMDD-HHmm>-<n> em UTC.
 function gerarNomeBranch(data, sequencia) {
@@ -129,33 +135,6 @@ function resolverBaseDaMarca(item, marcasMapa, { lerMarca, git, obterDataCommit,
   }
 
   return obterCommitMaisRecenteDasMarcas(marcasMapa, { obterDataCommit, git });
-}
-
-// Critério R1: só cria correção quando todos os requisitos do relatório passam.
-function deveCriarCorrecao(relatorio) {
-  if (!relatorio || typeof relatorio !== 'object') return false;
-  return (
-    relatorio.tipo === 'correcao' &&
-    relatorio.precisa_humano === false &&
-    typeof relatorio.branch === 'string' &&
-    relatorio.branch.trim() !== '' &&
-    relatorio.gemini_real !== 'reprovado'
-  );
-}
-
-function normalizarWorkflows(lista) {
-  if (!Array.isArray(lista)) return [];
-  const vistos = new Set();
-  const resultado = [];
-  for (const item of lista) {
-    if (typeof item !== 'string') continue;
-    const limpo = item.trim();
-    if (limpo && !vistos.has(limpo)) {
-      vistos.add(limpo);
-      resultado.push(limpo);
-    }
-  }
-  return resultado;
 }
 
 function calcularDesde(pontoControle, instanteColeta) {
@@ -375,96 +354,84 @@ async function limparConversas({ estadoArquivo, estadoMod, removerWorktree, agor
   return removidas.length;
 }
 
-async function limparWorktreeComSeguranca(worktreeInfo) {
-  if (!worktreeInfo || typeof worktreeInfo.limpar !== 'function') return;
-  try {
-    await worktreeInfo.limpar();
-  } catch {
-    // Falha na remoção da worktree temporária não deve mascarar o resultado da checagem.
-  }
+// O que as etapas da rodada compartilham. `nomesClientes` começa vazio e vem do cadastro.
+function montarContexto({ deps, modulos, limites, fsImpl, aoLog, segredos, agora, tetoDiaUsd, tetoExecucaoUsd }) {
+  const ctx = {
+    deps,
+    estado: modulos.estado,
+    relatorio: modulos.relatorio,
+    limites,
+    margem: limites.margem || 1,
+    tetoDiaUsd,
+    tetoExecucaoUsd,
+    fsImpl,
+    aoLog,
+    segredos,
+    agora,
+    nomesClientes: {},
+    atualizar: async (fn) => modulos.estado.atualizarEstado(deps.estadoArquivo, fn),
+  };
+  ctx.avisar = (tipo, dados = {}) => deps.whatsapp.enviarTexto(
+    deps.grupoJid,
+    modulos.relatorio.formatarAviso(tipo, { ...dados, nomesClientes: ctx.nomesClientes, agora: agora() }),
+  );
+  return ctx;
 }
 
-async function limparPacoteComSeguranca(pacoteInfo, fsImpl) {
-  if (!pacoteInfo) return;
+async function reenviarPendentes(ctx) {
+  if (typeof ctx.deps.whatsapp.reenviarPendentes !== 'function') return;
   try {
-    if (typeof pacoteInfo.limpar === 'function') {
-      await pacoteInfo.limpar();
-      return;
-    }
-    if (typeof pacoteInfo.arquivo === 'string' && pacoteInfo.arquivo.trim()) {
-      fsImpl.rmSync(pacoteInfo.arquivo, { force: true });
-    }
-  } catch {
-    // Falha na remoção do pacote temporário não deve mascarar o resultado da checagem.
-  }
-}
-
-function montarFichaSegura({ montarFichaFn, repoDir, tenant, marcasMapa, aoLog, segredos }) {
-  if (!montarFichaFn || !tenant) return null;
-  try {
-    return montarFichaFn({ raiz: repoDir, slug: tenant, marcas: marcasMapa });
+    await ctx.deps.whatsapp.reenviarPendentes();
   } catch (erro) {
-    const msg = ocultarSegredos(
-      erro instanceof Error ? erro.message : String(erro),
-      segredos,
-    );
-    aoLog(`[vigia] aviso: não foi possível montar ficha para ${tenant}: ${msg}`);
-    return null;
+    ctx.aoLog(`[vigia] aviso: reenvio de mensagens falhou: ${ocultarSegredos(erro?.message || String(erro), ctx.segredos)}`);
   }
 }
 
-const UM_DIA_MS = 24 * 60 * 60 * 1000;
-
-// Registra o aviso da chave e diz se ele já pode sair de novo (no máximo um por dia).
-async function podeAvisarHoje({ estadoArquivo, estadoMod, chave, instante }) {
-  let avisar = false;
-  await estadoMod.atualizarEstado(estadoArquivo, (est) => {
-    const avisos = (est.avisosDiarios ||= {});
-    for (const [nome, em] of Object.entries(avisos)) {
-      if (instante.getTime() - Date.parse(em) >= UM_DIA_MS) delete avisos[nome];
-    }
-    if (avisos[chave]) return;
-    avisos[chave] = instante.toISOString();
-    avisar = true;
+// Guarda o nome dos clientes para a conversa e a publicação também falarem por nome.
+async function guardarNomesClientes(ctx, nomes) {
+  if (!nomes || Object.keys(nomes).length === 0) return;
+  ctx.nomesClientes = nomes;
+  await ctx.atualizar((est) => {
+    est.nomesTenants = nomes;
   });
-  return avisar;
+}
+
+// Sem marca não dá para saber o que está no ar: avisa uma vez por dia e segue para o próximo caso.
+async function avisarSemMarca(ctx, { item, workflowId }) {
+  ctx.aoLog(workflowId
+    ? `[vigia] marca no-ar/${workflowId} não encontrada no repositório; caso ${item.assinatura} espera.`
+    : `[vigia] nenhuma marca no-ar/* com data válida para o caso ${item.assinatura}.`);
+  const chave = `sem_marca:${workflowId || 'geral'}`;
+  const avisar = await ctx.atualizar((est) => episodios.podeAvisar(est, chave, ctx.agora()));
+  if (!avisar) return 0;
+  await ctx.avisar('sem_marca', { tenant: nomeDoAlvo(item) });
+  return 1;
 }
 
 // Alinha as marcas com o que está no ar; devolve se a rodada pode investigar e quantos avisos saíram.
-async function sincronizarMarcas({ deps, modulos, instante, aoLog, segredos }) {
+async function sincronizarMarcas(ctx) {
+  const { deps } = ctx;
   if (typeof deps.sincronizar !== 'function') return { ok: true, avisos: 0 };
 
-  let anterior = null;
-  await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
-    anterior = est.sincronizacao || null;
-  });
+  const anterior = await ctx.atualizar((est) => est.sincronizacao || null);
 
   let resultado;
   try {
     resultado = await deps.sincronizar(anterior);
   } catch (erro) {
-    const detalhe = ocultarSegredos(erro?.message || String(erro), segredos).replace(/\s+/g, ' ').slice(0, 300);
-    aoLog(`[vigia] sincronização com o que está no ar falhou; rodada sem investigações: ${detalhe}`);
-    const avisar = await podeAvisarHoje({
-      estadoArquivo: deps.estadoArquivo, estadoMod: modulos.estado, chave: 'sincronizacao_falhou', instante,
-    });
-    if (avisar) {
-      await deps.whatsapp.enviarTexto(deps.grupoJid, modulos.relatorio.formatarAviso('sincronizacao_falhou', { detalhe }));
-    }
+    const detalhe = ocultarSegredos(erro?.message || String(erro), ctx.segredos).replace(/\s+/g, ' ').slice(0, 300);
+    ctx.aoLog(`[vigia] sincronização com o que está no ar falhou; rodada sem investigações: ${detalhe}`);
+    const avisar = await ctx.atualizar((est) => episodios.podeAvisar(est, 'sincronizacao_falhou', ctx.agora()));
+    if (avisar) await ctx.avisar('sincronizacao_falhou');
     return { ok: false, avisos: avisar ? 1 : 0 };
   }
 
   const ids = resultado.divergentes.map((d) => d.workflowId);
   const avisados = anterior?.avisados || [];
   const temNovo = ids.some((id) => !avisados.includes(id));
-  if (temNovo) {
-    await deps.whatsapp.enviarTexto(
-      deps.grupoJid,
-      modulos.relatorio.formatarAviso('fora_do_dev', { nomes: resultado.divergentes.map((d) => d.nome) }),
-    );
-  }
+  if (temNovo) await ctx.avisar('fora_do_dev', { nomes: resultado.divergentes.map((d) => d.nome) });
   // Só depois do envio: se o WhatsApp falhar, o aviso volta na rodada seguinte.
-  await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
+  await ctx.atualizar((est) => {
     est.sincronizacao = { chave: resultado.chave, divergentes: resultado.divergentes, avisados: ids };
   });
   return { ok: true, avisos: temNovo ? 1 : 0 };
@@ -489,17 +456,24 @@ async function executarChecagem(deps) {
     const caminhoGit = path.join(deps.repoDir, '.git');
     if (!fsImpl.existsSync(caminhoGit)) {
       aoLog(`[vigia] repositório git ausente em ${deps.repoDir}; rodada pulada.`);
-      return { investigados: 0, novos: 0, avisos: 0 };
+      return { ...RODADA_PULADA };
     }
   }
 
   const liberarTrava = modulos.adquirirTrava(deps.travaArquivo);
   if (!liberarTrava) {
-    return { investigados: 0, novos: 0, avisos: 0 };
+    aoLog('[vigia] outra checagem segura a trava; rodada pulada.');
+    return { ...RODADA_PULADA };
   }
 
+  const ctx = montarContexto({
+    deps, modulos, limites, fsImpl, aoLog, segredos, agora, tetoDiaUsd, tetoExecucaoUsd,
+  });
+
   try {
-    // 0. Libera worktrees de conversas vencidas ou concluídas; falha aqui não impede a rodada.
+    // 0. Entrega o que o WhatsApp recusou e libera worktrees de conversas vencidas ou concluídas;
+    //    falha aqui não impede a rodada.
+    await reenviarPendentes(ctx);
     if (typeof deps.removerWorktree === 'function') {
       try {
         await limparConversas({
@@ -538,6 +512,7 @@ async function executarChecagem(deps) {
       ? resultadoColeta.ocorrencias
       : [];
     const grupos = ocorrencias.length > 0 ? modulos.coleta.agruparPorAssinatura(ocorrencias) : [];
+    await guardarNomesClientes(ctx, resultadoColeta?.nomes);
 
     // 3. Avalia assinaturas novas preservando exemplos, sem marcar vistaEm ainda.
     const gruposNovos = [];
@@ -588,10 +563,14 @@ async function executarChecagem(deps) {
     });
 
     let investigados = 0;
-    const sincronia = await sincronizarMarcas({ deps, modulos, instante: instanteColeta, aoLog, segredos });
+    const sincronia = await sincronizarMarcas(ctx);
     let avisos = sincronia.avisos;
 
-    if (fila.length > 0 && sincronia.ok) {
+    // Limite do Claude já avisado e ainda valendo: os casos esperam na fila, sem tentativa nem mensagem.
+    const emPausa = await ctx.atualizar((est) => episodios.emPausa(est, agora()));
+    if (emPausa && fila.length > 0) aoLog(`[vigia] limite do Claude ainda ativo; ${fila.length} caso(s) esperando.`);
+
+    if (fila.length > 0 && sincronia.ok && !emPausa) {
       const marcasMapa = lerMarcasDisponiveis(deps, modulos.marcas);
       const semNenhumaMarca =
         Object.keys(marcasMapa).length === 0 && typeof deps.resolverBase !== 'function';
@@ -610,7 +589,7 @@ async function executarChecagem(deps) {
           }
         });
         if (avisarAgora) {
-          await deps.whatsapp.enviarTexto(deps.grupoJid, modulos.relatorio.formatarAviso('sem_marcas', {}));
+          await ctx.avisar('sem_marcas');
           avisos += 1;
         }
       } else {
@@ -620,38 +599,20 @@ async function executarChecagem(deps) {
             : deps.montarFicha === null
               ? null
               : fichaTenantPadrao.montarFicha;
-        const repoRaizFicha = deps.repoDir || RAIZ_REPO_PADRAO;
 
         // Caso sem marca não conta: os que têm base seguem na mesma rodada.
         let tentativas = 0;
         for (const item of fila) {
           if (tentativas >= maxInvestigacoes) break;
-          const ehInfraestrutura = item.tenant === null || item.tenant === undefined;
-          const nomeAlvo = ehInfraestrutura ? 'infraestrutura' : item.tenant;
 
           // 4. Confere teto diário antes de iniciar cada investigação.
-          let gastoHoje = 0;
-          await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
-            gastoHoje = modulos.estado.custoDoDia(est, agora());
-          });
+          const { tetoUsd, avisos: avisosTeto } = await calcularTeto(ctx);
+          avisos += avisosTeto;
+          if (tetoUsd === null) break;
 
-          // Conversas em andamento já reservaram parte do dia; o que sobra é o teto desta investigação.
-          const restanteDia = Number((tetoDiaUsd - gastoHoje - limites.reservado()).toFixed(4));
-          const tetoExecucaoAtual = Number(Math.min(tetoExecucaoUsd, restanteDia).toFixed(4));
-          if (restanteDia <= 0) {
-            const avisoTeto = modulos.relatorio.formatarAviso('teto_diario', {
-              gastoUsd: gastoHoje,
-              tetoUsd: tetoDiaUsd,
-            });
-            await deps.whatsapp.enviarTexto(deps.grupoJid, avisoTeto);
-            avisos += 1;
-            break;
-          }
-
-          const branchNome = gerarNomeBranch(instanteColeta, tentativas + 1);
           const workflowId =
             extrairWorkflowId(item) ||
-            (!ehInfraestrutura && typeof deps.workflowDoTenant === 'function' ? deps.workflowDoTenant(item.tenant) : null);
+            (item.tenant && typeof deps.workflowDoTenant === 'function' ? deps.workflowDoTenant(item.tenant) : null);
           const lerMarcaFn = deps.git || deps.marcas?.lerMarca ? modulos.marcas.lerMarca : null;
           const base =
             typeof deps.resolverBase === 'function'
@@ -665,270 +626,39 @@ async function executarChecagem(deps) {
 
           // Nunca cai em HEAD: sem marca válida para a base, avisa e segue para o próximo caso.
           if (typeof base !== 'string' || !base.trim()) {
-            const avisar = await podeAvisarHoje({
-              estadoArquivo: deps.estadoArquivo,
-              estadoMod: modulos.estado,
-              chave: `sem_marca:${workflowId || 'geral'}`,
-              instante: instanteColeta,
-            });
-            if (!avisar) continue;
-            const detalheBase = workflowId
-              ? `Marca no-ar/${workflowId} não encontrada no repositório`
-              : 'Nenhuma marca no-ar/* com data válida para definir a base';
-            const avisoSemMarca = modulos.relatorio.formatarAviso('falha_investigador', {
-              tenant: nomeAlvo,
-              motivo: 'sem_marca',
-              detalhe: detalheBase,
-            });
-            await deps.whatsapp.enviarTexto(deps.grupoJid, avisoSemMarca);
-            avisos += 1;
+            avisos += await avisarSemMarca(ctx, { item, workflowId });
             continue;
           }
+
+          // A reserva vale até o custo real entrar no estado; sem saldo agora, a próxima rodada tenta.
+          const reserva = limites.reservar(tetoUsd);
+          if (!reserva.ok) break;
           tentativas += 1;
 
-          let worktreeInfo = null;
-          let pacoteInfo = null;
-          let resultado = null;
-          let workflowsAfetados = [];
-          let commitCorrecao = null;
-          let manterWorktree = false;
-          let baseEfetiva = base;
-          let branchEfetivo = branchNome;
-          let branchDivergente = false;
-
           try {
-            try {
-              const ficha = !ehInfraestrutura
-                ? montarFichaSegura({
-                    montarFichaFn,
-                    repoDir: repoRaizFicha,
-                    tenant: item.tenant,
-                    marcasMapa,
-                    aoLog,
-                    segredos,
-                  })
-                : null;
+            const analise = await analisarCaso(ctx, {
+              item,
+              base,
+              branch: gerarNomeBranch(instanteColeta, tentativas),
+              workflowId,
+              marcasMapa,
+              montarFichaFn,
+              repoDir: deps.repoDir || RAIZ_REPO_PADRAO,
+              tetoUsd,
+            });
 
-              // Atualiza cópia do simulador só para tenant simulável; falha não é fatal.
-              if (!ehInfraestrutura && ficha && ficha.simulavel) {
-                try {
-                  await deps.atualizarCopiaSimulador(item.tenant);
-                } catch (erroSimulador) {
-                  const msgSim = ocultarSegredos(
-                    erroSimulador instanceof Error ? erroSimulador.message : String(erroSimulador),
-                    segredos,
-                  );
-                  aoLog(
-                    `[vigia] aviso: falha ao atualizar cópia do simulador para ${item.tenant}: ${msgSim}`,
-                  );
-                }
-              }
-
-              const wtRetorno = await deps.prepararWorktree({
-                base,
-                branch: branchNome,
-                tenant: item.tenant,
-                workflowId,
-                assinatura: item.assinatura,
-              });
-              worktreeInfo =
-                typeof wtRetorno === 'string'
-                  ? { worktree: wtRetorno, branch: branchNome, base }
-                  : wtRetorno;
-
-              baseEfetiva = worktreeInfo?.base ?? base;
-              branchEfetivo = worktreeInfo?.branch || branchNome;
-
-              const pacoteRetorno = await deps.prepararPacote({
-                grupo: item.grupo,
-                tenant: item.tenant,
-                infraestrutura: ehInfraestrutura,
-                worktree: worktreeInfo.worktree,
-                branch: branchEfetivo,
-                base: baseEfetiva,
-                marcas: marcasMapa,
-                ficha,
-                desatualizada: item.correcaoAntiga,
-              });
-              pacoteInfo =
-                typeof pacoteRetorno === 'string'
-                  ? { arquivo: pacoteRetorno }
-                  : pacoteRetorno;
-
-              // Reserva o teto antes e ocupa uma das vagas de claude (compartilhadas com a conversa).
-              const reserva = limites.reservar(tetoExecucaoAtual);
-              if (!reserva.ok) {
-                throw new Error('Teto do dia já reservado por outras chamadas do Claude.');
-              }
-              const liberarVaga = await limites.adquirir('normal');
-              try {
-                resultado = await deps.investigador({
-                  worktree: worktreeInfo.worktree,
-                  pacoteArquivo: pacoteInfo?.arquivo,
-                  tetoUsd: tetoExecucaoAtual,
-                  simuladorDir: deps.simuladorDir,
-                  branch: branchEfetivo,
-                  base: baseEfetiva,
-                  grupo: item.grupo,
-                  tenant: item.tenant,
-                  infraestrutura: ehInfraestrutura,
-                });
-              } finally {
-                liberarVaga();
-                // O custo real é gravado logo abaixo com registrarCusto.
-                reserva.confirmar();
-              }
-
-              if (resultado && resultado.ok === true) {
-                const branchRelatorio =
-                  typeof resultado.relatorio?.branch === 'string'
-                    ? resultado.relatorio.branch.trim()
-                    : null;
-                // Objeto (verdadeiro) com os dois nomes para o aviso, ou false.
-                branchDivergente = branchRelatorio && branchRelatorio !== branchEfetivo
-                  ? { esperado: branchEfetivo, recebido: branchRelatorio }
-                  : false;
-
-                if (!branchDivergente && deveCriarCorrecao(resultado.relatorio)) {
-                  // A correção fica presa ao commit relatado; o diff e a publicação usam esse SHA.
-                  commitCorrecao = await deps.resolverCommit(branchEfetivo);
-                  const diff = await deps.calcularWorkflowsAfetados(baseEfetiva, commitCorrecao);
-                  workflowsAfetados = normalizarWorkflows(diff);
-                }
-              }
-            } catch (erroEtapa) {
-              const msgBruta = erroEtapa instanceof Error ? erroEtapa.message : String(erroEtapa);
-              const msgOculta = ocultarSegredos(msgBruta, segredos);
-              const msgLimpa = msgOculta.replace(/\s+/g, ' ').trim().slice(0, 300);
-              resultado = {
-                ok: false,
-                motivo: 'falha',
-                detalhe: msgLimpa || 'Erro inesperado durante a investigação.',
-              };
+            // 5. Registra o desfecho: falha (com aviso só se houver novidade) ou relatório no grupo.
+            if (analise.resultado?.ok !== true) {
+              const falha = await registrarFalha(ctx, { item, analise });
+              avisos += falha.avisos;
+              if (falha.parar) break;
+              continue;
             }
+            avisos += await concluirCaso(ctx, { item, analise });
+            investigados += 1;
           } finally {
-            await limparPacoteComSeguranca(pacoteInfo, fsImpl);
-            // Com sessão retomável, a worktree fica para a conversa do caso (a limpeza tira depois).
-            manterWorktree = Boolean(
-              resultado && resultado.ok === true && typeof resultado.sessionId === 'string' && resultado.sessionId && worktreeInfo?.worktree,
-            );
-            if (!manterWorktree) await limparWorktreeComSeguranca(worktreeInfo);
+            reserva.confirmar();
           }
-
-          const custoUsd =
-            typeof resultado?.custoUsd === 'number' && Number.isFinite(resultado.custoUsd)
-              ? resultado.custoUsd
-              : null;
-
-          if (!resultado || resultado.ok !== true) {
-            if (custoUsd !== null && custoUsd > 0) {
-              await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
-                modulos.estado.registrarCusto(est, { usd: custoUsd, agora: agora() });
-              });
-            }
-
-            const motivo = resultado?.motivo || 'falha';
-            if (motivo === 'limite_plano') {
-              const avisoLimite = modulos.relatorio.formatarAviso('limite_plano', {
-                tenant: nomeAlvo,
-              });
-              await deps.whatsapp.enviarTexto(deps.grupoJid, avisoLimite);
-              avisos += 1;
-              break;
-            }
-
-            const avisoFalha = modulos.relatorio.formatarAviso('falha_investigador', {
-              tenant: nomeAlvo,
-              motivo,
-              detalhe: resultado?.detalhe || 'Erro inesperado durante a investigação.',
-            });
-            await deps.whatsapp.enviarTexto(deps.grupoJid, avisoFalha);
-            avisos += 1;
-            continue;
-          }
-
-          const relatorioEfetivo = branchDivergente
-            ? { ...resultado.relatorio, precisa_humano: true }
-            : resultado.relatorio;
-
-          // 5. Persiste custo, confirmação da assinatura e correção antes de enviar o código ao grupo.
-          let correcaoCriada = null;
-          let conversaId = null;
-          await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
-            const instanteFim = agora();
-            if (custoUsd !== null && custoUsd > 0) {
-              modulos.estado.registrarCusto(est, { usd: custoUsd, agora: instanteFim });
-            }
-
-            modulos.estado.confirmarInvestigada(est, {
-              tenant: item.tenant,
-              assinatura: item.assinatura,
-              agora: instanteFim,
-            });
-
-            if (!branchDivergente && workflowsAfetados.length > 0) {
-              correcaoCriada = modulos.estado.criarCorrecao(est, {
-                assinatura: item.assinatura,
-                tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
-                branch: branchEfetivo,
-                base: baseEfetiva,
-                commit: commitCorrecao,
-                workflows: workflowsAfetados,
-                agora: instanteFim,
-                gerarCodigo: deps.gerarCodigo || modulos.estado.gerarCodigo,
-              });
-            }
-
-            if (item.correcaoAntiga) {
-              modulos.estado.substituirDesatualizada(est, {
-                codigoAntigo: item.correcaoAntiga.codigo,
-                codigoNovo: correcaoCriada ? correcaoCriada.codigo : null,
-              });
-            }
-
-            if (manterWorktree) {
-              // O código da correção identifica a conversa; sem correção, o branch (único por caso).
-              conversaId = correcaoCriada ? correcaoCriada.codigo : `caso:${branchEfetivo}`;
-              modulos.estado.registrarConversa(est, {
-                id: conversaId,
-                tipo: 'caso',
-                codigo: correcaoCriada ? correcaoCriada.codigo : null,
-                sessionId: resultado.sessionId,
-                worktree: worktreeInfo.worktree,
-                branch: branchEfetivo,
-                base: baseEfetiva,
-                tenant: item.tenant ?? relatorioEfetivo.tenant ?? 'infraestrutura',
-                assinatura: item.assinatura ?? null,
-                agora: instanteFim,
-              });
-            }
-          });
-
-          const textoRelatorio = modulos.relatorio.formatarMensagem({
-            grupo: item.grupo,
-            relatorio: relatorioEfetivo,
-            correcao: correcaoCriada,
-            custoUsd,
-          });
-          const enviado = await deps.whatsapp.enviarTexto(deps.grupoJid, textoRelatorio);
-          // Quem responder ao relatório cai na conversa do caso.
-          if (conversaId && enviado && typeof enviado.id === 'string' && enviado.id) {
-            await modulos.estado.atualizarEstado(deps.estadoArquivo, (est) => {
-              modulos.estado.vincularMensagemRobo(est, { msgId: enviado.id, conversaId, agora: agora() });
-            });
-          }
-
-          if (branchDivergente) {
-            const avisoBranch = modulos.relatorio.formatarAviso('branch_divergente', {
-              tenant: nomeAlvo,
-              esperado: branchDivergente.esperado,
-              recebido: branchDivergente.recebido,
-            });
-            await deps.whatsapp.enviarTexto(deps.grupoJid, avisoBranch);
-            avisos += 1;
-          }
-
-          investigados += 1;
         }
       }
     }
@@ -961,6 +691,7 @@ module.exports = {
   gerarNomeBranch,
   deveCriarCorrecao,
   obterCommitMaisRecenteDasMarcas,
+  RODADA_PULADA,
   INTERVALO_PADRAO_MS,
   MAX_INVESTIGACOES_PADRAO,
   TETO_EXECUCAO_PADRAO_USD,

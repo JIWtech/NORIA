@@ -5,8 +5,9 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { validarRelatorio } = require('./relatorio.cjs');
+const { aceitarRelatorio } = require('./relatorio.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
+const { classificarFalha, lerVoltaDoLimite } = require('./falhas_claude.cjs');
 
 const TIMEOUT_PADRAO_MS = 50 * 60 * 1000;
 const GRACE_KILL_MS = 2000;
@@ -44,7 +45,8 @@ const VARIAVEIS_PERMITIDAS = Object.freeze([
   'SIM_MAX_CHAMADAS',
 ]);
 
-const REGEX_LIMITE_PLANO = /(?:usage limit|rate limit|limit reached)/i;
+// Erro do claude é curto; texto maior com saída 0 é a IA falando do caso, que pode citar "limit" ou "401".
+const MAX_TEXTO_ERRO = 300;
 
 // Constrói ambiente estritamente filtrado, sem herdar segredos de produção.
 function filtrarAmbiente(envOrigem, { simuladorDir, simMaxChamadas }) {
@@ -83,8 +85,26 @@ function sanitizarDetalhe(texto, chamada) {
   return saida;
 }
 
-function ehLimitePlano(...textos) {
-  return textos.some((texto) => REGEX_LIMITE_PLANO.test(String(texto || '')));
+function textoDeErro(texto, processoFalhou) {
+  const bruto = String(texto || '');
+  return processoFalhou || bruto.length <= MAX_TEXTO_ERRO ? bruto : '';
+}
+
+// Resultado de uma chamada que falhou: o motivo orienta o vigia, o detalhe vai só para o log.
+function montarFalha({ textos = [], subtipo, motivoPadrao = 'falha', detalhePadrao = '', custoUsd = null, chamada, agora }) {
+  const presentes = textos.map((texto) => String(texto || '')).filter((texto) => texto.trim());
+  const reconhecido = presentes.find((texto) => classificarFalha(texto) !== 'falha');
+  const classificado = classificarFalha(reconhecido, subtipo);
+  const motivo = classificado === 'falha' ? motivoPadrao : classificado;
+  const texto = reconhecido || (motivo === 'json_invalido' && detalhePadrao) || presentes[0] || detalhePadrao;
+  const volta = motivo === 'limite_plano' ? lerVoltaDoLimite(texto, agora) : null;
+  return {
+    ok: false,
+    motivo,
+    detalhe: sanitizarDetalhe(texto, chamada),
+    ...(custoUsd !== null ? { custoUsd } : {}),
+    ...(volta ? { voltaEm: volta.toISOString() } : {}),
+  };
 }
 
 function estaDentroDe(caminhoFilho, caminhoPai) {
@@ -541,84 +561,55 @@ function tentarLerJson(texto) {
 }
 
 // Interpreta e valida o JSON retornado pelo `claude -p --output-format json`.
-function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chamada, validar = validarRelatorio) {
+function interpretarSaida(
+  { codigo, stdout, stderr, stdoutTruncado } = {},
+  chamada,
+  { validar = aceitarRelatorio, agora = new Date() } = {},
+) {
+  const falhou = typeof codigo === 'number' && codigo !== 0;
+  const motivoPadrao = falhou ? 'falha' : 'json_invalido';
   const leitura = tentarLerJson(stdout);
 
   if (!leitura.ok) {
-    if (ehLimitePlano(stderr, stdout)) {
-      const mensagemLimite = ehLimitePlano(stderr) ? stderr : stdout;
-      return {
-        ok: false,
-        motivo: 'limite_plano',
-        detalhe: sanitizarDetalhe(mensagemLimite || 'Limite do plano atingido.', chamada),
-      };
-    }
     if (stdoutTruncado) {
-      return {
-        ok: false,
-        motivo: 'json_invalido',
-        detalhe: 'Saída do investigador excedeu o limite de 2 MB.',
-      };
+      return { ok: false, motivo: 'json_invalido', detalhe: 'Saída do investigador excedeu o limite de 2 MB.' };
     }
-    if (typeof codigo === 'number' && codigo !== 0) {
-      return {
-        ok: false,
-        motivo: 'falha',
-        detalhe: sanitizarDetalhe(stderr || `Processo encerrado com código ${codigo}.`, chamada),
-      };
-    }
-    return {
-      ok: false,
-      motivo: 'json_invalido',
-      detalhe: 'Saída JSON inválida do investigador.',
-    };
+    return montarFalha({
+      textos: [stderr, textoDeErro(stdout, falhou)],
+      motivoPadrao,
+      detalhePadrao: falhou ? `Processo encerrado com código ${codigo}.` : 'Saída JSON inválida do investigador.',
+      chamada,
+      agora,
+    });
   }
 
   const saida = leitura.dados;
+  const custoUsd =
+    typeof saida.total_cost_usd === 'number' && Number.isFinite(saida.total_cost_usd)
+      ? saida.total_cost_usd
+      : null;
 
   if (saida.is_error === true) {
-    if (ehLimitePlano(saida.result, stderr)) {
-      const mensagemLimite = ehLimitePlano(saida.result)
-        ? saida.result
-        : stderr || saida.result || 'Limite do plano atingido.';
-      return {
-        ok: false,
-        motivo: 'limite_plano',
-        detalhe: sanitizarDetalhe(mensagemLimite, chamada),
-      };
-    }
-    const mensagem = saida.result || stderr || 'Claude retornou erro na investigação.';
-    return {
-      ok: false,
-      motivo: 'falha',
-      detalhe: sanitizarDetalhe(mensagem, chamada),
-    };
+    return montarFalha({
+      textos: [saida.result, stderr],
+      subtipo: saida.subtype,
+      detalhePadrao: saida.subtype || 'Claude retornou erro na investigação.',
+      custoUsd,
+      chamada,
+      agora,
+    });
   }
 
   if (saida.structured_output === undefined || saida.structured_output === null) {
-    if (ehLimitePlano(saida.result, stderr)) {
-      const mensagemLimite = ehLimitePlano(saida.result)
-        ? saida.result
-        : stderr || saida.result || 'Limite do plano atingido.';
-      return {
-        ok: false,
-        motivo: 'limite_plano',
-        detalhe: sanitizarDetalhe(mensagemLimite, chamada),
-      };
-    }
-    if (typeof codigo === 'number' && codigo !== 0) {
-      const mensagem = saida.result || stderr || `Processo encerrado com código ${codigo}.`;
-      return {
-        ok: false,
-        motivo: 'falha',
-        detalhe: sanitizarDetalhe(mensagem, chamada),
-      };
-    }
-    return {
-      ok: false,
-      motivo: 'json_invalido',
-      detalhe: 'Saída sem structured_output.',
-    };
+    return montarFalha({
+      textos: [textoDeErro(saida.result, falhou), stderr],
+      subtipo: saida.subtype,
+      motivoPadrao,
+      detalhePadrao: falhou ? `Processo encerrado com código ${codigo}.` : 'Saída sem structured_output.',
+      custoUsd,
+      chamada,
+      agora,
+    });
   }
 
   const validacao = validar(saida.structured_output);
@@ -627,17 +618,13 @@ function interpretarSaida({ codigo, stdout, stderr, stdoutTruncado } = {}, chama
       ok: false,
       motivo: 'json_invalido',
       detalhe: sanitizarDetalhe(`Relatório inválido: ${validacao.erros.join('; ')}`, chamada),
+      ...(custoUsd !== null ? { custoUsd } : {}),
     };
   }
 
-  const custoUsd =
-    typeof saida.total_cost_usd === 'number' && Number.isFinite(saida.total_cost_usd)
-      ? saida.total_cost_usd
-      : null;
-
   return {
     ok: true,
-    relatorio: saida.structured_output,
+    relatorio: validacao.valor ?? saida.structured_output,
     custoUsd,
     // A conversa retoma esta sessão com claude --resume.
     sessionId: typeof saida.session_id === 'string' && saida.session_id ? saida.session_id : null,
@@ -650,9 +637,10 @@ async function investigar({
   executar = executarProcesso,
   timeoutMs = TIMEOUT_PADRAO_MS,
   esperaEncerramentoMs = ESPERA_ENCERRAMENTO_MS,
-  validar = validarRelatorio,
+  validar = aceitarRelatorio,
   // Cancelamento externo (o `parar` da conversa): mata o processo e devolve motivo 'cancelado'.
   signal = null,
+  agora = () => new Date(),
 } = {}) {
   if (!chamada || typeof chamada !== 'object' || typeof chamada.comando !== 'string') {
     throw new Error('chamada inválida para investigar');
@@ -722,14 +710,10 @@ async function investigar({
     if (signal && signal.aborted) return cancelado();
 
     if (desfecho.tipo === 'erro') {
-      return {
-        ok: false,
-        motivo: 'falha',
-        detalhe: sanitizarDetalhe(desfecho.erro?.message || String(desfecho.erro), chamada),
-      };
+      return montarFalha({ textos: [desfecho.erro?.message || String(desfecho.erro)], chamada, agora: agora() });
     }
 
-    return interpretarSaida(desfecho.resultado, chamada, validar);
+    return interpretarSaida(desfecho.resultado, chamada, { validar, agora: agora() });
   } finally {
     clearTimeout(temporizador);
     clearTimeout(temporizadorEspera);

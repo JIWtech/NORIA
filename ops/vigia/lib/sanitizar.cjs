@@ -1,11 +1,14 @@
 'use strict';
-// Helper único para coletar e ocultar segredos em logs, relatórios e mensagens de erro.
+// Helper único para ocultar segredos e mascarar dados pessoais em logs, relatórios e mensagens.
 
 const REGEX_CHAVE_SEGREDO = /(?:key|token|secret|password|authorization)/i;
 const REGEX_SEGREDO_INLINE = /\b([A-Za-z0-9_-]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za-z0-9_-]*"?\s*[:=]\s*)(["']?)(\[OCULTO\]|[^\s,'";)}\]]+)\2/gi;
 const REGEX_BEARER = /\b(Bearer)\s+(\[OCULTO\]|[^\s,'";)}\]]+)/gi;
 const REGEX_URL_CRED = /(https?:\/\/[^:\s/@]+:)(\[OCULTO\]|[^@\s/]+)(@)/gi;
 const REGEX_VALOR_BEARER = /^Bearer\s+(.+)$/i;
+const REGEX_EMAIL = /\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
+const REGEX_TELEFONE = /(?<![\w])(?:\+(?=\d|\s*\()|\((?=\d))?\d[\d\s().-]{6,}\d(?![\w])/g;
+const REGEX_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 function escaparRegex(texto) {
   return texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -96,7 +99,20 @@ function ocultarSegredos(texto, segredos = []) {
   return saida;
 }
 
+// Mascara e-mails e telefones com 8 ou mais dígitos, preservando datas ISO.
+function mascarar(texto) {
+  if (texto === null || texto === undefined) return '';
+  return String(texto)
+    .replace(REGEX_EMAIL, '$1***@$2')
+    .replace(REGEX_TELEFONE, (trecho) => {
+      if (REGEX_DATA_ISO.test(trecho)) return trecho;
+      const digitos = trecho.replace(/\D/g, '');
+      return digitos.length < 8 ? trecho : `****${digitos.slice(-4)}`;
+    });
+}
+
 module.exports = {
   ocultarSegredos,
   coletarSegredos,
+  mascarar,
 };

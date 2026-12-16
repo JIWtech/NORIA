@@ -9,6 +9,7 @@ const path = require('node:path');
 const {
   executarChecagem,
   obterCommitMaisRecenteDasMarcas,
+  RODADA_PULADA,
   TETO_EXECUCAO_PADRAO_USD,
   TETO_DIA_PADRAO_USD,
 } = require('./lib/checagem.cjs');
@@ -17,7 +18,8 @@ const { montarRetrato } = require('./lib/retrato_tenant.cjs');
 const { listarMarcas } = require('./lib/marcas.cjs');
 const { carregarEstado } = require('./lib/estado.cjs');
 const { criarClienteSupabase, criarClienteN8n } = require('./lib/coleta.cjs');
-const { criarClienteEvolution, comRegistroDeEnvios } = require('./lib/whatsapp.cjs');
+const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
+const { criarMensageiro } = require('./lib/caixa_saida.cjs');
 const { montarChamada, investigar } = require('./lib/investigador.cjs');
 const { prepararWorktree: prepararWorktreeBuild } = require('./lib/worktree.cjs');
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
@@ -304,11 +306,12 @@ function montarDependencias(env = process.env, opcoes = {}) {
     montarFicha,
     supabase: criarClienteSupabase({ url: supabaseUrl, chave: supabaseKey }),
     n8n: criarClienteN8n({ baseUrl: n8nBaseUrl, chave: n8nApiKey }),
-    whatsapp: comRegistroDeEnvios(
-      criarClienteEvolution({ baseUrl: evoBaseUrl, chave: evoApiKey, instancia: evoInstancia }),
-      (envio) => estado.atualizarEstado(estadoArquivo, (e) => estado.registrarMensagemRobo(e, { ...envio, agora: new Date() })),
+    whatsapp: criarMensageiro({
+      cliente: criarClienteEvolution({ baseUrl: evoBaseUrl, chave: evoApiKey, instancia: evoInstancia }),
+      atualizar: (fn) => estado.atualizarEstado(estadoArquivo, fn),
+      estadoMod: estado,
       aoLog,
-    ),
+    }),
     grupoJid,
     git,
     // Antes de investigar: puxa o dev, lê o que está no ar e move as marcas no-ar/*.
@@ -428,14 +431,19 @@ function montarDependencias(env = process.env, opcoes = {}) {
       });
       return investigarImpl({ chamada, timeoutMs });
     },
-    // Remove a worktree de uma conversa encerrada; só aceita pastas dentro de worktreesDir.
     // Instância única do serviço (semáforo e reservas); ausente pela CLI, a checagem cria a sua.
     limites: opcoes.limites,
+    // Remove a worktree de uma conversa encerrada; só aceita pastas dentro de worktreesDir.
     removerWorktree: async (caminho) => {
       const raiz = path.resolve(worktreesDir);
       const alvo = path.resolve(String(caminho || ''));
       if (!alvo.startsWith(raiz + path.sep)) {
         throw new Error('worktree fora da pasta de worktrees do vigia');
+      }
+      // Um deploy apaga as pastas, mas o clone no volume ainda as lista.
+      if (!fsImpl.existsSync(alvo)) {
+        git(['worktree', 'prune']);
+        return;
       }
       try {
         git(['worktree', 'remove', '--force', alvo]);
@@ -471,7 +479,21 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
   const fsImpl = base.fsImpl;
   const agora = typeof opcoes.agora === 'function' ? opcoes.agora : () => new Date();
   const investigarImpl = opcoes.investigarImpl || investigar;
+  const prepararWorktreeImpl = opcoes.prepararWorktreeImpl || prepararWorktreeBuild;
   const timeoutAjusteMs = lerNumeroPositivo(env, 'NORIA_VIGIA_TIMEOUT_MS', 50 * 60 * 1000);
+
+  // Um deploy apaga as pastas, mas o clone no volume ainda as lista: sem o prune, o add é recusado.
+  function adicionarWorktree(...args) {
+    fsImpl.mkdirSync(worktreesDir, { recursive: true });
+    base.git(['worktree', 'prune']);
+    base.git(['worktree', 'add', ...args]);
+  }
+
+  function adicionarWorktreeGeral(worktree) {
+    const commit = obterCommitMaisRecenteDasMarcas(listarMarcas(base.git), { git: base.git });
+    if (!commit) throw new Error('Nenhuma marca no-ar/* para a conversa geral');
+    adicionarWorktree('--detach', worktree, commit);
+  }
 
   return {
     estadoArquivo: base.estadoArquivo,
@@ -522,12 +544,18 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
     // Worktree da conversa geral do dia, no que está no ar; a limpeza das conversas a remove.
     prepararWorktreeGeral: async () => {
       const worktree = path.join(worktreesDir, `geral-${diaLocal(agora())}`);
-      if (fsImpl.existsSync(worktree)) return { worktree };
-      const commit = obterCommitMaisRecenteDasMarcas(listarMarcas(base.git), { git: base.git });
-      if (!commit) throw new Error('Nenhuma marca no-ar/* para a conversa geral');
-      fsImpl.mkdirSync(worktreesDir, { recursive: true });
-      base.git(['worktree', 'add', '--detach', worktree, commit]);
+      if (!fsImpl.existsSync(worktree)) adicionarWorktreeGeral(worktree);
       return { worktree };
+    },
+    // Recria, no mesmo lugar, a pasta de uma conversa que um deploy apagou.
+    garantirWorktree: async ({ tipo, worktree, branch }) => {
+      if (fsImpl.existsSync(worktree)) return;
+      if (tipo === 'geral') {
+        adicionarWorktreeGeral(worktree);
+        return;
+      }
+      adicionarWorktree(worktree, validarRefGit(branch, 'branch'));
+      prepararWorktreeImpl({ repoDir: base.repoDir, worktreeDir: worktree, fsImpl });
     },
   };
 }
@@ -539,7 +567,7 @@ async function executarCli(env = process.env, opcoes = {}) {
 
   if (!fsImpl.existsSync(path.join(repoDir, '.git'))) {
     aoLog(`[vigia] repositório git ausente em ${repoDir}; rodada pulada.`);
-    return { investigados: 0, novos: 0, avisos: 0 };
+    return { ...RODADA_PULADA };
   }
 
   const deps = montarDependencias(env, { ...opcoes, fsImpl, aoLog });

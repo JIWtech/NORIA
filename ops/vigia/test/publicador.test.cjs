@@ -428,6 +428,7 @@ test('processador após publicar marca pendente do mesmo workflow como desatuali
   ]);
   const { avisos, formatarAviso } = criarDubleFormatarAviso();
   const enviadas = [];
+  const logs = [];
 
   const processar = criarProcessadorComandos({
     estadoArquivo: '/tmp/estado.json',
@@ -447,6 +448,7 @@ test('processador após publicar marca pendente do mesmo workflow como desatuali
     ...dubleEstado,
     formatarAviso,
     agora: () => new Date('2026-12-11T18:00:00.000Z'),
+    aoLog: (msg) => logs.push(msg),
   });
 
   const res = await processar(criarPayloadGrupo({ texto: 'publicar F7K2' }));
@@ -462,9 +464,9 @@ test('processador após publicar marca pendente do mesmo workflow como desatuali
   assert.equal(avisos.length, 1);
   assert.equal(avisos[0].tipo, 'publicado');
   assert.equal(avisos[0].dados.codigo, 'F7K2');
-  assert.equal(avisos[0].dados.antes, 'wf-core:v10');
-  assert.equal(avisos[0].dados.depois, 'wf-core:v11');
   assert.deepEqual(avisos[0].dados.desatualizadas.map((c) => c.codigo), ['K9M3']);
+  // Versões e como voltar atrás ficam no log do serviço.
+  assert.ok(logs.some((l) => /F7K2[\s\S]*wf-core:v10[\s\S]*wf-core:v11[\s\S]*Reativar wf-core:v10/.test(l)));
 });
 
 test('processador com conflito_dev marca publicada, roda marcarDesatualizadas e envia apenas aviso conflito_dev', async () => {
@@ -629,6 +631,70 @@ test('publicador entrega conversa ao conversador e comando ao fluxo de publicaç
   assert.equal(recebidas.length, 1);
   const decisao = dubleEstado.chamadas.find((c) => c.tipo === 'decidirCorrecao');
   assert.equal(decisao.codigo, 'F7K2');
+});
+
+test('comando que quebra no meio responde a pessoa, dizendo se algo pode ter ido ao ar', async () => {
+  const correcao = { codigo: 'F7K2', tenant: 'nb_bronze', branch: 'b1', base: 'm1', workflows: ['wf-1'], criadaEm: '2026-12-11T17:00:00.000Z', status: 'pendente' };
+  const montar = (extras) => {
+    const { avisos, formatarAviso } = criarDubleFormatarAviso();
+    const processar = criarProcessadorComandos({
+      estadoArquivo: '/tmp/estado.json',
+      grupoJid: '120363000000000000@g.us',
+      autorizados: ['5511999999999'],
+      whatsapp: { enviarTexto: async () => ({ id: null }) },
+      publicarCorrecao: async () => ({ ok: true, publicado: true, integrado: true }),
+      lerComando,
+      ...criarDubleEstado([{ ...correcao }]),
+      formatarAviso,
+      agora: () => new Date('2026-12-11T18:00:00.000Z'),
+      ...extras,
+    });
+    return { avisos, processar };
+  };
+
+  const antes = montar({ atualizarEstado: () => { throw new Error('trava do estado ocupada'); } });
+  await assert.rejects(() => antes.processar(criarPayloadGrupo({ texto: 'publicar F7K2' })), /trava/);
+  assert.deepEqual(antes.avisos.map((a) => [a.tipo, a.dados.incerto]), [['comando_falhou', false]]);
+
+  const depois = montar({ concluirPublicacao: () => { throw new Error('disco cheio'); } });
+  await assert.rejects(() => depois.processar(criarPayloadGrupo({ texto: 'publicar F7K2' })), /disco cheio/);
+  assert.deepEqual(depois.avisos.map((a) => [a.tipo, a.dados.incerto]), [['comando_falhou', true]]);
+});
+
+test('mensagem que o WhatsApp entrega em dobro é atendida uma vez só', async () => {
+  const recebidas = [];
+  const processar = criarProcessadorComandos({
+    estadoArquivo: '/tmp/estado.json',
+    grupoJid: '120363000000000000@g.us',
+    autorizados: ['5511999999999'],
+    whatsapp: { enviarTexto: async () => ({ id: null }) },
+    conversador: { receber: async (m) => { recebidas.push(m.texto); } },
+    ...criarDubleEstado([]),
+    formatarAviso: criarDubleFormatarAviso().formatarAviso,
+  });
+  await processar(payloadCitandoRobo('e aí?'));
+  const segunda = await processar(payloadCitandoRobo('e aí?'));
+  assert.deepEqual(recebidas, ['e aí?']);
+  assert.equal(segunda.ignorado, true);
+});
+
+test('aviso de publicado leva o nome de quem aprovou, não o número', async () => {
+  const { lerAutorizados } = require('../lib/whatsapp.cjs');
+  const { avisos, formatarAviso } = criarDubleFormatarAviso();
+  const processar = criarProcessadorComandos({
+    estadoArquivo: '/tmp/estado.json',
+    grupoJid: '120363000000000000@g.us',
+    autorizados: lerAutorizados('João:5511999999999'),
+    whatsapp: { enviarTexto: async () => ({ id: null }) },
+    publicarCorrecao: async () => ({ ok: true, publicado: true, integrado: true }),
+    ...criarDubleEstado([
+      { codigo: 'F7K2', tenant: 'nb_bronze', branch: 'b1', base: 'm1', workflows: ['wf-1'], criadaEm: '2026-12-11T17:00:00.000Z', status: 'pendente' },
+    ]),
+    formatarAviso,
+    agora: () => new Date('2026-12-11T18:00:00.000Z'),
+  });
+  await processar(criarPayloadGrupo({ texto: 'publicar F7K2' }));
+  assert.equal(avisos[0].dados.autorNome, 'João');
 });
 
 test('processador marca conversa como imediata só quando há conversador', () => {

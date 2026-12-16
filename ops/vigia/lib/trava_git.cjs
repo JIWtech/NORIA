@@ -22,13 +22,18 @@ function erroTravaOcupada(travaArquivo) {
   return erro;
 }
 
+// Travas que um comando assíncrono deste processo segura agora.
+const seguradasAqui = new Set();
+
 function exigirTrava(travaArquivo) {
   if (typeof travaArquivo !== 'string' || !travaArquivo.trim()) {
     throw new Error('travaArquivo do git é obrigatório');
   }
 }
 
-// Versão síncrona, para quem usa execFileSync (vigia).
+// Versão síncrona, para quem usa execFileSync (vigia). Se quem segura a trava é um comando assíncrono deste
+// mesmo processo, esperar aqui congelaria os dois (ele só termina com o processo livre): roda sem a trava,
+// e as travas internas do git cuidam do encontro.
 function comTravaGitSync(travaArquivo, fn, {
   adquirirTrava = adquirirTravaPadrao,
   esperar = esperarSync,
@@ -46,6 +51,7 @@ function comTravaGitSync(travaArquivo, fn, {
         liberar();
       }
     }
+    if (seguradasAqui.has(travaArquivo)) return fn();
     if (agoraMs() >= limite) throw erroTravaOcupada(travaArquivo);
     esperar(ESPERA_ENTRE_TENTATIVAS_MS);
   }
@@ -63,9 +69,11 @@ async function comTravaGit(travaArquivo, fn, {
   for (;;) {
     const liberar = adquirirTrava(travaArquivo);
     if (liberar) {
+      seguradasAqui.add(travaArquivo);
       try {
         return await fn();
       } finally {
+        seguradasAqui.delete(travaArquivo);
         liberar();
       }
     }

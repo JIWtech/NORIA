@@ -158,12 +158,12 @@ test('formatarMensagem de decisao_negocio traz a pergunta e não traz publicar',
   });
 
   assert.match(texto, /NB Bronze/);
-  assert.match(texto, /3 ocorrências/);
+  assert.match(texto, /3 vezes/);
   assert.match(texto, /O cliente pode remarcar com menos de 2h de antecedência\?/);
   assert.equal(/\bpublicar\b/i.test(texto), false);
 });
 
-test('formatarMensagem de correcao segue o formato do desenho e termina com comando de aprovação', () => {
+test('formatarMensagem de correcao traz o caso, como aprovar e o convite para conversar', () => {
   const texto = formatarMensagem({
     grupo: {
       tenant: 'NB Bronze',
@@ -178,12 +178,13 @@ test('formatarMensagem de correcao segue o formato do desenho e termina com coma
     custoUsd: 1.25,
   });
 
-  assert.match(texto, /^🔎 NB Bronze · 2 ocorrências/);
+  assert.match(texto, /^🔎 \*NB Bronze\* · 2 vezes/);
   assert.match(texto, /\*\*\*\*7748/);
   assert.match(texto, /j\*\*\*@cliente\.com/);
   assert.equal(texto.includes('5521994037748'), false);
   assert.equal(texto.includes('joao@cliente.com'), false);
-  assert.ok(texto.endsWith('Responda: publicar F7K2  ·  recusar F7K2\nResponda esta mensagem para conversar sobre o caso.'));
+  assert.match(texto, /\nPra colocar no ar, mande: publicar F7K2\nPra descartar, mande: recusar F7K2\n/);
+  assert.ok(texto.endsWith('\nQuer saber mais, inclusive a parte técnica? É só responder esta mensagem.'));
 });
 
 test('relatório sem detalhe_tecnico é inválido', () => {
@@ -195,7 +196,7 @@ test('relatório sem detalhe_tecnico é inválido', () => {
   assert.ok(validarRelatorio(semContexto).erros.some((e) => e.includes('contexto')));
 });
 
-test('mensagem traz detalhe técnico e contexto mascarados', () => {
+test('mensagem traz o contexto mascarado e deixa o detalhe técnico para quem perguntar', () => {
   const texto = formatarMensagem({
     relatorio: criarRelatorioValido({
       detalhe_tecnico: 'noria_core.js, função compor()',
@@ -203,15 +204,14 @@ test('mensagem traz detalhe técnico e contexto mascarados', () => {
     }),
     correcao: { codigo: 'F7K2' },
   });
-  const linhas = texto.split('\n');
-  const iCausa = linhas.findIndex((l) => l.startsWith('Causa:'));
-  assert.equal(linhas[iCausa + 1], 'Detalhe técnico: noria_core.js, função compor()');
-  assert.equal(linhas[iCausa + 2], 'Contexto: cliente ****7748 pediu horário; 2 vezes desde ontem');
+  assert.ok(texto.split('\n').includes('*Mais contexto:* cliente ****7748 pediu horário; 2 vezes desde ontem'));
+  assert.equal(texto.includes('noria_core.js'), false);
 });
 
-test('mensagem termina com o convite para conversar', () => {
+test('mensagem sem correção também termina com o convite para conversar', () => {
   const texto = formatarMensagem({ relatorio: criarRelatorioValido({ tipo: 'sem_acao', correcao_resumo: null }) });
-  assert.ok(texto.endsWith('\nResponda esta mensagem para conversar sobre o caso.'));
+  assert.match(texto, /Não precisa mudar nada/);
+  assert.ok(texto.endsWith('É só responder esta mensagem.'));
 });
 
 test('pedidoPor aparece na mensagem', () => {
@@ -230,12 +230,13 @@ test('formatarMensagem converte horário para America/Sao_Paulo (2026-12-11T17:0
     },
     relatorio: criarRelatorioValido(),
     correcao: { codigo: 'F7K2' },
+    agora: new Date('2026-12-11T18:00:00Z'),
   });
 
-  assert.equal(texto.split('\n')[0], '🔎 NB Bronze · 2 ocorrências · 14:05');
+  assert.equal(texto.split('\n')[0], '🔎 *NB Bronze* · 2 vezes, a última hoje às 14h05');
 });
 
-test('formatarMensagem de correcao exibe correcao_resumo com arquivos e mantém comportamento atual sem resumo', () => {
+test('formatarMensagem de correcao conta o que mudou sem citar arquivos', () => {
   const comResumo = formatarMensagem({
     grupo: { tenant: 'NB Bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
     relatorio: criarRelatorioValido({
@@ -244,22 +245,11 @@ test('formatarMensagem de correcao exibe correcao_resumo com arquivos e mantém 
     }),
     correcao: { codigo: 'F7K2' },
   });
-  assert.ok(
-    comResumo.split('\n').includes('Correção: instrução do compositor + regra do auditor (n8n/sources/noria_core.js)'),
-  );
-
-  const semResumo = formatarMensagem({
-    grupo: { tenant: 'NB Bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
-    relatorio: criarRelatorioValido({
-      correcao_resumo: null,
-      arquivos: ['n8n/sources/noria_core.js'],
-    }),
-    correcao: { codigo: 'F7K2' },
-  });
-  assert.ok(semResumo.split('\n').includes('Correção: n8n/sources/noria_core.js'));
+  assert.ok(comResumo.split('\n').includes('*O que eu mudei:* instrução do compositor + regra do auditor'));
+  assert.equal(comResumo.includes('noria_core.js'), false);
 });
 
-test('formatarMensagem mascara campos livres mas preserva branch vigia/20261211-1405-1 e código', () => {
+test('formatarMensagem mascara campos livres mas preserva o código', () => {
   const comBranch = formatarMensagem({
     grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
     relatorio: criarRelatorioValido({
@@ -274,8 +264,8 @@ test('formatarMensagem mascara campos livres mas preserva branch vigia/20261211-
 
   assert.match(comBranch, /\*\*\*\*7748/);
   assert.match(comBranch, /m\*\*\*@cliente\.com/);
-  assert.equal(comBranch.includes('Correção: branch vigia/20261211-1405-1'), true);
-  assert.equal(comBranch.includes('\nResponda: publicar 20261211  ·  recusar 20261211\n'), true);
+  assert.equal(comBranch.includes('mande: publicar 20261211\n'), true);
+  assert.equal(comBranch.includes('mande: recusar 20261211\n'), true);
 
   const decisao = formatarMensagem({
     grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
@@ -286,19 +276,17 @@ test('formatarMensagem mascara campos livres mas preserva branch vigia/20261211-
       branch: null,
     }),
   });
-  assert.match(decisao, /Pergunta: Confirmar política para \*\*\*\*7748\?/);
+  assert.match(decisao, /Preciso que vocês decidam:\* Confirmar política para \*\*\*\*7748\?/);
 
   const comResumoMascarado = formatarMensagem({
     grupo: { tenant: 'nb-bronze', ocorrencias: 1, ultimo: new Date('2026-12-11T17:05:00Z') },
     relatorio: criarRelatorioValido({
       correcao_resumo: 'ajusta caso de joao@cliente.com e +55 21 99403-7748',
-      arquivos: ['docs/20261211-1405-nota.md'],
     }),
     correcao: { codigo: 'F7K2' },
   });
   assert.match(comResumoMascarado, /j\*\*\*@cliente\.com/);
   assert.match(comResumoMascarado, /\*\*\*\*7748/);
-  assert.equal(comResumoMascarado.includes('docs/20261211-1405-nota.md'), true);
 });
 
 test('formatarMensagem oculta segredo numérico antes de mascarar campos livres', () => {
@@ -337,77 +325,44 @@ test('formatarAviso nunca expõe valores de variáveis com KEY ou TOKEN passados
   assert.match(aviso, /NB Bronze/);
 });
 
-test('formatarAviso formata todos os tipos suportados e rejeita tipo desconhecido', () => {
-  assert.match(formatarAviso('limite_plano', { tenant: 'NB Bronze' }), /limite/i);
-  assert.match(
-    formatarAviso('publicado', {
-      codigo: 'F7K2',
-      tenant: 'NB Bronze',
-      autor: '5521994037748',
-      antes: 'v1',
-      depois: 'v2',
-      rollback: 'reativar v1 no n8n',
-    }),
-    /F7K2[\s\S]*\*\*\*\*7748[\s\S]*v1[\s\S]*v2/,
-  );
-  assert.match(formatarAviso('recusado', { codigo: 'F7K2', motivo: 'vencido' }), /F7K2[\s\S]*vencido/);
-  assert.match(formatarAviso('conflito_dev', { codigo: 'F7K2', branch: 'vigia/F7K2' }), /dev[\s\S]*vigia\/F7K2/);
-
+test('formatarAviso rejeita tipo desconhecido', () => {
   assert.throws(() => formatarAviso('desconhecido', {}), /Tipo de aviso desconhecido/);
 });
 
-test('formatarAviso preserva branch vigia/20261211-1405-1, código e versão enquanto mascara detalhe', () => {
-  const conflito = formatarAviso('conflito_dev', {
-    codigo: 'F7K2',
-    tenant: 'nb-bronze',
-    branch: 'vigia/20261211-1405-1',
-    detalhe: 'conflito com caso 5521994037748',
-  });
-  assert.equal(conflito.includes('vigia/20261211-1405-1'), true);
-  assert.match(conflito, /\*\*\*\*7748/);
-  assert.equal(conflito.includes('5521994037748'), false);
-
-  const publicado = formatarAviso('publicado', {
-    codigo: '20261211',
-    tenant: 'nb-bronze',
-    autor: '5521994037748',
-    antes: '20261211-1405',
-    depois: '20261211-1500',
-    desatualizadas: ['20261210'],
-  });
-  assert.equal(publicado.includes('20261211-1405 → 20261211-1500'), true);
-  assert.equal(publicado.includes('Correção 20261211'), true);
-  assert.equal(publicado.includes('20261210'), true);
-  assert.match(publicado, /\*\*\*\*7748/);
+test('publicado diz quem aprovou pelo nome e, sem nome, nunca pelo número inteiro', () => {
+  const dados = { codigo: 'F7K2', tenant: 'nb_bronze', autor: '5521994037748', desatualizadas: ['Q9ZT'] };
+  const comNome = formatarAviso('publicado', { ...dados, autorNome: 'João', nomesClientes: { nb_bronze: 'NB Bronze' } });
+  assert.match(comNome, /A correção F7K2 \(NB Bronze\) já está no ar, aprovada por João\./);
+  assert.match(comNome, /Q9ZT/);
+  const semNome = formatarAviso('publicado', dados);
+  assert.match(semNome, /\*\*\*\*7748/);
+  assert.equal(semNome.includes('5521994037748'), false);
 });
 
-test('formatarAviso formata falha_publicacao com etapa, preserva branch e mascara detalhe', () => {
+test('conflito_dev informa o nome da versão que alguém precisa juntar à mão', () => {
+  const conflito = formatarAviso('conflito_dev', { codigo: 'F7K2', branch: 'vigia/20261211-1405-1' });
+  assert.match(conflito, /já está no ar[\s\S]*GitHub[\s\S]*vigia\/20261211-1405-1/);
+});
+
+test('falha_publicacao traduz a etapa e não leva o detalhe técnico nem segredo', () => {
   const aviso = formatarAviso('falha_publicacao', {
     codigo: 'F7K2',
     tenant: 'nb-bronze',
     etapa: 'check',
-    branch: 'vigia/20261211-1405-1',
     detalhe: 'diff fora do escopo para 5521994037748 com token=segredo-pub-99',
     N8N_API_KEY: 'segredo-pub-99',
   });
-
-  assert.match(aviso, /F7K2/);
-  assert.match(aviso, /nb-bronze/);
-  assert.match(aviso, /check/);
-  assert.equal(aviso.includes('vigia/20261211-1405-1'), true);
-  assert.match(aviso, /\*\*\*\*7748/);
-  assert.equal(aviso.includes('5521994037748'), false);
-  assert.equal(aviso.includes('segredo-pub-99'), false);
+  assert.match(aviso, /Não publiquei a correção F7K2 \(Nb Bronze\): a conferência de segurança não bateu/);
+  assert.match(aviso, /Nada mudou pros clientes/);
+  assert.equal(/diff|5521994037748|segredo-pub-99/.test(aviso), false);
 });
 
-test('formatarAviso formata teto_diario com gasto e teto em USD e sem valores opcionais', () => {
-  const completo = formatarAviso('teto_diario', { gastoUsd: 20.5, tetoUsd: 20 });
-  assert.match(completo, /teto diário/i);
-  assert.match(completo, /US\$ 20\.50/);
-  assert.match(completo, /US\$ 20\.00/);
-
-  const minimo = formatarAviso('teto_diario');
-  assert.match(minimo, /teto diário/i);
+test('teto_diario mostra gasto, limite e quando volta, e sai inteiro sem os valores', () => {
+  const agora = new Date('2026-12-16T18:00:00.000Z');
+  const completo = formatarAviso('teto_diario', { gastoUsd: 20.5, tetoUsd: 20, volta: '2026-12-17T00:00:00.000Z', agora });
+  assert.match(completo, /US\$ 20,50 de US\$ 20,00/);
+  assert.match(completo, /hoje às 21h/);
+  assert.match(formatarAviso('teto_diario'), /quando o dia virar/);
 });
 
 test('relatorio.schema.json é compatível com draft 2020-12, bloqueia additionalProperties e não usa if/then', () => {
@@ -442,16 +397,12 @@ test('relatorio.schema.json é compatível com draft 2020-12, bloqueia additiona
 });
 
 test('avisos da conversa: teto, ajuste sem mudança, ajuste falhou e conversa falhou', () => {
-  assert.equal(
-    formatarAviso('teto_conversa'),
-    'Teto de custo do dia atingido; volto amanhã. publicar/recusar seguem funcionando.',
-  );
+  assert.match(formatarAviso('teto_conversa'), /gastei o que podia por hoje[\s\S]*Publicar e recusar continuam funcionando/);
   assert.match(formatarAviso('ajuste_sem_mudanca', { codigo: 'AB2C' }), /AB2C continua valendo/);
-  assert.match(formatarAviso('ajuste_sem_mudanca', {}), /sem mudança/);
+  assert.match(formatarAviso('ajuste_sem_mudanca', {}), /não precisei mudar nada/);
   const falhou = formatarAviso('ajuste_falhou', { codigo: 'AB2C', motivo: 'tempo', detalhe: 'ligue 5521994037741' });
-  assert.match(falhou, /AB2C/);
-  assert.match(falhou, /tempo/);
+  assert.match(falhou, /demorou demais[\s\S]*AB2C continua valendo/);
   assert.equal(/5521994037741/.test(falhou), false);
-  assert.match(formatarAviso('conversa_falhou', { motivo: 'limite_plano' }), /Limite do plano/);
-  assert.match(formatarAviso('conversa_falhou', { motivo: 'tempo' }), /Não consegui responder/);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'limite_plano' }), /limite de uso do Claude/);
+  assert.match(formatarAviso('conversa_falhou', { motivo: 'tempo' }), /Demorei demais/);
 });

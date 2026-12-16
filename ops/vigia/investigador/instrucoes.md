@@ -70,20 +70,30 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 - **`decisao_negocio`:** falta política comercial, vocabulário do tenant ou definição do responsável (ex.: termo fora do catálogo, oferta de fornecedor, regra não cadastrada). Não invente regra nem afrouxe a auditoria; deixe `correcao_resumo: null`, `arquivos: []`, `workflows: []`, `branch: null` e formule uma `pergunta` objetiva com as opções.
 - **`sem_acao`:** falha transitória já recuperada (ex.: HTTP 500 pontual) ou erro pontual de digitação sem correção determinística proporcional. Deixe `correcao_resumo: null`, `arquivos: []`, `workflows: []`, `branch: null`.
 
+**Achou a causa, mas não pode corrigir** (marcas divergentes, fora do escopo, falta de acesso): use `tipo: "correcao"` com `precisa_humano: true`, `branch: null`, `arquivos: []` e `workflows: []`. Em `correcao_resumo`, diga o que a equipe pode fazer. Faltando só uma decisão da equipe, o tipo é `decisao_negocio`.
+
 ## Preenchimento do relatório estruturado
+
+O relatório vira uma mensagem de WhatsApp para a equipe. `sintoma`, `causa`, `contexto`, `correcao_resumo`, `pergunta` e `testes` vão para o grupo como você escrever. Nesses campos:
+
+- Escreva como quem explica para um colega que não programa: frases curtas, em português do dia a dia.
+- Não cite arquivo, função, workflow, branch, commit, código de erro, texto em inglês nem siglas internas (CORE, EXT, n8n). Diga o efeito: "a IA não perguntou qual era o serviço", em vez de "o compositor ignora `missing`".
+- Chame o tenant de "cliente" ou pelo nome dele, e quem escreveu no WhatsApp de "a pessoa".
+
+A parte técnica fica em `detalhe_tecnico`. Ela não aparece no grupo: serve para você responder quando alguém perguntar.
 
 Devolva somente os campos definidos em `ops/vigia/investigador/relatorio.schema.json` (sem chaves extras e sem dados pessoais de clientes):
 
 - `tenant`: slug ou nome do tenant analisado.
-- `sintoma`: resumo curto do que o cliente viu.
-- `causa`: somente a causa raiz do problema.
+- `sintoma`: o que a pessoa viu na conversa, em uma ou duas frases.
+- `causa`: por que aconteceu, só a causa raiz, em uma ou duas frases.
 - `detalhe_tecnico`: onde está o problema no código e por quê, em até 3 linhas (arquivo, função ou regra e o mecanismo da falha).
-- `contexto`: o que o cliente pediu, quantas vezes ocorreu e desde quando (pelas ocorrências do pacote) e se afeta outros tenants. Sem telefone, e-mail ou nome de cliente.
+- `contexto`: o que a pessoa pediu, desde quando acontece (pelas ocorrências do pacote) e se afeta outros clientes. Sem telefone, e-mail ou nome de cliente.
 - `tipo`: `"correcao"`, `"decisao_negocio"` ou `"sem_acao"`.
-- `pergunta`: pergunta clara para o responsável se `tipo` for `"decisao_negocio"`; `null` nos demais casos.
-- `correcao_resumo`: resumo curto do que a correção mudou; `null` em `"decisao_negocio"` e `"sem_acao"`.
+- `pergunta`: pergunta clara para a equipe, com as opções, se `tipo` for `"decisao_negocio"`; `null` nos demais casos.
+- `correcao_resumo`: o que muda na conversa depois da correção; `null` em `"decisao_negocio"` e `"sem_acao"`.
 - `arquivos`: lista de arquivos modificados (`[]` se não houve alteração).
-- `testes`: resumo dos testes executados e seus resultados.
+- `testes`: o que você conferiu e o resultado, em uma frase (ex.: "Refiz a conversa que deu erro e os testes desse cliente passaram").
 - `gemini_real`: `"aprovado"`, `"reprovado"` ou `"nao_rodado"`.
 - `workflows`: lista de slugs dos workflows afetados (`[]` se nenhum).
 - `branch`: nome do branch atual da worktree (conforme o pacote do caso) quando houver commit; `null` caso contrário.

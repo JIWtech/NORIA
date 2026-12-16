@@ -21,33 +21,32 @@ const PUBLICADO = {
   desatualizadas: [{ codigo: 'Q9ZT' }],
 };
 
-test('falha_publicacao depois do apply diz que produção mudou, com versões, rollback e desatualizadas', () => {
+// As versões e o passo de volta ficam no log do publicador; o grupo só precisa saber se mudou e o que fazer.
+test('falha depois de publicar diz que está no ar, que dá para voltar atrás e quem ficou desatualizada', () => {
   const texto = formatarAviso('falha_publicacao', { ...PUBLICADO, etapa: 'push', detalhe: 'remote rejected' });
-  assert.match(texto, /etapa push/);
-  assert.match(texto, /Produção JÁ FOI ALTERADA/);
-  assert.match(texto, /wf-core:v10 → wf-core:v11/);
-  assert.match(texto, /Rollback: Reativar/);
+  assert.match(texto, /Publiquei a correção F7K2/);
+  assert.match(texto, /não consegui guardar a mudança no GitHub/);
+  assert.match(texto, /A versão anterior está guardada/);
   assert.match(texto, /Q9ZT/);
+  assert.doesNotMatch(texto, /wf-core|rejected/);
 });
 
-test('falha_publicacao antes do apply não fala em produção alterada', () => {
+test('falha antes de publicar diz que nada mudou', () => {
   const texto = formatarAviso('falha_publicacao', { codigo: 'F7K2', etapa: 'check', publicado: false });
-  assert.doesNotMatch(texto, /Produção/);
+  assert.match(texto, /Não publiquei[\s\S]*Nada mudou pros clientes/);
 });
 
-test('conflito_dev mostra versões, rollback e desatualizadas', () => {
+test('conflito_dev diz que está no ar, o que juntar à mão e quem ficou desatualizada', () => {
   const texto = formatarAviso('conflito_dev', { ...PUBLICADO, branch: 'vigia/20261211-1405-1' });
-  assert.match(texto, /conflito ao integrar no dev/);
-  assert.match(texto, /wf-core:v10 → wf-core:v11/);
-  assert.match(texto, /Rollback:/);
+  assert.match(texto, /já está no ar/);
+  assert.match(texto, /juntar à mão antes da próxima publicação \(a minha versão se chama vigia\/20261211-1405-1\)/);
   assert.match(texto, /Q9ZT/);
 });
 
 test('sem_marcas e branch_divergente têm aviso próprio', () => {
-  assert.match(formatarAviso('sem_marcas', {}), /marca no-ar/);
+  assert.match(formatarAviso('sem_marcas', {}), /não sei qual versão de cada IA está no ar/);
   const texto = formatarAviso('branch_divergente', { tenant: 'nb_bronze', esperado: 'vigia/20261211-1405-1', recebido: 'dev' });
-  assert.match(texto, /esperado vigia\/20261211-1405-1, recebido dev/);
-  assert.match(texto, /Nenhuma correção foi criada/);
+  assert.match(texto, /Nb Bronze, a mudança saiu do lugar combinado\. Descartei por segurança/);
 });
 
 test('recuperarPublicacoesInterrompidas libera a correção presa em aprovada e avisa o grupo', async () => {
@@ -71,8 +70,8 @@ test('recuperarPublicacoesInterrompidas libera a correção presa em aprovada e 
 
   assert.equal(liberadas.length, 1);
   assert.equal(mensagens.length, 1);
-  assert.match(mensagens[0].texto, /interrompida/);
-  assert.match(mensagens[0].texto, /wf-core/);
+  assert.match(mensagens[0].texto, /reiniciada bem no meio de uma publicação/);
+  assert.ok(mensagens[0].texto.includes(liberadas[0]));
   const estado = estadoMod.carregarEstado(estadoArquivo);
   const correcao = estado.correcoes[0];
   assert.equal(correcao.status, 'falhou');

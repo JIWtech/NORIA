@@ -228,7 +228,7 @@ test('checagem avisa a divergência uma vez, e de novo só se aparecer outra', a
   await executarChecagem(c.deps);
   assert.equal(c.mensagens.length, 1);
   assert.match(c.mensagens[0], /Motor A/);
-  assert.match(c.mensagens[0], /dev/);
+  assert.match(c.mensagens[0], /GitHub/);
   assert.equal(recebidos[1].chave, 'k');
 
   divergentes = [];
@@ -246,11 +246,11 @@ test('tenant usa a marca do próprio motor; sem marca não gasta vaga e avisa um
   });
   await executarChecagem(c.deps);
   assert.deepEqual(c.bases, ['commitCore', 'commitCore']);
-  assert.equal(c.mensagens.filter((m) => /wfSalon/.test(m)).length, 1);
+  assert.equal(c.mensagens.filter((m) => /Salon/.test(m)).length, 1);
 
   c.relogio.agora = new Date('2026-12-16T12:45:00.000Z');
   await executarChecagem(c.deps);
-  assert.equal(c.mensagens.filter((m) => /wfSalon/.test(m)).length, 1);
+  assert.equal(c.mensagens.filter((m) => /Salon/.test(m)).length, 1);
 });
 
 test('sincronização com falha: não investiga, avisa uma vez por dia e guarda os casos', async (t) => {

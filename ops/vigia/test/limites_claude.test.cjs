@@ -52,6 +52,13 @@ test('alta prioridade passa na frente de normal na fila', async () => {
   assert.deepEqual(ordem, ['alta', 'normal']);
 });
 
+test('recusa diz se o saldo só está ocupado por outra chamada ou se acabou de verdade', () => {
+  const limites = criarLimitesClaude({ maxProcessos: 2, tetoDiaUsd: 5, lerCustoDoDia: () => 1 });
+  limites.reservar(3);
+  assert.deepEqual(limites.reservar(2), { ok: false, temporario: true });
+  assert.deepEqual(limites.reservar(4.5), { ok: false, temporario: false });
+});
+
 test('reservas somadas não passam do teto', () => {
   const limites = criarLimitesClaude({ maxProcessos: 2, tetoDiaUsd: 5, lerCustoDoDia: () => 3 });
   const r1 = limites.reservar(1);
