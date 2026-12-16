@@ -1,6 +1,7 @@
 # JOYERÍA: indignação, pedido genérico e promessas falsas (16/12/2026)
 
-Estado: **só local**, na branch `fix/joyeria-atendimento`. Workflows e prompt não publicados. No banco, só a migração dos erros 500 foi aplicada.
+Estado: **em produção desde 16/12, 17h42 UTC**, com autorização do João. O código está só na branch local `fix/joyeria-atendimento`: até ela
+entrar no `dev`, uma publicação do Motor, da EXT ou do Roteador feita a partir do `dev` desfaz esta correção.
 
 ## O que acontecia
 
@@ -43,7 +44,6 @@ Sem a proposta de prompt e vitrine, a cobrança de valores pede desculpas e pass
 
 - Cada caso rodou uma vez (o de "Marcante", duas); o Gemini varia entre execuções.
 - Os modelos da vitrine e a ordem foram escolhidos aqui para variar estilo e preço. A loja precisa confirmar a lista.
-- O código da vitrine só age depois de aplicar a proposta SQL.
 - As mensagens dos cenários de foto e de áudio foram escritas para o teste; não são de clientes.
 
 ## Fotos conferidas uma a uma (16/12)
@@ -87,11 +87,28 @@ Antes de aplicar, as duas funções em produção eram idênticas (md5 do corpo)
 isolamento passaram. Rollback: fim do arquivo; as definições anteriores estão em
 `supabase/migrations_pending_review/turn_control_fromme_manual_reply_v1.sql`.
 
-## Para colocar no ar (com autorização)
+## Publicação (16/12, 17h42 UTC)
 
-1. Publicar, nesta ordem, a EXT JOYERÍA, o Motor e o Roteador (follow-up) gerados desta branch. No rollback, a ordem inversa.
-2. Aplicar `proposta_atendimento_v3.sql`.
-3. Reconectar o WhatsApp da loja, que está desconectado desde 14/12, e testar com um número da equipe.
+O `dev` tem mudanças de outras frentes que ainda não estão no ar. Por isso a correção foi aplicada sobre o código publicado
+(`scripts/montar_correcao_sobre_publicado.cjs`), e só ela subiu. No Motor, todas as mudanças ficam em funções do `retail_v1`, que só a
+Joyeria usa.
 
-Rollback: `proposta_atendimento_v3_rollback.sql` e republicar as versões salvas em 16/12 (Motor `056cbf9c`, EXT `3e9b40ab`,
-Roteador `4dff779a`).
+| Workflow | Nó alterado | Versão |
+| --- | --- | --- |
+| EXT JOYERÍA `vE8rPAAdzkkVzPBG` | EXT \| Decisão comercial JOYERÍA | `3e9b40ab` → `a50d6a21` |
+| Motor `mlKNPv862H2g3Gap` | CORE \| Motor conversacional | `056cbf9c` → `6160a097` |
+| Roteador `3N5oN6sxtir9lFrA` | Processar Follow-ups | `4dff779a` → `a817b221` |
+
+Depois entraram o prompt v3 e a vitrine (`proposta_atendimento_v3.sql`; md5 do prompt `1cdb0d4d`, anterior guardado em
+`system_prompt_v2_backup`).
+
+Antes de publicar, o código exato passou na suíte do simulador e em seis conversas com o Gemini real. Depois, mais uma conversa com a
+configuração lida da produção. Até 17h48 UTC nenhuma mensagem real havia passado pelo Motor novo.
+
+Falta: reconectar o WhatsApp da loja, desconectado desde 14/12, e testar com um número da equipe, inclusive um áudio.
+
+Rollback, nesta ordem:
+
+1. `proposta_atendimento_v3_rollback.sql`.
+2. `node scripts/publicar_nos_montados.cjs rollback <B>/plano_rollback.json <B>`, com `<B>` =
+   `C:/Noria_Plataform/.local/deploy_backups/2026-12-16T17-42-04-163Z`. O modo `rollback-check` só confere.

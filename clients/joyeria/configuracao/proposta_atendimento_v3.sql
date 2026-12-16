@@ -1,4 +1,4 @@
--- PROPOSTA: não aplicar sem autorização do responsável.
+-- APLICADA em produção em 16/12/2026, com autorização do responsável. Reaplicar falha de propósito (proteções abaixo).
 -- Rollback: proposta_atendimento_v3_rollback.sql.
 -- 1. Troca o system_prompt da JOYERÍA que está no ar desde 30/11/2026 (clients/joyeria/prompts/system_prompt_no_ar_2026-11-30.txt)
 --    pela v3: preço e modelos antes de perguntar ocasião, numeração, nome ou data; cliente insatisfeito nunca é conduzido à
