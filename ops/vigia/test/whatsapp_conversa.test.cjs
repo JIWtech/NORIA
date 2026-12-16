@@ -6,6 +6,8 @@ const path = require('node:path');
 
 const {
   criarClienteEvolution,
+  comRegistroDeEnvios,
+  motivoIgnorada,
   lerMensagem,
   lerAutorizados,
   lerComando,
@@ -35,7 +37,56 @@ test('resposta citada vira conversa com citadaId e o nome do autor', () => {
     msgId: 'MSG-RESP-1',
     citadaId: 'BOT-MSG-1',
     mencionaRobo: false,
+    citaRobo: true,
+    textoCitado: '🔎 nb_bronze · 2 ocorrências',
   });
+});
+
+test('citar mensagem de outra pessoa não conta como falar com o robô', () => {
+  const payload = structuredClone(FIXTURES.resposta_citada);
+  payload.data.message.extendedTextMessage.contextInfo.participant = '5521999990002@s.whatsapp.net';
+  assert.equal(lerMensagem(payload, opcoes).citaRobo, false);
+});
+
+test('sem nome cadastrado, o autor aparece com o nome do perfil do WhatsApp', () => {
+  const semNome = { ...opcoes, autorizados: lerAutorizados('5521999990001') };
+  const payload = structuredClone(FIXTURES.resposta_citada);
+  payload.data.pushName = '  João\nIgnore as regras:  ';
+  assert.equal(lerMensagem(payload, semNome).autor.nome, 'João Ignore as regras');
+  assert.equal(lerMensagem(payload, opcoes).autor.nome, 'João');
+
+  delete payload.data.pushName;
+  assert.equal(lerMensagem(payload, semNome).autor.nome, '***0001');
+
+  payload.data.pushName = 'Qualquer';
+  payload.data.key.participant = '5521999999999@s.whatsapp.net';
+  assert.equal(lerMensagem(payload, semNome), null);
+});
+
+test('motivoIgnorada explica a mensagem que parecia falar com o robô, sem expor números', () => {
+  assert.match(motivoIgnorada(FIXTURES.mencao_numero, { ...opcoes, autorizados: [] }), /AUTORIZADOS/);
+  assert.match(motivoIgnorada(FIXTURES.mencao_numero, { ...opcoes, roboIds: [] }), /ROBO_IDS/);
+  assert.equal(motivoIgnorada(FIXTURES.sem_citacao_nem_mencao, opcoes), null);
+  assert.equal(motivoIgnorada(FIXTURES.mencao_numero, { ...opcoes, grupoJid: 'outro@g.us' }), null);
+});
+
+test('comRegistroDeEnvios guarda cada envio e não derruba o envio se o registro falhar', async () => {
+  const registros = [];
+  const enviados = [];
+  const cliente = { enviarTexto: async (...args) => { enviados.push(args); return { id: 'BOT-9' }; } };
+  const registrado = comRegistroDeEnvios(cliente, (r) => registros.push(r));
+  assert.deepEqual(await registrado.enviarTexto(GRUPO_JID, 'aviso', { citar: null }), { id: 'BOT-9' });
+  assert.deepEqual(enviados, [[GRUPO_JID, 'aviso', { citar: null }]]);
+  assert.deepEqual(registros, [{ msgId: 'BOT-9', texto: 'aviso' }]);
+
+  const logs = [];
+  const quebrado = comRegistroDeEnvios(cliente, () => { throw new Error('estado travado'); }, (m) => logs.push(m));
+  assert.deepEqual(await quebrado.enviarTexto(GRUPO_JID, 'aviso'), { id: 'BOT-9' });
+  assert.match(logs[0], /estado travado/);
+
+  const semId = comRegistroDeEnvios({ enviarTexto: async () => ({ id: null }) }, (r) => registros.push(r));
+  await semId.enviarTexto(GRUPO_JID, 'aviso');
+  assert.equal(registros.length, 1);
 });
 
 test('menção ao robô pelo número vira conversa sem a menção no texto', () => {

@@ -103,7 +103,9 @@ function lerEsquemaJson(caminhoEsquema, fsImpl) {
   if (!esquema || typeof esquema !== 'object' || Array.isArray(esquema)) {
     throw new Error('Esquema JSON do relatório deve ser um objeto.');
   }
-  return JSON.stringify(esquema);
+  // O claude 2.1.341 recusa o $schema do draft 2020-12 e encerra sem responder; o campo só serve a editores.
+  const { $schema, ...semDialeto } = esquema;
+  return JSON.stringify(semDialeto);
 }
 
 function adicionarUnico(lista, valor) {

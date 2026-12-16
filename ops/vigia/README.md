@@ -66,7 +66,7 @@ Configure dois mounts persistentes no serviço:
 | `EVOLUTION_API_KEY` | Sim | API key da Evolution API. |
 | `EVOLUTION_INSTANCE` | Sim | Nome da instância Evolution dedicada ao número do robô. |
 | `NORIA_VIGIA_GRUPO_JID` | Sim | JID do grupo interno da equipe (ex.: `120363000000000000@g.us`). O `vigia.cjs` também aceita o alias legado `VIGIA_GRUPO_JID`. |
-| `NORIA_VIGIA_AUTORIZADOS` | Sim | Lista separada por vírgula de quem pode publicar e conversar, no formato `Nome:número` (ex.: `João:5511900000001,Wesley:5511900000002,Ian:123456789012345@lid`). O nome é como a IA chama cada pessoa. O formato antigo, só com o número, continua valendo; aí a pessoa aparece como `***` mais os 4 últimos dígitos. Nunca commitar números reais no repositório. |
+| `NORIA_VIGIA_AUTORIZADOS` | Sim | Lista separada por vírgula de quem pode publicar e conversar, no formato `Nome:número` (ex.: `João:5511900000001,Wesley:5511900000002,Ian:123456789012345@lid`). O nome é como a IA chama cada pessoa. O formato antigo, só com o número, continua valendo; aí a pessoa aparece com o nome do perfil do WhatsApp ou, sem ele, como `***` mais os 4 últimos dígitos. Nunca commitar números reais no repositório. |
 | `NORIA_VIGIA_ROBO_IDS` | Não | JIDs ou LIDs do número do robô, separados por vírgula (ex.: `5511900000009@s.whatsapp.net,987654321098765@lid`). Sem eles, mencionar o robô não abre conversa; responder a uma mensagem dele continua abrindo. Veja como descobrir na seção 11. |
 | `NORIA_VIGIA_WEBHOOK_TOKEN` | Sim | Segredo aleatório longo (ex.: `openssl rand -hex 24`) exigido na rota `POST /webhook/<token>`. |
 
@@ -324,7 +324,12 @@ O relatório automático continua igual: a cada caso novo, o vigia manda sozinho
 **Como abrir uma conversa:**
 
 - **Sobre um caso:** responda (cite) o relatório ou qualquer mensagem do robô daquele caso. A IA retoma a sessão da investigação, com tudo o que já leu. Exemplos: "por que você mexeu no CORE e não na EXT?", "faz pela EXT", "verifica se isso resolve o caso do horário".
-- **Conversa geral:** mencione o robô. Exemplos: "@Robô como está o Salon hoje?", "@Robô quantas transferências a Nubia teve na semana?". Para essas perguntas a IA recebe um retrato do tenant montado pelo serviço: volume de conversas e mensagens, transferências, erros, agenda e casos abertos. Ela nunca recebe acesso ao banco. A conversa geral recomeça a cada dia (horário de Brasília).
+- **Sobre um aviso:** responda (cite) o aviso, sem precisar mencionar o robô. Cai na conversa geral do dia, e a IA recebe o texto citado.
+- **Conversa geral:** mencione o robô. A IA recebe também os últimos avisos que mandou no grupo (até 3, das últimas 24 h). Exemplos: "@Robô como está o Salon hoje?", "@Robô quantas transferências a Nubia teve na semana?". Para essas perguntas a IA recebe um retrato do tenant montado pelo serviço: volume de conversas e mensagens, transferências, erros, agenda e casos abertos. Ela nunca recebe acesso ao banco. A conversa geral recomeça a cada dia (horário de Brasília).
+
+**Quem está falando:** só quem está em `NORIA_VIGIA_AUTORIZADOS` é atendido. A IA usa o nome cadastrado ali; sem nome, usa o do perfil do WhatsApp.
+
+**Se ela não responder:** procure `[conversa] mensagem ignorada` nos logs do serviço. A linha diz se o remetente está fora da lista, se a menção não é a um ID de `NORIA_VIGIA_ROBO_IDS` ou se a mensagem citada não é do robô. Sem nenhuma linha, a mensagem não chegou: confira o webhook da instância na Evolution.
 
 **Como ela responde:**
 

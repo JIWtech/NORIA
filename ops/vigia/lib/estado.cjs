@@ -16,6 +16,9 @@ const STATUS_USADOS = new Set(['aprovada', 'publicada', 'falhou', 'recusada']);
 
 const REGEX_SHA = /^[0-9a-f]{40}$/;
 const RETENCAO_MENSAGENS_MS = 7 * JANELA_24H_MS;
+const JANELA_AVISOS_MS = JANELA_24H_MS;
+const MAX_AVISOS_RECENTES = 3;
+const MAX_TEXTO_AVISO = 500;
 // Status da correção que encerram a conversa do caso na limpeza.
 const STATUS_FIM_CONVERSA = new Set(['publicada', 'recusada', 'substituida', 'desatualizada', 'vencida']);
 
@@ -616,14 +619,46 @@ function registrarConversa(estado, { id, tipo, codigo = null, sessionId = null, 
   return conversa;
 }
 
-function vincularMensagemRobo(estado, { msgId, conversaId, agora }) {
-  validarData(agora);
-  exigirConversa(estado, conversaId);
+function descartarMensagensAntigas(estado, agora) {
   const limite = agora.getTime() - RETENCAO_MENSAGENS_MS;
   for (const [id, registro] of Object.entries(estado.mensagensRobo)) {
     if (!registro || new Date(registro.em).getTime() < limite) delete estado.mensagensRobo[id];
   }
+}
+
+function vincularMensagemRobo(estado, { msgId, conversaId, agora }) {
+  validarData(agora);
+  exigirConversa(estado, conversaId);
+  descartarMensagensAntigas(estado, agora);
   estado.mensagensRobo[msgId] = { conversaId, em: agora.toISOString() };
+}
+
+// Todo envio do robô passa por aqui; relatórios e respostas ganham a conversa depois, em vincularMensagemRobo.
+function registrarMensagemRobo(estado, { msgId, texto = '', agora }) {
+  validarData(agora);
+  completarEstado(estado);
+  if (Object.hasOwn(estado.mensagensRobo, msgId)) return;
+  descartarMensagensAntigas(estado, agora);
+  estado.mensagensRobo[msgId] = {
+    conversaId: null, texto: String(texto).slice(0, MAX_TEXTO_AVISO), em: agora.toISOString(),
+  };
+}
+
+function ehMensagemDoRobo(estado, msgId) {
+  completarEstado(estado);
+  return Object.hasOwn(estado.mensagensRobo, msgId);
+}
+
+// Últimos avisos sem conversa própria, do mais antigo ao mais novo: contexto para quem fala com o robô sem citar.
+function listarAvisosRecentes(estado, agora) {
+  validarData(agora);
+  completarEstado(estado);
+  const limite = agora.getTime() - JANELA_AVISOS_MS;
+  return Object.values(estado.mensagensRobo)
+    .filter((registro) => registro && !registro.conversaId && registro.texto && new Date(registro.em).getTime() >= limite)
+    .sort((a, b) => a.em.localeCompare(b.em))
+    .slice(-MAX_AVISOS_RECENTES)
+    .map(({ em, texto }) => ({ em, texto }));
 }
 
 function buscarConversaPorMensagem(estado, msgId) {
@@ -747,6 +782,9 @@ module.exports = {
   liberarAjustesInterrompidos,
   registrarConversa,
   vincularMensagemRobo,
+  registrarMensagemRobo,
+  ehMensagemDoRobo,
+  listarAvisosRecentes,
   buscarConversaPorMensagem,
   tocarConversa,
   trocarCodigoConversa,

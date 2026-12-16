@@ -167,6 +167,10 @@ test('dev com o gerador quebrado mantém a marca antiga que ainda bate', async (
   const r = await c.sincronizar();
   assert.deepEqual(r.divergentes, []);
   assert.equal(c.marcas()['no-ar/wfA'], c.primeiro);
+  // Uma linha por commit, com a causa e sem a pilha inteira.
+  const aviso = c.logs.find((linha) => linha.includes('não foram gerados'));
+  assert.match(aviso, /Error: quebrou$/);
+  assert.equal(aviso.includes('\n'), false);
 });
 
 test('workflowDoTenant: motor próprio quando existe, senão o CORE', () => {

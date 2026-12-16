@@ -202,6 +202,29 @@ test('estado antigo sem conversas carrega normalmente', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('registrarMensagemRobo reconhece avisos sem conversa e não desfaz o vínculo de um caso', () => {
+  const est = comConversa();
+  estadoMod.registrarMensagemRobo(est, { msgId: 'AVISO', texto: 'não bate com o dev', agora: T0 });
+  assert.equal(estadoMod.ehMensagemDoRobo(est, 'AVISO'), true);
+  assert.equal(estadoMod.ehMensagemDoRobo(est, 'OUTRA'), false);
+  assert.equal(estadoMod.buscarConversaPorMensagem(est, 'AVISO'), null);
+
+  estadoMod.vincularMensagemRobo(est, { msgId: 'REL', conversaId: 'AB2C', agora: T0 });
+  estadoMod.registrarMensagemRobo(est, { msgId: 'REL', texto: 'relatório', agora: T0 });
+  assert.equal(estadoMod.buscarConversaPorMensagem(est, 'REL').id, 'AB2C');
+});
+
+test('listarAvisosRecentes traz só os últimos avisos sem conversa, das últimas 24 h', () => {
+  const est = comConversa();
+  estadoMod.registrarMensagemRobo(est, { msgId: 'A0', texto: 'velho', agora: T0 });
+  for (const n of [1, 2, 3, 4]) {
+    estadoMod.registrarMensagemRobo(est, { msgId: `A${n}`, texto: `aviso ${n}`, agora: horas(24 + n) });
+  }
+  estadoMod.registrarMensagemRobo(est, { msgId: 'REL', texto: 'relatório', agora: horas(29) });
+  estadoMod.vincularMensagemRobo(est, { msgId: 'REL', conversaId: 'AB2C', agora: horas(29) });
+  assert.deepEqual(estadoMod.listarAvisosRecentes(est, horas(30)).map((a) => a.texto), ['aviso 2', 'aviso 3', 'aviso 4']);
+});
+
 test('resumos paralelos são consumidos uma vez', () => {
   const est = comConversa();
   estadoMod.adicionarResumoParalelo(est, { id: 'AB2C', autor: 'Wesley', pergunta: 'p?', resposta: 'r.' });

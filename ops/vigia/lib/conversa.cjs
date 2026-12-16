@@ -38,7 +38,11 @@ function diaLocal(agora) {
 }
 
 function mensagemDaEquipe(m) {
-  return { nome: m.autor.nome, texto: m.texto };
+  return {
+    nome: m.autor.nome,
+    texto: m.texto,
+    ...(m.textoCitado ? { citado: m.textoCitado, citaRobo: m.citaRobo === true } : {}),
+  };
 }
 
 function citacao(m) {
@@ -159,6 +163,7 @@ function criarConversador(deps) {
         mensagens: opcoes.mensagens || [],
         retrato: opcoes.retrato,
         resumosParalelos,
+        avisosRecentes: opcoes.avisosRecentes || [],
         instrucaoAjuste: opcoes.instrucaoAjuste,
         pedidoPor: opcoes.pedidoPor,
         tetoUsd,
@@ -188,6 +193,8 @@ function criarConversador(deps) {
     const base = { modo, prioridade, tetoUsd: tetoConversaUsd, signal, validar: validarRespostaConversa, citarTeto: m, worktree: conversa.worktree };
     const primeira = await chamarClaude(id, {
       ...base, sessionId: conversa.sessionId, mensagens, avisoInicial, consumirResumos,
+      // Na conversa geral, "desconsidera" pode se referir a um aviso que ninguém citou.
+      avisosRecentes: conversa.tipo === 'geral' ? est.listarAvisosRecentes(lerEstado(), agora()) : [],
     });
     if (!(await resultadoUtil(primeira, m, id))) return null;
     if (modo === 'pergunta') guardarSessao(id, primeira.sessionId);
@@ -448,11 +455,13 @@ function criarConversador(deps) {
     const estado = lerEstado();
     if (m.citadaId) {
       const conversa = est.buscarConversaPorMensagem(estado, m.citadaId);
-      if (conversa) return { id: conversa.id, conversa, estado };
+      if (conversa) return { id: conversa.id, conversa, estado, citaRobo: true };
     }
-    if (m.mencionaRobo) {
+    // Avisos não têm conversa própria: quem responde a um deles cai na geral, como quem menciona.
+    const citaRobo = Boolean(m.citadaId) && (m.citaRobo === true || est.ehMensagemDoRobo(estado, m.citadaId));
+    if (m.mencionaRobo || citaRobo) {
       const id = `geral:${diaLocal(instante)}`;
-      return { id, conversa: estado.conversas[id] || null, estado };
+      return { id, conversa: estado.conversas[id] || null, estado, citaRobo };
     }
     return null;
   }
@@ -467,11 +476,15 @@ function criarConversador(deps) {
     return null;
   }
 
-  async function tratar(m) {
+  async function tratar(recebida) {
     const instante = agora();
-    const rota = rotear(m, instante);
-    if (!rota) return;
+    const rota = rotear(recebida, instante);
+    if (!rota) {
+      aoLog('[conversa] mensagem ignorada: responde a uma mensagem que não é do robô');
+      return;
+    }
     const { id } = rota;
+    const m = { ...recebida, citaRobo: rota.citaRobo };
 
     const encerrada = motivoEncerrada(rota, instante);
     if (encerrada) {

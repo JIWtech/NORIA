@@ -17,7 +17,7 @@ const { montarRetrato } = require('./lib/retrato_tenant.cjs');
 const { listarMarcas } = require('./lib/marcas.cjs');
 const { carregarEstado } = require('./lib/estado.cjs');
 const { criarClienteSupabase, criarClienteN8n } = require('./lib/coleta.cjs');
-const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
+const { criarClienteEvolution, comRegistroDeEnvios } = require('./lib/whatsapp.cjs');
 const { montarChamada, investigar } = require('./lib/investigador.cjs');
 const { prepararWorktree: prepararWorktreeBuild } = require('./lib/worktree.cjs');
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
@@ -289,12 +289,13 @@ function montarDependencias(env = process.env, opcoes = {}) {
   const timeoutMs = lerNumeroPositivo(env, 'NORIA_VIGIA_TIMEOUT_MS', 50 * 60 * 1000);
 
   const git = opcoes.git || criarExecutorGit(repoDir, travaGitArquivo);
+  const estado = opcoes.estado || criarEstadoComTrava(travaEstadoArquivo);
   const montarFicha = opcoes.montarFicha !== undefined ? opcoes.montarFicha : carregarMontarFicha();
 
   return {
     estadoArquivo,
     travaArquivo,
-    estado: opcoes.estado || criarEstadoComTrava(travaEstadoArquivo),
+    estado,
     repoDir,
     env,
     segredos,
@@ -303,11 +304,11 @@ function montarDependencias(env = process.env, opcoes = {}) {
     montarFicha,
     supabase: criarClienteSupabase({ url: supabaseUrl, chave: supabaseKey }),
     n8n: criarClienteN8n({ baseUrl: n8nBaseUrl, chave: n8nApiKey }),
-    whatsapp: criarClienteEvolution({
-      baseUrl: evoBaseUrl,
-      chave: evoApiKey,
-      instancia: evoInstancia,
-    }),
+    whatsapp: comRegistroDeEnvios(
+      criarClienteEvolution({ baseUrl: evoBaseUrl, chave: evoApiKey, instancia: evoInstancia }),
+      (envio) => estado.atualizarEstado(estadoArquivo, (e) => estado.registrarMensagemRobo(e, { ...envio, agora: new Date() })),
+      aoLog,
+    ),
     grupoJid,
     git,
     // Antes de investigar: puxa o dev, lê o que está no ar e move as marcas no-ar/*.

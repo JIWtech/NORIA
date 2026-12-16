@@ -7,6 +7,8 @@ const REGEX_COMANDO = /^(publicar|recusar)\s+([A-Z2-9]{4})$/i;
 const EVENTOS_UPSERT = new Set(['messages.upsert', 'messages_upsert']);
 const TIMEOUT_PADRAO_MS = 30000;
 const MAX_PROFUNDIDADE_EPHEMERAL = 5;
+const MAX_TEXTO_CITADO = 500;
+const MAX_NOME_PERFIL = 40;
 
 // Normaliza telefone, JID ou LID para apenas digitos antes do sufixo @/:.
 function normalizarDigitos(valor) {
@@ -121,14 +123,22 @@ function resolverAutorAutorizado(key, autorizados) {
   return null;
 }
 
+// O nome cadastrado vale sempre. Sem ele, usa o do perfil do WhatsApp, que a pessoa escolhe: uma linha, curto e sem ":".
+function nomeDoAutor({ nome, numero }, pushName) {
+  if (nome !== nomePadrao(numero) || typeof pushName !== 'string') return nome;
+  return pushName.replace(/[\s:\p{C}]+/gu, ' ').trim().slice(0, MAX_NOME_PERFIL).trim() || nome;
+}
+
 // contextInfo pode vir no data (Evolution v2) ou dentro da mensagem estendida.
 function lerContextInfo(data) {
   const interna = desembrulharMensagem(data?.message);
   const candidatos = [data?.contextInfo, interna?.extendedTextMessage?.contextInfo];
-  const info = { stanzaId: null, mencionados: [] };
+  const info = { stanzaId: null, autorCitado: null, textoCitado: '', mencionados: [] };
   for (const ctx of candidatos) {
     if (!ctx || typeof ctx !== 'object') continue;
     if (!info.stanzaId && typeof ctx.stanzaId === 'string' && ctx.stanzaId) info.stanzaId = ctx.stanzaId;
+    if (!info.autorCitado && typeof ctx.participant === 'string') info.autorCitado = ctx.participant;
+    if (!info.textoCitado) info.textoCitado = extrairTextoMensagem(ctx.quotedMessage).trim().slice(0, MAX_TEXTO_CITADO);
     if (Array.isArray(ctx.mentionedJid)) {
       for (const jid of ctx.mentionedJid) if (typeof jid === 'string') info.mencionados.push(jid);
     }
@@ -156,8 +166,9 @@ function lerMensagem(payload, { grupoJid, autorizados, roboIds = [] } = {}) {
   if (key.remoteJid !== grupoJid) return null;
   if (key.fromMe === true) return null;
 
-  const autor = resolverAutorAutorizado(key, autorizados);
-  if (!autor) return null;
+  const autorizado = resolverAutorAutorizado(key, autorizados);
+  if (!autorizado) return null;
+  const autor = { numero: autorizado.numero, nome: nomeDoAutor(autorizado, data.pushName) };
 
   const textoBruto = extrairTextoMensagem(data.message);
   const comando = interpretarComando(textoBruto);
@@ -166,7 +177,7 @@ function lerMensagem(payload, { grupoJid, autorizados, roboIds = [] } = {}) {
   }
 
   const digitosRobo = new Set((Array.isArray(roboIds) ? roboIds : []).map(normalizarDigitos).filter(Boolean));
-  const { stanzaId, mencionados } = lerContextInfo(data);
+  const { stanzaId, autorCitado, textoCitado, mencionados } = lerContextInfo(data);
   const mencionaRobo = mencionados.some((jid) => digitosRobo.has(normalizarDigitos(jid)));
   if (!stanzaId && !mencionaRobo) return null;
 
@@ -180,6 +191,7 @@ function lerMensagem(payload, { grupoJid, autorizados, roboIds = [] } = {}) {
     msgId: typeof key.id === 'string' ? key.id : null,
     citadaId: stanzaId,
     mencionaRobo,
+    ...(stanzaId ? { citaRobo: digitosRobo.has(normalizarDigitos(autorCitado)), textoCitado } : {}),
   };
 }
 
@@ -258,6 +270,18 @@ async function lerIdEnviado(resposta) {
   } catch {
     return null;
   }
+}
+
+// Para o log: por que uma mensagem do grupo que parecia falar com o robô foi ignorada. Sem números nem texto.
+function motivoIgnorada(payload, { grupoJid, autorizados } = {}) {
+  const data = payload?.data;
+  const key = data?.key;
+  if (!ehEventoUpsert(payload?.event) || !key || key.remoteJid !== grupoJid || key.fromMe === true) return null;
+  const { stanzaId, mencionados } = lerContextInfo(data);
+  if (!stanzaId && mencionados.length === 0) return null;
+  if (!resolverAutorAutorizado(key, autorizados)) return 'remetente fora de NORIA_VIGIA_AUTORIZADOS';
+  if (!stanzaId) return 'a menção não é a um ID de NORIA_VIGIA_ROBO_IDS';
+  return null;
 }
 
 // Compatibilidade: só os comandos publicar/recusar, com o autor como número.
@@ -346,8 +370,29 @@ function criarClienteEvolution({
   return { enviarTexto };
 }
 
+// Registra cada envio com `registrar({ msgId, texto })`, para reconhecer depois quem responde a ele.
+// A mensagem já saiu: falha no registro só vai para o log.
+function comRegistroDeEnvios(cliente, registrar, aoLog = () => {}) {
+  return {
+    ...cliente,
+    enviarTexto: async (grupoJid, texto, ...resto) => {
+      const enviado = await cliente.enviarTexto(grupoJid, texto, ...resto);
+      if (enviado?.id) {
+        try {
+          registrar({ msgId: enviado.id, texto });
+        } catch (erro) {
+          aoLog(`[vigia] aviso: envio não registrado: ${erro?.message || erro}`);
+        }
+      }
+      return enviado;
+    },
+  };
+}
+
 module.exports = {
   criarClienteEvolution,
+  comRegistroDeEnvios,
+  motivoIgnorada,
   lerComando,
   lerMensagem,
   lerAutorizados,

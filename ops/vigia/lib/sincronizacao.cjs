@@ -20,6 +20,12 @@ const ARQUIVO_PERFIS = 'n8n/sources/salon/tenant_profiles.cjs';
 // O gerador é código do dev: recebe só o que precisa para rodar, nunca as chaves do serviço.
 const ENV_DO_BUILD = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
 
+// Só a causa, numa linha: a mensagem de um processo que falhou traz a pilha inteira.
+function resumirErro(erro) {
+  const linhas = String(erro?.message || erro).split('\n').map((linha) => linha.trim()).filter(Boolean);
+  return (linhas.find((linha) => /^\w*Error\b.*:/.test(linha)) || linhas[0] || 'erro desconhecido').slice(0, 300);
+}
+
 // Workflow que atende o tenant: o motor próprio, se o perfil tiver um, ou o CORE compartilhado.
 function workflowDoTenant(repoDir, slug) {
   const arquivo = path.join(repoDir, ARQUIVO_PERFIS);
@@ -169,7 +175,7 @@ async function sincronizarNoAr({
         builds = await gerar(commit);
       } catch (erro) {
         ultimaFalha = erro;
-        aoLog(`[vigia] aviso: workflows do commit ${commit.slice(0, 7)} não foram gerados: ${erro?.message || erro}`);
+        aoLog(`[vigia] aviso: workflows do commit ${commit.slice(0, 7)} não foram gerados: ${resumirErro(erro)}`);
         continue;
       }
       // A lista de workflows do gerador mais novo que funcionou é a que vale.

@@ -160,6 +160,33 @@ test('1. roteamento: citação vai ao caso, menção vai à geral do dia, citaç
   assert.equal(amb.chamadas.length, 2);
 });
 
+test('responder a um aviso do robô, sem mencionar, abre a conversa geral com o aviso citado', async () => {
+  const aviso = '⚠️ O que está no ar no n8n não bate com o código do dev';
+  const ok = () => respostaOk({ resposta: 'Certo, desconsiderei.', acao: 'nenhuma' });
+  const amb = criarAmbiente({ respostas: [ok(), ok(), ok()] });
+
+  // Aviso antigo, sem registro no estado: reconhecido por quem escreveu a mensagem citada.
+  await amb.conversador.receber(msg('desconsidera', { citadaId: 'ANTIGO', citaRobo: true, textoCitado: aviso }));
+  await amb.conversador.aguardarOcioso();
+  assert.deepEqual(amb.chamadas[0].chamada.mensagens, [
+    { nome: 'João', texto: 'desconsidera', citado: aviso, citaRobo: true },
+  ]);
+  assert.equal(amb.lerEstado().conversas['geral:2026-12-11'].tipo, 'geral');
+
+  // Aviso registrado no envio: reconhecido mesmo sem o ID do robô na configuração.
+  estadoMod.atualizarEstado(amb.deps.estadoArquivo, (est) => {
+    estadoMod.registrarMensagemRobo(est, { msgId: 'AVISO', texto: aviso, agora: AGORA });
+  });
+  await amb.conversador.receber(msg('e esse?', { citadaId: 'AVISO', textoCitado: aviso }));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(amb.chamadas[1].chamada.mensagens[0].citaRobo, true);
+
+  // Menção sem citar nada: a IA recebe os últimos avisos do grupo.
+  await amb.conversador.receber(msg('desconsidera, já arrumei', { citadaId: null, mencionaRobo: true }));
+  await amb.conversador.aguardarOcioso();
+  assert.deepEqual(amb.chamadas[2].chamada.avisosRecentes.map((a) => a.texto), [aviso]);
+});
+
 test('2. conversa vencida ou desatualizada recebe o texto fixo sem chamar o claude', async () => {
   const amb = criarAmbiente();
   estadoMod.atualizarEstado(amb.deps.estadoArquivo, (est) => {

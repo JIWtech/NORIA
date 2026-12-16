@@ -13,7 +13,7 @@ const {
 const { resolverCaminhos } = require('./lib/caminhos.cjs');
 const { comTravaGitSync } = require('./lib/trava_git.cjs');
 const { coletarSegredos } = require('./lib/sanitizar.cjs');
-const { lerAutorizados } = require('./lib/whatsapp.cjs');
+const { lerAutorizados, motivoIgnorada } = require('./lib/whatsapp.cjs');
 
 const PREFIXO_WEBHOOK = '/webhook/';
 const MAX_BYTES_PADRAO = 1024 * 1024;
@@ -208,6 +208,7 @@ function criarProcessadorComandos(deps = {}) {
     segredos = [],
     roboIds = [],
     conversador = null,
+    aoLog = () => {},
   } = deps;
 
   if (!estadoArquivo) throw new Error('estadoArquivo é obrigatório');
@@ -257,7 +258,11 @@ function criarProcessadorComandos(deps = {}) {
 
   async function processarPayload(payload) {
     const mensagem = lerMensagemFn(payload, { grupoJid, autorizados, roboIds });
-    if (!mensagem) return { ignorado: true };
+    if (!mensagem) {
+      const motivo = temConversador ? motivoIgnorada(payload, { grupoJid, autorizados }) : null;
+      if (motivo) aoLog(`[conversa] mensagem ignorada: ${motivo}`);
+      return { ignorado: true };
+    }
     if (mensagem.tipo === 'conversa') {
       // Sem conversador (CLI do publicador, ou conversa desligada) a conversa é ignorada.
       if (!conversador || typeof conversador.receber !== 'function') return { ignorado: true };
@@ -494,12 +499,22 @@ function carregarConfiguracaoPublicador(env = process.env) {
 // Monta clientes reais e o processador de comandos; usado pelo CLI e pelo servico.cjs.
 // `criarConversadorFn(whatsapp)` liga a conversa com a IA; sem ela, as conversas são ignoradas.
 function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}) {
-  const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
-  const whatsapp = criarClienteEvolution({
-    baseUrl: config.evolutionBaseUrl,
-    chave: config.evolutionApiKey,
-    instancia: config.evolutionInstancia,
-  });
+  const { criarClienteEvolution, comRegistroDeEnvios } = require('./lib/whatsapp.cjs');
+  const estado = require('./lib/estado.cjs');
+  const aoLog = (msg) => console.log(ocultarSegredos(msg, config.segredos));
+  const whatsapp = comRegistroDeEnvios(
+    criarClienteEvolution({
+      baseUrl: config.evolutionBaseUrl,
+      chave: config.evolutionApiKey,
+      instancia: config.evolutionInstancia,
+    }),
+    (envio) => estado.atualizarEstado(
+      config.estadoArquivo,
+      (e) => estado.registrarMensagemRobo(e, { ...envio, agora: new Date() }),
+      config.travaArquivo ? { travaArquivo: config.travaArquivo } : {},
+    ),
+    aoLog,
+  );
   const conversador = typeof criarConversadorFn === 'function' ? criarConversadorFn(whatsapp) : null;
   const n8n = criarClienteN8nPublicacao({
     baseUrl: config.n8nBaseUrl,
@@ -517,6 +532,7 @@ function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}
     roboIds: config.roboIds,
     conversador,
     whatsapp,
+    aoLog,
     segredos: config.segredos,
     depsPublicacao: {
       n8n,

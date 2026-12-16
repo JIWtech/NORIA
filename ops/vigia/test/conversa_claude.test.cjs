@@ -72,6 +72,37 @@ test('pergunta usa effort low, settings de leitura e sem GEMINI_API_KEY', () => 
   }
 });
 
+test('o esquema vai sem $schema, que o claude recusa, na pergunta e no ajuste', () => {
+  for (const extra of [{}, { modo: 'ajuste', instrucaoAjuste: 'troca o prazo', pedidoPor: 'João' }]) {
+    const chamada = chamar(extra);
+    try {
+      const esquema = JSON.parse(valorDe(chamada.args, '--json-schema'));
+      assert.equal(Object.hasOwn(esquema, '$schema'), false);
+      assert.equal(esquema.type, 'object');
+    } finally {
+      chamada.limpar();
+    }
+  }
+});
+
+test('o prompt traz os avisos recentes e o que cada mensagem está respondendo', () => {
+  const chamada = chamar({
+    mensagens: [
+      { nome: 'João', texto: 'desconsidera', citado: 'O que está no ar\nnão bate', citaRobo: true },
+      { nome: 'Ian', texto: 'isso procede?', citado: 'caiu de novo', citaRobo: false },
+    ],
+    avisosRecentes: [{ em: '2026-12-16T18:03:00.000Z', texto: 'Roteador não bate com o dev' }],
+  });
+  try {
+    const prompt = valorDe(chamada.args, '-p');
+    assert.ok(prompt.includes('- [2026-12-16T18:03:00.000Z] "Roteador não bate com o dev"'));
+    assert.ok(prompt.includes('João: desconsidera\n  (respondendo à sua mensagem: "O que está no ar\\nnão bate")'));
+    assert.ok(prompt.includes('Ian: isso procede?\n  (respondendo à mensagem de outra pessoa: "caiu de novo")'));
+  } finally {
+    chamada.limpar();
+  }
+});
+
 test('settings_pergunta nega Edit, Write e Bash(node *)', () => {
   const settings = JSON.parse(fs.readFileSync(path.join(DIR_INVESTIGADOR, 'settings_pergunta.json'), 'utf8'));
   for (const regra of ['Edit', 'Write', 'Bash(node *)', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git push *)']) {
