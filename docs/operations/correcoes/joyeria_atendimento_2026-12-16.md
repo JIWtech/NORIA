@@ -1,6 +1,6 @@
 # JOYERÍA: indignação, pedido genérico e promessas falsas (16/12/2026)
 
-Estado: **só local**, na branch `fix/joyeria-atendimento`. Nada publicado nem aplicado no banco.
+Estado: **só local**, na branch `fix/joyeria-atendimento`. Workflows e prompt não publicados. No banco, só a migração dos erros 500 foi aplicada.
 
 ## O que acontecia
 
@@ -44,7 +44,22 @@ Sem a proposta de prompt e vitrine, a cobrança de valores pede desculpas e pass
 - Cada caso rodou uma vez (o de "Marcante", duas); o Gemini varia entre execuções.
 - Os modelos da vitrine e a ordem foram escolhidos aqui para variar estilo e preço. A loja precisa confirmar a lista.
 - O código da vitrine só age depois de aplicar a proposta SQL.
-- Os erros 500 continuam em produção até a migração da seção abaixo ser aplicada.
+- As mensagens dos cenários de foto e de áudio foram escritas para o teste; não são de clientes.
+
+## Fotos conferidas uma a uma (16/12)
+
+As 30 fotos cadastradas em produção são as mesmas de `catalogo_pdf/imagens` (sha256), e cada uma corresponde ao formato do modelo.
+
+- Classic 5 mm, Eternity 6 mm, Versati 4 mm, Versati 5 mm e Queem 6 mm têm fotos que são prints de celular, com faixas pretas. A
+  Queem saiu das três primeiras da vitrine e deu lugar à Elegance 4 mm; a loja precisa mandar as fotos originais.
+- Prisma 5 mm e 6 mm usam as mesmas fotos, como no PDF da loja.
+
+## Áudio (16/12)
+
+O simulador pulava a transcrição. Agora `[áudio] fala` num cenário gera a voz e passa pela transcrição real do motor
+(`scripts/simulador/lib/audio.cjs`). Com a configuração atual de produção, os três casos de `cenarios_audio.json` foram transcritos
+corretamente e respondidos como os de texto, inclusive o irritado. A voz é sintética, sem ruído; falta um áudio real pelo WhatsApp.
+A irritação é percebida pelas palavras transcritas, não pelo tom da voz.
 
 ## Fotos sem citar o modelo (segunda rodada)
 
@@ -62,10 +77,15 @@ De 15/12 17h a 16/12 17h (UTC): 10 erros 500 em 603 chamadas, todos em `magia_tu
 limite de 8 s do banco. A função auxiliar `magia_turn_control_evidence` compara `c.id::text` sem filtro de tenant e percorre
 `channel_events` inteira (67 mil linhas) a cada mensagem. A mesma busca levou 4.724 ms assim e 52 ms pelo índice; piora conforme a tabela cresce.
 
-A correção já existe desde 03/12 e não foi aplicada:
+**Aplicada em produção em 16/12, 17h34 UTC, com autorização do João** (versão `20261216173452`). Os índices foram criados antes, em modo
+concorrente. Conferido depois: corpo das funções igual ao arquivo, permissões inalteradas e índices válidos. A função auxiliar leva
+cerca de 17 ms por conversa, e a primeira chamada real levou 38 ms (a média era 837 ms).
+
+A correção existia desde 03/12:
 [`20261203190000_turn_suppression_status_performance.sql`](../../../supabase/migrations/20261203190000_turn_suppression_status_performance.sql).
-Conferido em 16/12: as duas funções em produção são idênticas (md5 do corpo) à base da migração, e os 7 testes de equivalência e
-isolamento passam. O rollback está no fim do arquivo. Falta a autorização para aplicar.
+Antes de aplicar, as duas funções em produção eram idênticas (md5 do corpo) à base da migração, e os 7 testes de equivalência e
+isolamento passaram. Rollback: fim do arquivo; as definições anteriores estão em
+`supabase/migrations_pending_review/turn_control_fromme_manual_reply_v1.sql`.
 
 ## Para colocar no ar (com autorização)
 

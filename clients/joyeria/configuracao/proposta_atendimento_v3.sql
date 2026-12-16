@@ -64,7 +64,7 @@ CONDUÇÃO
  update public.tenant_settings s
  set settings = jsonb_set(jsonb_set(jsonb_set(s.settings, '{system_prompt_v2_backup}', to_jsonb(s.settings->>'system_prompt'), true),
    '{system_prompt}', to_jsonb(novo), true),
-   '{retail_policy,browse}', '{"enabled":true,"max_items":3,"item_codes":["blend-essence-2mm","blend-classic-4mm","blend-queem-6mm","blend-harmony-3mm","blend-versati-5mm","blend-prisma-5mm","blend-elegance-4mm","blend-eternity-6mm"]}'::jsonb, true), updated_at = now()
+   '{retail_policy,browse}', '{"enabled":true,"max_items":3,"item_codes":["blend-essence-2mm","blend-classic-4mm","blend-elegance-4mm","blend-harmony-3mm","blend-prisma-5mm","blend-eternity-7mm","blend-queem-6mm","blend-versati-5mm"]}'::jsonb, true), updated_at = now()
  where s.tenant_id = target and md5(s.settings->>'system_prompt') = '0099a6674cfe257c40011aa16126c7ab'
    and jsonb_typeof(s.settings->'retail_policy') = 'object' and not (s.settings->'retail_policy' ? 'browse')
    and not (s.settings ? 'system_prompt_v2_backup');
