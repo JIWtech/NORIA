@@ -1,4 +1,5 @@
--- PROPOSTA PENDENTE (05/12/2026). Não aplicar sem autorização do responsável.
+-- APLICADA em produção em 16/12/2026 (versão 20261216182629), autorizada pelo responsável.
+-- Registro: docs/operations/correcoes/publicacao_motor_roteador_2026-12-16.md.
 -- Mensagens automáticas ligadas a agendamentos: pós-atendimento (aftercare) e lembrete antes do horário (reminder).
 -- Plano: docs/operations/plano_mensagens_agendamento_2026-12-05.md.
 -- Rollback: 20261205150000_appointment_messages_rollback.sql.

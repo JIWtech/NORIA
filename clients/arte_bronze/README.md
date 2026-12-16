@@ -331,8 +331,8 @@ O [`08_mensagens_agendamento.sql`](08_mensagens_agendamento.sql) grava em `setti
 - **Horário de silêncio:** o mesmo dos follow-ups, das 21h às 6h.
 
 **Para ligar:**
-1. Aplicar a migração pendente `supabase/migrations_pending_review/20261205150000_appointment_messages.sql`.
-2. Republicar o roteador com o nó "Processar Mensagens de Agendamento".
+1. ~~Aplicar a migração `20261205150000_appointment_messages.sql`.~~ Feito em 16/12.
+2. ~~Republicar o roteador com o nó "Processar Mensagens de Agendamento".~~ Feito em 16/12 ([registro](../../docs/operations/correcoes/publicacao_motor_roteador_2026-12-16.md)).
 3. Rodar o `08`.
 4. Com o aval da Thaís ou do Ian para a voz, os objetivos e os fatos, mudar `enabled` para `true` em cada mensagem.
 
