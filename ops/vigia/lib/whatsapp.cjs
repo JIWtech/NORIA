@@ -6,6 +6,8 @@ const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
 const REGEX_COMANDO = /^(publicar|recusar)\s+([A-Z2-9]{4})$/i;
 const EVENTOS_UPSERT = new Set(['messages.upsert', 'messages_upsert']);
 const TIMEOUT_PADRAO_MS = 30000;
+// Curto: a consulta roda na subida, antes de o serviço aceitar mensagens.
+const TIMEOUT_CONSULTA_MS = 10000;
 const MAX_PROFUNDIDADE_EPHEMERAL = 5;
 const MAX_TEXTO_CITADO = 500;
 const MAX_NOME_PERFIL = 40;
@@ -224,7 +226,7 @@ async function fetchComTimeout(
   let temporizador;
 
   const erroTimeout = new Error(
-    `Tempo limite (${timeoutMs}ms) excedido ao enviar mensagem na Evolution API`
+    `Tempo limite (${timeoutMs}ms) excedido na Evolution API`
   );
   erroTimeout.codigo = 'TIMEOUT';
 
@@ -367,7 +369,29 @@ function criarClienteEvolution({
     return { id: await lerIdEnviado(resposta) };
   }
 
-  return { enviarTexto };
+  // Participantes do grupo: cada um traz `id` (às vezes um LID) e `phoneNumber`.
+  async function listarParticipantes(grupoJid) {
+    const url = `${baseLimpa}/group/participants/${encodeURIComponent(instancia.trim())}?groupJid=${encodeURIComponent(grupoJid)}`;
+    let resposta;
+    let corpo;
+    try {
+      resposta = await fetchComTimeout(
+        fetchImpl,
+        url,
+        { method: 'GET', headers: { apikey: chave } },
+        { timeoutMs: TIMEOUT_CONSULTA_MS, setTimeoutImpl, clearTimeoutImpl },
+      );
+      corpo = resposta?.ok ? await resposta.json() : null;
+    } catch (erro) {
+      throw new Error(`Falha ao consultar o grupo na Evolution API: ${sanitizarErro(erro, segredosBase)}`);
+    }
+    if (!resposta?.ok) {
+      throw new Error(`Falha ao consultar o grupo na Evolution API (HTTP ${resposta?.status ?? 'desconhecido'})`);
+    }
+    return Array.isArray(corpo?.participants) ? corpo.participants : [];
+  }
+
+  return { enviarTexto, listarParticipantes };
 }
 
 // Registra cada envio com `registrar({ msgId, texto })`, para reconhecer depois quem responde a ele.
@@ -396,4 +420,5 @@ module.exports = {
   lerComando,
   lerMensagem,
   lerAutorizados,
+  normalizarDigitos,
 };

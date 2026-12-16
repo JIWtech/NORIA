@@ -195,7 +195,7 @@ async function tentarRecuperar(etapa, fn, { aoErro, segredos }) {
 function montarProcessadorPadrao(envEfetivo, { limites, aoErro } = {}) {
   const config = carregarConfiguracaoPublicador(envEfetivo);
   let conversador = null;
-  const { whatsapp, aoComando } = montarProcessadorPublicador(config, envEfetivo, {
+  const { whatsapp, aoComando, completarIdsRobo } = montarProcessadorPublicador(config, envEfetivo, {
     criarConversadorFn: (cliente) => {
       conversador = criarConversador(montarDependenciasConversa(envEfetivo, { limites, whatsapp: cliente }));
       return conversador;
@@ -218,10 +218,13 @@ function montarProcessadorPadrao(envEfetivo, { limites, aoErro } = {}) {
     const publicacoes = await tentar('publicações', () => recuperarPublicacoesInterrompidas(opcoes));
     const ajustes = await tentar('ajustes', () => recuperarAjustesInterrompidos(opcoes));
     await tentar('conversas', () => recuperarConversasInterrompidas(opcoes));
+    await completarIdsRobo();
     return [...publicacoes, ...ajustes];
   };
   const avisarParado = () => whatsapp.enviarTexto(config.grupoJid, formatarAviso('vigia_parado'));
-  return { token: config.token, aoComando, segredos: config.segredos, recuperar, conversador, avisarParado };
+  return {
+    token: config.token, aoComando, segredos: config.segredos, recuperar, conversador, avisarParado, completarIdsRobo,
+  };
 }
 
 function escutarServidor(servidor, portaFinal, hostFinal) {
@@ -293,6 +296,7 @@ async function iniciarServico({
   let recuperar = null;
   let conversador = null;
   let avisarParado = null;
+  let completarIdsRobo = async () => {};
   if (typeof criarProcessadorImpl === 'function') {
     const resultadoProc = criarProcessadorImpl(envEfetivo, { limites });
     if (typeof resultadoProc === 'function') {
@@ -312,6 +316,7 @@ async function iniciarServico({
     recuperar = padrao.recuperar;
     conversador = padrao.conversador;
     avisarParado = padrao.avisarParado;
+    completarIdsRobo = padrao.completarIdsRobo;
   }
 
   if (typeof recuperar === 'function') {
@@ -340,7 +345,8 @@ async function iniciarServico({
 
   const checagemFn = executarChecagemImpl || (() => executarCliImpl(envEfetivo, { limites }));
   const agendador = criarAgendador({
-    executarChecagem: checagemFn,
+    // Se a Evolution não respondeu na subida, o ID do robô ainda falta: tenta de novo antes de cada rodada.
+    executarChecagem: () => completarIdsRobo().then(checagemFn),
     atrasoInicialMs,
     intervaloMs,
     setTimeoutImpl,

@@ -519,14 +519,21 @@ function carregarConfiguracaoPublicador(env = process.env) {
 function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}) {
   const { criarClienteEvolution } = require('./lib/whatsapp.cjs');
   const { criarMensageiro } = require('./lib/caixa_saida.cjs');
+  const { criarIdentidadeRobo } = require('./lib/identidade_robo.cjs');
   const estado = require('./lib/estado.cjs');
   const aoLog = (msg) => console.log(ocultarSegredos(msg, config.segredos));
+  const cliente = criarClienteEvolution({
+    baseUrl: config.evolutionBaseUrl,
+    chave: config.evolutionApiKey,
+    instancia: config.evolutionInstancia,
+  });
+  const identidade = criarIdentidadeRobo({
+    roboIds: config.roboIds,
+    listarParticipantes: () => cliente.listarParticipantes(config.grupoJid),
+    aoLog,
+  });
   const whatsapp = criarMensageiro({
-    cliente: criarClienteEvolution({
-      baseUrl: config.evolutionBaseUrl,
-      chave: config.evolutionApiKey,
-      instancia: config.evolutionInstancia,
-    }),
+    cliente,
     atualizar: (fn) => estado.atualizarEstado(
       config.estadoArquivo, fn, config.travaArquivo ? { travaArquivo: config.travaArquivo } : {},
     ),
@@ -562,7 +569,7 @@ function montarProcessadorPadrao(config, env, { criarConversadorFn = null } = {}
     },
   });
 
-  return { whatsapp, aoComando, conversador };
+  return { whatsapp, aoComando, conversador, completarIdsRobo: identidade.completar };
 }
 
 function iniciarPublicador(env = process.env) {

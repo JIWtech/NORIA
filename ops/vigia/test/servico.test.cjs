@@ -434,7 +434,9 @@ test('serviço libera ajustes interrompidos ao subir e avisa', async () => {
 });
 
 // Sobe o serviço com a montagem real (só o envio ao WhatsApp é falso) sobre o estado deixado por uma queda.
-async function subirDepoisDeQueda(t, { prepararPasta = () => {}, executarChecagemImpl = async () => null } = {}) {
+async function subirDepoisDeQueda(t, {
+  prepararPasta = () => {}, executarChecagemImpl = async () => null, envExtra = {}, consultarGrupo = () => [],
+} = {}) {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
@@ -444,6 +446,9 @@ async function subirDepoisDeQueda(t, { prepararPasta = () => {}, executarChecage
   const erros = [];
   const fetchOriginal = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/group/participants/')) {
+      return { ok: true, status: 200, json: async () => ({ participants: consultarGrupo() }) };
+    }
     enviadas.push(JSON.parse(init.body).text);
     const corpo = { key: { id: `R${enviadas.length}` } };
     return { ok: true, status: 200, json: async () => corpo, text: async () => JSON.stringify(corpo) };
@@ -473,6 +478,7 @@ async function subirDepoisDeQueda(t, { prepararPasta = () => {}, executarChecage
       EVOLUTION_BASE_URL: 'http://127.0.0.1:1',
       EVOLUTION_API_KEY: 'chave-de-teste-evolution',
       EVOLUTION_INSTANCE: 'teste',
+      ...envExtra,
     },
     porta: 0,
     host: '127.0.0.1',
@@ -506,6 +512,28 @@ test('depois de uma queda, avisa da publicação e da pergunta pendente mesmo se
   assert.match(enviadas[0], /no meio de uma publicação[\s\S]*AB2C/);
   assert.match(enviadas[1], /Pode mandar de novo\?/);
   assert.equal(erros.length, 1);
+});
+
+test('descobre o ID do robô no grupo ao subir e, se não der, tenta de novo a cada rodada', async (t) => {
+  let consultas = 0;
+  let rodadas = 0;
+  const { relogio } = await subirDepoisDeQueda(t, {
+    envExtra: { NORIA_VIGIA_ROBO_IDS: '5511900000009@s.whatsapp.net' },
+    consultarGrupo: () => {
+      consultas += 1;
+      if (consultas === 1) throw new Error('fora do ar');
+      return [{ id: '123456789012345@lid', phoneNumber: '5511900000009@s.whatsapp.net' }];
+    },
+    executarChecagemImpl: async () => { rodadas += 1; return null; },
+  });
+  const esperar = () => new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(consultas, 1);
+  await relogio.avancar(ATRASO_INICIAL_MS);
+  await esperar();
+  assert.deepEqual([consultas, rodadas], [2, 1]);
+  await relogio.avancar(INTERVALO_CHECAGEM_MS);
+  await esperar();
+  assert.deepEqual([consultas, rodadas], [2, 2]);
 });
 
 test('três rodadas sem conseguir olhar os erros viram um aviso só no grupo', async (t) => {

@@ -34,6 +34,8 @@ Configure dois mounts persistentes no serviço:
 | `vigia-repo` | `/dados/repo` | Clone git do repositório NORIA (branches `vigia/*`, tags `no-ar/*`). O vigia e o publicador nunca trocam o branch dele: tudo acontece em worktrees temporárias. |
 | `vigia-home` | `/dados/vigia` | Estado local (`estado.json`), travas (`vigia.lock`, `estado.json.lock`, `git.trava`), backups dos workflows antes de cada publicação (`backups/`) e chave SSH de deploy (`ssh/`). O sandbox do investigador bloqueia leitura deste diretório. |
 
+> **Confira os dois na aba de montagens do Easypanel.** O Dockerfile declara os dois caminhos como `VOLUME`: se faltar um mount, o Docker cria no lugar um volume descartável, sem erro nenhum, e ele começa vazio a cada deploy. Em 16/12/2026 faltava o `/dados/vigia`: o robô esquecia as mensagens que tinha mandado e as correções à espera de `publicar`, e o acesso ao GitHub gravado ali sumia. Para conferir pelo terminal do contêiner, rode `grep ' /dados' /proc/self/mountinfo | cut -d' ' -f4,5`: os dois caminhos precisam vir de `/etc/easypanel/projects/`, e não de `/var/lib/docker/volumes/`.
+
 > A cópia do simulador (`NORIA_SIMULADOR_DIR`) deve ficar **fora** de `/dados/vigia` (o padrão em `~/.noria-simulador` já funciona, pois o investigador precisa ler e gravar nela via `sandbox.filesystem.allowWrite`).
 
 ---
@@ -348,9 +350,10 @@ A cada caso novo, o vigia manda sozinho o que aconteceu, por quê, o que mudou e
 
 **Como descobrir os IDs do robô (`NORIA_VIGIA_ROBO_IDS`):**
 
-1. O JID é o número do robô seguido de `@s.whatsapp.net`.
-2. Para o LID, mande no grupo uma mensagem de teste mencionando o robô e abra o payload dessa mensagem nos logs de webhook da Evolution. O campo `contextInfo.mentionedJid` traz o ID do robô como o WhatsApp o enviou (às vezes terminando em `@lid`).
-3. Coloque os dois, separados por vírgula. Não cole o payload em lugar nenhum fora do Easypanel: ele traz números da equipe.
+Basta o JID: o número do robô seguido de `@s.whatsapp.net`. O serviço descobre o LID sozinho ao subir, pela lista de participantes do grupo, e tenta de novo a cada rodada se a Evolution não responder. Os passos abaixo só servem se o log disser que não achou o robô no grupo.
+
+1. Para o LID, mande no grupo uma mensagem de teste mencionando o robô e abra o payload dessa mensagem nos logs de webhook da Evolution. O campo `contextInfo.mentionedJid` traz o ID do robô como o WhatsApp o enviou (às vezes terminando em `@lid`).
+2. Coloque os dois, separados por vírgula. Não cole o payload em lugar nenhum fora do Easypanel: ele traz números da equipe.
 
 **Rollback da conversa:**
 
