@@ -144,6 +144,11 @@ function validateSemantic(raw) {
     home_visit: { ...flag('home_visit'), locality_known: typeof homeVisit.locality === 'string' && homeVisit.locality.trim() !== '' },
     showroom_visit: flag('showroom_visit'),
     unlisted: flag('unlisted_request'),
+    // Preço sem evidência ou sem critério útil é descartado, como o material: não derruba a decisão.
+    price: asStrings(raw['price_preference']?.evidence_ids).length
+      ? flag('price_preference', { order: ['lowest', 'highest'].includes(raw.price_preference.order) ? raw.price_preference.order : null,
+        max_cents: Number.isSafeInteger(raw.price_preference.max_price_cents) && raw.price_preference.max_price_cents > 0 ? raw.price_preference.max_price_cents : null })
+      : { on: false, evidence_ids: [], order: null, max_cents: null },
     // Nível ausente ou desconhecido conta como forte: na dúvida, uma pessoa da equipe assume.
     dissatisfaction: flag('dissatisfaction', { level: raw.dissatisfaction?.level === 'mild' ? 'mild' : 'strong' }),
     topic_change: conversation.topic_change === true, requires_clarification: conversation.requires_clarification === true,
@@ -286,12 +291,35 @@ if (unlistedOnly) {
 }
 
 // Pedido genérico (preço, fotos ou modelos, sem dizer qual): a vitrine do tenant responde, sem exigir que a pessoa escolha antes.
-// Interesse sem pedido direto só abre a vitrine uma vez por sessão, para não mandar fotos a cada mensagem.
-const asksToBrowse = v.photos.on || ['price_inquiry', 'browsing'].includes(v.primary_intent)
-  || (v.interest.on && !alreadySent.size && ['product_inquiry', 'purchase_intent'].includes(v.primary_intent));
-const wantsSample = asksToBrowse && browseCodes.length > 0 && !referencedIds.length && !v.photos.item_ids.length && !v.unlisted.on && !A.handoff.required;
+// Interesse sem pedido direto só abre a vitrine uma vez por sessão, para não mandar fotos a cada mensagem; quem cobra algo é atendido.
+const asksToBrowse = v.photos.on || v.primary_intent === 'price_inquiry' || (upset && v.primary_intent === 'browsing')
+  || (v.interest.on && !alreadySent.size && ['browsing', 'product_inquiry', 'purchase_intent'].includes(v.primary_intent));
+const canSample = browseCodes.length > 0 && !referencedIds.length && !v.photos.item_ids.length && !v.unlisted.on && !A.handoff.required;
 let sample = [];
-if (wantsSample) {
+let sampleKind = 'sample';
+
+// Critério de preço ("a mais barata", "até mil reais"): vale o catálogo inteiro do tenant, não só a vitrine.
+if (canSample && v.price.on && (v.price.order || v.price.max_cents)) {
+  const byPrice = async (direction, maxCents) => {
+    const rows = await get('product_catalog_items?select=' + ITEM_FIELDS + '&tenant_id=eq.' + enc(tenantId)
+      + '&offerable=is.true&active=is.true&price_status=eq.aprovado' + (maxCents ? '&price_cents=lte.' + maxCents : '')
+      + (['none', 'desconhecido'].includes(v.material.value) ? '' : '&material_class=eq.' + enc(v.material.value))
+      + '&order=price_cents.' + direction + ',item_code.asc&limit=20');
+    if (!Array.isArray(rows)) throw new Error('JOYERIA_EXT_CATALOGO_INDISPONIVEL');
+    return rows.filter(item => item.tenant_id === tenantId && offerable(item) && (!maxCents || Number(item.price_cents) <= maxCents));
+  };
+  // Com limite de valor e sem "a mais barata/cara", vão as opções mais próximas do limite.
+  const found = await byPrice(v.price.order === 'lowest' ? 'asc' : 'desc', v.price.max_cents);
+  sample = found.slice(0, v.price.order ? 1 : browseLimit);
+  sampleKind = v.price.order ? v.price.order + '_price' : 'within_budget';
+  if (!sample.length && v.price.max_cents) {
+    sample = (await byPrice('asc', null)).slice(0, 1);
+    sampleKind = 'above_budget';
+  }
+  if (sample.length) decision.evidence_used.push(...v.price.evidence_ids);
+  else sampleKind = 'sample';
+}
+if (canSample && asksToBrowse && !sample.length) {
   const rows = await get('product_catalog_items?select=' + ITEM_FIELDS + '&tenant_id=eq.' + enc(tenantId)
     + '&item_code=in.(' + browseCodes.map(enc).join(',') + ')&limit=20');
   if (!Array.isArray(rows)) throw new Error('JOYERIA_EXT_CATALOGO_INDISPONIVEL');
@@ -305,7 +333,7 @@ if (wantsSample) {
 
 const factItems = sample.length ? sample : [...presentable, ...mentionedOnly].slice(0, 3);
 if (factItems.length) {
-  A.present_information = { allowed: true, item_ids: factItems.map(item => item.id), selection: sample.length ? 'sample' : 'referenced' };
+  A.present_information = { allowed: true, item_ids: factItems.map(item => item.id), selection: sample.length ? sampleKind : 'referenced' };
   for (const item of factItems) {
     decision.facts.push({ item_id: item.id, name: item.name, price_cents: Number(item.price_cents), currency: item.currency,
       sale_unit: item.sale_unit, width_mm: item.width_mm === null ? null : Number(item.width_mm), material_class: item.material_class });
@@ -337,11 +365,15 @@ const explicitTargets = v.photos.on ? v.photos.item_ids.map(itemId => presentabl
 // O cliente indicou de quais produtos quer foto, mas nenhum está entre os apresentáveis: falha fechado (nada de foto de outro
 // produto; a redação diz que vai verificar a foto).
 const explicitUnavailable = v.photos.on && v.photos.item_ids.length > 0 && !explicitTargets.length;
-const targets = sample.length ? sample : explicitUnavailable ? [] : explicitTargets.length ? explicitTargets : focus ? [focus] : v.photos.on && presentable.length > 1 ? presentable : [];
+// Estilo descrito ("algo mais moderno") vira vários modelos de interesse: com a vitrine ligada, cada um ainda não visto vai com foto.
+const styleMatches = !focus && !selectedPresentable.length && browseCodes.length > 0 && chosen.length > 1
+  && ['browsing', 'product_inquiry', 'price_inquiry'].includes(v.primary_intent) ? chosen : [];
+const targets = sample.length ? sample : explicitUnavailable ? [] : explicitTargets.length ? explicitTargets : focus ? [focus]
+  : v.photos.on && presentable.length > 1 ? presentable : styleMatches;
 const pendingTargets = targets.filter(item => !alreadySent.has(item.id)).slice(0, Math.max(maxPhotos, 1));
 // A amostra sai mesmo com interpretação incerta: é a resposta segura a "qual o valor?" e não depende de saber o modelo.
-if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && (sample.length || (!uncertain && (v.photos.on || firstPresentation)))) {
-  const perItem = sample.length ? 1 : Math.max(1, Math.floor(maxPhotos / pendingTargets.length));
+if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && (sample.length || (!uncertain && (v.photos.on || firstPresentation || styleMatches.length)))) {
+  const perItem = sample.length > 1 ? 1 : Math.max(1, Math.floor(maxPhotos / pendingTargets.length));
   const items = [];
   for (const target of pendingTargets.slice(0, maxPhotos)) {
     const links = await get('product_catalog_item_images?select=asset_id,display_order,review_status&tenant_id=eq.' + enc(tenantId)

@@ -33,7 +33,7 @@ const catalog = [
   { ...item(OUTRO_TENANT), tenant_id: OTHER },
 ];
 
-async function run({ semantic, cfg = settings(), images = ASSETS.map((asset_id, i) => ({ asset_id, display_order: i, review_status: 'aprovada' })), extra = {} } = {}) {
+async function run({ semantic, cfg = settings(), images = ASSETS.map((asset_id, i) => ({ asset_id, display_order: i, review_status: 'aprovada' })), extra = {}, extraCatalog = [] } = {}) {
   const requests = [];
   const httpRequest = async ({ url, method }) => {
     requests.push({ url, method });
@@ -44,6 +44,12 @@ async function run({ semantic, cfg = settings(), images = ASSETS.map((asset_id, 
     if (url.includes('/product_catalog_items?') && url.includes('item_code=in.')) {
       const codes = decodeURIComponent(/item_code=in\.\(([^)]*)\)/.exec(url)[1]).split(',');
       return catalog.filter(row => codes.includes(row.item_code));
+    }
+    if (url.includes('/product_catalog_items?') && url.includes('order=price_cents.')) {
+      const max = Number(/price_cents=lte\.(\d+)/.exec(url)?.[1] || Infinity);
+      const sign = url.includes('order=price_cents.desc') ? -1 : 1;
+      return [...catalog, ...extraCatalog].filter(row => row.price_cents !== null && row.price_cents <= max)
+        .sort((a, b) => sign * (a.price_cents - b.price_cents));
     }
     if (url.includes('/product_catalog_items?')) {
       const ids = decodeURIComponent(/id=in\.\(([^)]*)\)/.exec(url)[1]).split(',');
@@ -292,7 +298,7 @@ const dissatisfied = (level, evidence_ids = ['m1']) => ({ present: true, level, 
 
 test('pedido genérico de preço ou foto libera a amostra do tenant com preço e uma foto de cada, na ordem configurada', async () => {
   for (const semantic of [{ primary_intent: 'price_inquiry', commercial_interest: on() }, { primary_intent: 'product_inquiry', wants_photos: on() },
-    { primary_intent: 'browsing' }, { primary_intent: 'price_inquiry', confidence: 'low', conversation: { topic_change: false, requires_clarification: true } }]) {
+    { primary_intent: 'browsing', commercial_interest: on() }, { primary_intent: 'price_inquiry', confidence: 'low', conversation: { topic_change: false, requires_clarification: true } }]) {
     const { d, requests } = await run({ cfg: browseCfg(), semantic });
     assert.deepEqual(d.actions.present_information.item_ids, [SEMIJOIA, BLEND, DESCONHECIDO], JSON.stringify(semantic));
     assert.equal(d.actions.present_information.selection, 'sample');
@@ -315,6 +321,49 @@ test('amostra: sem configuração nada muda; saudação não dispara; item citad
   const vistas = await run({ cfg: browseCfg(undefined, { max_items: 2 }), semantic: { primary_intent: 'browsing', wants_photos: on() },
     extra: { retail_context: { media_sent_item_ids: [SEMIJOIA] } } });
   assert.deepEqual(vistas.d.actions.present_information.item_ids, [BLEND, DESCONHECIDO], 'primeiro o que a pessoa ainda não viu');
+});
+
+test('conversa sem pedido: "vi o anúncio" não abre a vitrine; interesse abre uma vez por sessão; pedir mais modelos sempre abre', async () => {
+  const anuncio = await run({ cfg: browseCfg(), semantic: { primary_intent: 'browsing' } });
+  assert.equal(anuncio.d.actions.present_information.allowed, false);
+  assert.equal(anuncio.d.actions.send_product_media.allowed, false);
+  const jaViu = { retail_context: { media_sent_item_ids: [SEMIJOIA] } };
+  const casual = await run({ cfg: browseCfg(), semantic: { primary_intent: 'browsing', commercial_interest: on() }, extra: jaViu });
+  assert.equal(casual.d.actions.send_product_media.allowed, false, 'comentário solto não manda mais fotos');
+  const mais = await run({ cfg: browseCfg(), semantic: { primary_intent: 'browsing', wants_photos: on() }, extra: jaViu });
+  assert.equal(mais.d.actions.send_product_media.allowed, true);
+});
+
+test('estilo descrito ("gosto de coisa moderna") manda foto de cada modelo que combina, uma vez, e só com a vitrine ligada', async () => {
+  const semantic = { primary_intent: 'browsing', commercial_interest: on(), products: [ref(BLEND, 'interested'), ref(DESCONHECIDO, 'interested')] };
+  const { d } = await run({ cfg: browseCfg(), semantic });
+  assert.deepEqual(d.actions.send_product_media.items.map(entry => entry.item_id), [BLEND, DESCONHECIDO]);
+  assert.equal(d.actions.send_product_media.reason, 'PRODUCT_PRESENTATION');
+  const repetido = await run({ cfg: browseCfg(), semantic, extra: { retail_context: { media_sent_item_ids: [BLEND, DESCONHECIDO] } } });
+  assert.equal(repetido.d.actions.send_product_media.allowed, false);
+  const desligada = await run({ semantic });
+  assert.equal(desligada.d.actions.send_product_media.allowed, false);
+  const incerto = await run({ cfg: browseCfg(), semantic: { ...semantic, confidence: 'low' } });
+  assert.equal(incerto.d.actions.send_product_media.allowed, false);
+});
+
+test('pedido por preço olha o catálogo inteiro do tenant, não a vitrine: mais barata, mais cara e até um valor', async () => {
+  const BARATO = id(8), CARO = id(9);
+  const extraCatalog = [item(BARATO, { price_cents: 50000 }), item(CARO, { price_cents: 300000 }), { ...item(OUTRO_TENANT), tenant_id: OTHER, price_cents: 100 }];
+  const ask = (price, rest = {}) => run({ cfg: browseCfg(), extraCatalog, semantic: { primary_intent: 'price_inquiry', price_preference: { requested: true, evidence_ids: ['m1'], ...price }, ...rest } });
+  const barata = await ask({ order: 'lowest' });
+  assert.deepEqual(barata.d.actions.present_information, { allowed: true, item_ids: [BARATO], selection: 'lowest_price' });
+  assert.deepEqual(barata.d.actions.send_product_media.items.map(entry => entry.item_id), [BARATO]);
+  assert.ok(barata.requests.every(r => !r.url.includes('/product_catalog_items?') || /tenant_id=eq\./.test(r.url)));
+  assert.deepEqual((await ask({ order: 'highest' })).d.actions.present_information, { allowed: true, item_ids: [CARO], selection: 'highest_price' });
+  const ate = (await ask({ order: 'none', max_price_cents: 60000 })).d.actions.present_information;
+  assert.deepEqual(ate, { allowed: true, item_ids: [BARATO], selection: 'within_budget' });
+  const abaixo = (await ask({ order: 'none', max_price_cents: 10000 })).d.actions.present_information;
+  assert.deepEqual(abaixo, { allowed: true, item_ids: [BARATO], selection: 'above_budget' }, 'nada cabe no valor: mostra o de menor preço');
+  const vazio = (await ask({ order: 'none' })).d.actions.present_information;
+  assert.equal(vazio.selection, 'sample', 'sem critério útil vale a vitrine');
+  const semEvidencia = await ask({ order: 'lowest', evidence_ids: [] });
+  assert.equal(semEvidencia.d.actions.present_information.selection, 'sample', 'sem evidência o critério é descartado, sem derrubar a resposta');
 });
 
 test('indignação forte passa à equipe e interrompe venda, especialista, fotos, link e coleta de pedido', async () => {

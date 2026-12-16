@@ -35,7 +35,9 @@ test('esquema pede insatisfação e pedido fora do catálogo, e as regras tratam
   assert.deepEqual(schema.properties.dissatisfaction.properties.level.enum, ['mild', 'strong']);
   assert.deepEqual(schema.properties.dissatisfaction.required, ['present', 'evidence_ids']);
   assert.equal(schema.properties.unlisted_request.properties.requested.type, 'BOOLEAN');
-  for (const field of ['dissatisfaction', 'unlisted_request']) {
+  assert.deepEqual(schema.properties.price_preference.properties.order.enum, ['lowest', 'highest', 'none']);
+  assert.equal(schema.properties.price_preference.properties.max_price_cents.type, 'INTEGER');
+  for (const field of ['dissatisfaction', 'unlisted_request', 'price_preference']) {
     assert.ok(schema.required.includes(field));
     assert.ok(extCode.includes("'" + field + "'"), 'EXT não lê ' + field);
   }
