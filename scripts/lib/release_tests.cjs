@@ -50,7 +50,8 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   // Triagem de 07/12/2026: criados entre 04 e 07/12 fora do runner; rodam offline e passam.
   'scripts/test_appointment_messages_dispatch.cjs', 'scripts/test_appointment_messages_sql.cjs',
   'scripts/test_arte_bronze_appointment_messages.cjs', 'scripts/test_arte_bronze_fim_black_sql.cjs',
-  'scripts/test_arte_bronze_flyers_sql.cjs',
+  'scripts/test_arte_bronze_flyers_sql.cjs', 'scripts/test_arte_bronze_flyers_confirmacao_sql.cjs',
+  'scripts/test_arte_bronze_flyer_novo_sql.cjs', 'scripts/test_arte_bronze_tom_thais_sql.cjs',
   'scripts/test_arte_bronze_promocao_com_flyer_sql.cjs',
   'scripts/test_arte_bronze_video_combo_sql.cjs',
   'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs',

@@ -59,7 +59,9 @@ try {
   const salonWf = JSON.parse(fs.readFileSync(path.join(out, 'n8n/workflows/NORIA-EXT-IC-Salon-Atendimento-e-Agendamentos--yxdKP0PeskDMUFSo.json'), 'utf8'));
   assert.equal(rharoWf.id, 'dH6kDxJtiAIKjK0r');
   assert.equal(rharoWf.name, 'NORIA EXT | Rharo | Atendimento e Agendamentos');
-  assert.deepEqual(rharoWf.settings, salonWf.settings);
+  // binaryMode é gravado pelo próprio n8n e pode faltar no molde baixado de produção (Rharo, 16/12/2026); o resto é igual.
+  const semBinaryMode = ({ binaryMode, ...settings }) => settings;
+  assert.deepEqual(semBinaryMode(rharoWf.settings), semBinaryMode(salonWf.settings));
   assert.deepEqual(rharoWf.connections, salonWf.connections);
   assert.deepEqual(rharoWf.nodes.map(n => n.name), salonWf.nodes.map(n => n.name));
   const routerWf = JSON.parse(fs.readFileSync(path.join(out, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
