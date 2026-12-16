@@ -41,6 +41,10 @@ async function run({ semantic, cfg = settings(), images = ASSETS.map((asset_id, 
     if (url.includes('/tenants?')) return [{ id: TENANT, slug: 'joyeria', status: 'active' }];
     if (url.includes('/channels?')) return [{ external_id: 'joyeria', status: 'active' }];
     if (url.includes('/tenant_settings?')) return [{ settings: cfg }];
+    if (url.includes('/product_catalog_items?') && url.includes('item_code=in.')) {
+      const codes = decodeURIComponent(/item_code=in\.\(([^)]*)\)/.exec(url)[1]).split(',');
+      return catalog.filter(row => codes.includes(row.item_code));
+    }
     if (url.includes('/product_catalog_items?')) {
       const ids = decodeURIComponent(/id=in\.\(([^)]*)\)/.exec(url)[1]).split(',');
       // Simula o filtro tenant_id=eq.<tenant> do banco, mas devolve também a linha estranha para provar a dupla checagem.
@@ -275,6 +279,96 @@ test('visita ao showroom encaminha para a equipe; campo ausente mantém compatib
   // Prioridade: pedido de humano continua HUMAN_REQUESTED mesmo com showroom_visit.
   const humano = await run({ semantic: { primary_intent: 'human_request', human: on(), showroom_visit: on() } });
   assert.deepEqual(humano.d.actions.handoff, { required: true, reason: 'HUMAN_REQUESTED' });
+});
+
+// Produção JOYERÍA, 10 a 14/12/2026: pedido genérico de preço ou foto chegava à redação sem nenhum produto liberado.
+const browseCfg = (itemCodes = ['c2', 'c1', 'c4', 'c3'], extra = {}) => {
+  const cfg = settings();
+  cfg.retail_policy.max_photos_per_turn = 4;
+  cfg.retail_policy.browse = { enabled: true, max_items: 3, item_codes: itemCodes, ...extra };
+  return cfg;
+};
+const dissatisfied = (level, evidence_ids = ['m1']) => ({ present: true, level, evidence_ids });
+
+test('pedido genérico de preço ou foto libera a amostra do tenant com preço e uma foto de cada, na ordem configurada', async () => {
+  for (const semantic of [{ primary_intent: 'price_inquiry', commercial_interest: on() }, { primary_intent: 'product_inquiry', wants_photos: on() },
+    { primary_intent: 'browsing' }, { primary_intent: 'price_inquiry', confidence: 'low', conversation: { topic_change: false, requires_clarification: true } }]) {
+    const { d, requests } = await run({ cfg: browseCfg(), semantic });
+    assert.deepEqual(d.actions.present_information.item_ids, [SEMIJOIA, BLEND, DESCONHECIDO], JSON.stringify(semantic));
+    assert.equal(d.actions.present_information.selection, 'sample');
+    assert.deepEqual(d.actions.send_product_media.items.map(entry => [entry.item_id, entry.asset_ids.length]), [[SEMIJOIA, 1], [BLEND, 1], [DESCONHECIDO, 1]]);
+    assert.equal(d.actions.notify_specialist.required, false, 'amostra não é interesse num item');
+    assert.equal(d.actions.handoff.required, false);
+    assert.ok(requests.some(r => /item_code=in\./.test(r.url) && /tenant_id=eq\./.test(r.url)));
+  }
+});
+
+test('amostra: sem configuração nada muda; saudação não dispara; item citado, material pedido e fotos já enviadas são respeitados', async () => {
+  const semConfig = await run({ semantic: { primary_intent: 'price_inquiry', commercial_interest: on() } });
+  assert.equal(semConfig.d.actions.present_information.allowed, false);
+  const saudacao = await run({ cfg: browseCfg(), semantic: { primary_intent: 'other' } });
+  assert.equal(saudacao.d.actions.present_information.allowed, false);
+  const citado = await run({ cfg: browseCfg(), semantic: { primary_intent: 'price_inquiry', products: [ref(BLEND, 'asked_about')] } });
+  assert.deepEqual(citado.d.actions.present_information.item_ids, [BLEND]);
+  const material = await run({ cfg: browseCfg(), semantic: { primary_intent: 'price_inquiry', material_requested: { value: 'blend', evidence_ids: ['m1'] } } });
+  assert.deepEqual(material.d.actions.present_information.item_ids, [BLEND]);
+  const vistas = await run({ cfg: browseCfg(undefined, { max_items: 2 }), semantic: { primary_intent: 'browsing', wants_photos: on() },
+    extra: { retail_context: { media_sent_item_ids: [SEMIJOIA] } } });
+  assert.deepEqual(vistas.d.actions.present_information.item_ids, [BLEND, DESCONHECIDO], 'primeiro o que a pessoa ainda não viu');
+});
+
+test('indignação forte passa à equipe e interrompe venda, especialista, fotos, link e coleta de pedido', async () => {
+  const { d } = await run({ cfg: browseCfg(), semantic: { primary_intent: 'purchase_intent', products: [ref(BLEND, 'selected')], commercial_interest: on(), wants_photos: on(),
+    customer_decision: { value: 'decided', evidence_ids: ['m1'] }, dissatisfaction: dissatisfied('strong') } });
+  assert.deepEqual(d.actions.handoff, { required: true, reason: 'CUSTOMER_DISSATISFIED' });
+  assert.deepEqual(d.actions.customer_care, { dissatisfied: true, level: 'strong' });
+  assert.equal(d.actions.notify_specialist.required, false);
+  assert.equal(d.actions.send_product_media.allowed, false);
+  assert.equal(d.actions.send_site_link.allowed, false);
+  assert.equal(d.actions.collect_order.allowed, false);
+});
+
+test('cobrança ("eu quero saber valores, não fiz pedido") entrega o que foi pedido, sem venda; sem o que entregar, passa à equipe', async () => {
+  const entrega = await run({ cfg: browseCfg(), semantic: { primary_intent: 'price_inquiry', commercial_interest: on(), dissatisfaction: dissatisfied('mild') } });
+  assert.equal(entrega.d.actions.handoff.required, false);
+  assert.equal(entrega.d.actions.present_information.item_ids.length, 3);
+  assert.equal(entrega.d.actions.send_product_media.allowed, true);
+  assert.deepEqual(entrega.d.actions.customer_care, { dissatisfied: true, level: 'mild' });
+  const citado = await run({ cfg: browseCfg(), semantic: { primary_intent: 'price_inquiry', products: [ref(BLEND, 'interested')], commercial_interest: on(), dissatisfaction: dissatisfied('mild') } });
+  assert.equal(citado.d.actions.notify_specialist.required, false, 'sem frase de especialista para quem está cobrando resposta');
+  const vazio = await run({ cfg: browseCfg(), semantic: { primary_intent: 'other', dissatisfaction: dissatisfied('mild') } });
+  assert.deepEqual(vazio.d.actions.handoff, { required: true, reason: 'CUSTOMER_DISSATISFIED' });
+  const endereco = await run({ cfg: browseCfg(), semantic: { primary_intent: 'store_info', dissatisfaction: dissatisfied('mild') } });
+  assert.equal(endereco.d.actions.handoff.required, false, 'pergunta que a IA responde com os fatos do negócio');
+});
+
+test('insatisfação sem nível válido conta como forte; sem evidência recusa a decisão; campo ausente mantém o comportamento', async () => {
+  const semNivel = await run({ semantic: { dissatisfaction: { present: true, evidence_ids: ['m1'] } } });
+  assert.equal(semNivel.d.actions.handoff.reason, 'CUSTOMER_DISSATISFIED');
+  const semEvidencia = await run({ semantic: { dissatisfaction: { present: true, level: 'mild', evidence_ids: [] } } });
+  assert.equal(semEvidencia.d.status, 'refused');
+  const ausente = await run({ semantic: {} });
+  assert.deepEqual(ausente.d.actions.customer_care, { dissatisfied: false, level: null });
+  assert.equal(ausente.d.actions.handoff.required, false);
+});
+
+test('peça fora do catálogo não recebe amostra de outra coisa: a equipe assume', async () => {
+  const { d } = await run({ cfg: browseCfg(), semantic: { primary_intent: 'product_inquiry', wants_photos: on(), unlisted_request: on() } });
+  assert.equal(d.actions.present_information.allowed, false);
+  assert.equal(d.actions.send_product_media.allowed, false);
+  assert.deepEqual(d.actions.handoff, { required: true, reason: 'PRODUCT_NOT_LISTED' });
+  // Material de alto padrão sem item cadastrado continua com a especialista, como antes.
+  const ouro = await run({ cfg: browseCfg(), semantic: { primary_intent: 'product_inquiry', material_requested: { value: 'ouro_macico', evidence_ids: ['m1'] },
+    commercial_interest: on(), unlisted_request: on() } });
+  assert.deepEqual(ouro.d.actions.notify_specialist.reasons, ['alto_padrao']);
+  assert.equal(ouro.d.actions.handoff.required, false);
+});
+
+test('dados de pedido só podem ser pedidos a quem decidiu comprar', async () => {
+  const decidido = await run({ semantic: { primary_intent: 'purchase_intent', products: [ref(BLEND, 'selected')], commercial_interest: on(), customer_decision: { value: 'decided', evidence_ids: ['m1'] } } });
+  assert.equal(decidido.d.actions.collect_order.allowed, true);
+  const escolhendo = await run({ semantic: { primary_intent: 'price_inquiry', products: [ref(BLEND, 'asked_about')], commercial_interest: on() } });
+  assert.equal(escolhendo.d.actions.collect_order.allowed, false);
 });
 
 test('política desligada ou ausente não autoriza aviso, fotos nem link (falha fechada)', async () => {

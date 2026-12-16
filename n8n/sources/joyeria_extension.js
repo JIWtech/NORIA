@@ -33,6 +33,9 @@ const DECISIONS = ['decided', 'exploring', 'undefined'];
 const CONFIDENCE = ['low', 'medium', 'high'];
 // Motivos genéricos: o material concreto (ex.: blend) vai em notify_specialist.materials, vindo do catálogo e da política.
 const SPECIALIST_REASONS = ['material_regra_propria', 'alto_padrao', 'cliente_decidido'];
+// Pedidos que a IA responde com os fatos do negócio, sem precisar de um produto.
+const FACTUAL_INTENTS = ['store_info', 'care_or_warranty', 'home_visit_request'];
+const ITEM_FIELDS = 'id,tenant_id,item_code,name,category,material_class,offerable,active,price_cents,currency,price_status,sale_unit,width_mm,site_url';
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 const isObj = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -94,6 +97,10 @@ const customerMessage = typeof specialistCfg.customer_message === 'string' && sp
   && specialistCfg.customer_message.trim().length <= 300 ? specialistCfg.customer_message.trim() : null;
 const maxPhotos = Number.isInteger(retail.max_photos_per_turn) ? Math.min(Math.max(retail.max_photos_per_turn, 0), 4) : 0;
 const siteLinkEnabled = retail.site_link?.enabled === true;
+// Vitrine do tenant: itens que respondem a um pedido genérico ("qual o valor?", "manda fotos"), na ordem de preferência.
+const browseCfg = isObj(retail.browse) && retail.browse.enabled === true ? retail.browse : {};
+const browseCodes = uniq(asStrings(browseCfg.item_codes)).filter(code => /^[a-z0-9_-]{1,80}$/i.test(code)).slice(0, 20);
+const browseLimit = Number.isInteger(browseCfg.max_items) ? Math.min(Math.max(browseCfg.max_items, 1), 3) : 3;
 const configIssues = [];
 if (specialistEnabled && !isObj(settings.specialist_notification)) configIssues.push('SPECIALIST_RECIPIENT_NOT_CONFIGURED');
 
@@ -136,6 +143,9 @@ function validateSemantic(raw) {
     interest: flag('commercial_interest'), photos: flag('wants_photos', { item_ids: uniq(asStrings(isObj(raw.wants_photos) ? raw.wants_photos.item_ids : []).filter(itemId => UUID.test(itemId))) }), human: flag('human'), exchange: flag('exchange'),
     home_visit: { ...flag('home_visit'), locality_known: typeof homeVisit.locality === 'string' && homeVisit.locality.trim() !== '' },
     showroom_visit: flag('showroom_visit'),
+    unlisted: flag('unlisted_request'),
+    // Nível ausente ou desconhecido conta como forte: na dúvida, uma pessoa da equipe assume.
+    dissatisfaction: flag('dissatisfaction', { level: raw.dissatisfaction?.level === 'mild' ? 'mild' : 'strong' }),
     topic_change: conversation.topic_change === true, requires_clarification: conversation.requires_clarification === true,
     ambiguous: raw.primary_intent === 'ambiguous' || (Array.isArray(raw.ambiguities) && raw.ambiguities.length > 0),
   };
@@ -153,6 +163,8 @@ const decision = {
     send_site_link: { allowed: false, item_id: null, reason: 'NOT_REQUESTED' },
     notify_specialist: { required: false, reasons: [], reason: null, materials: [], customer_message: null },
     handoff: { required: false, reason: null },
+    customer_care: { dissatisfied: false, level: null },
+    collect_order: { allowed: false },
   },
 };
 const A = decision.actions;
@@ -177,8 +189,7 @@ decision.evidence_used.push(...v.evidence_ids);
 const referencedIds = uniq(v.products.map(p => p.item_id)).slice(0, 10);
 let items = [];
 if (referencedIds.length) {
-  items = await get('product_catalog_items?select=id,tenant_id,item_code,name,category,material_class,offerable,active,price_cents,currency,price_status,sale_unit,width_mm,site_url'
-    + '&tenant_id=eq.' + enc(tenantId) + '&id=in.(' + referencedIds.map(enc).join(',') + ')&limit=10');
+  items = await get('product_catalog_items?select=' + ITEM_FIELDS + '&tenant_id=eq.' + enc(tenantId) + '&id=in.(' + referencedIds.map(enc).join(',') + ')&limit=10');
   if (!Array.isArray(items)) throw new Error('JOYERIA_EXT_CATALOGO_INDISPONIVEL');
   items = items.filter(item => item.tenant_id === tenantId);
 }
@@ -191,7 +202,17 @@ decision.products = items.map(item => ({ item_id: item.id, item_code: item.item_
   material_class: item.material_class }));
 for (const p of v.products) if (byId.has(p.item_id)) decision.evidence_used.push(...p.evidence_ids);
 
-// 1. Atendimento humano genérico: pedido explícito, troca, reclamação, visita domiciliar com localidade informada ou visita ao showroom.
+// 0. Cliente insatisfeito com o atendimento: a venda para. Nada de especialista de venda, link ou coleta de pedido; a IA entrega
+//    o que foi pedido ou uma pessoa da equipe assume.
+const upset = v.dissatisfaction.on;
+if (upset) {
+  A.customer_care = { dissatisfied: true, level: v.dissatisfaction.level };
+  decision.evidence_used.push(...v.dissatisfaction.evidence_ids);
+}
+const decidedToBuy = v.decision.value === 'decided' && v.interest.on;
+
+// 1. Atendimento humano genérico: pedido explícito, troca, reclamação, insatisfação forte (ou de quem já decidiu comprar),
+//    visita domiciliar com localidade informada ou visita ao showroom.
 //    Visita domiciliar sem localidade: a IA pergunta antes de encaminhar (decisão do tenant: coletar localidade e necessidade).
 if (v.human.on || v.primary_intent === 'complaint') {
   A.handoff = { required: true, reason: v.human.on ? 'HUMAN_REQUESTED' : 'COMPLAINT' };
@@ -199,6 +220,8 @@ if (v.human.on || v.primary_intent === 'complaint') {
 } else if (v.exchange.on) {
   A.handoff = { required: true, reason: 'EXCHANGE_REQUEST' };
   decision.evidence_used.push(...v.exchange.evidence_ids);
+} else if (upset && (v.dissatisfaction.level === 'strong' || decidedToBuy)) {
+  A.handoff = { required: true, reason: 'CUSTOMER_DISSATISFIED' };
 } else if (v.home_visit.on) {
   if (v.home_visit.locality_known) {
     A.handoff = { required: true, reason: 'HOME_VISIT_REQUEST' };
@@ -219,7 +242,7 @@ if (uncertain) decision.reason_codes.push('CLARIFICATION_REQUIRED');
 //    Pedido explícito de pessoa não impede o aviso (o caso continua sendo do especialista); troca e reclamação, sim.
 const reasons = [];
 const postSale = A.handoff.required && A.handoff.reason !== 'HUMAN_REQUESTED';
-if (specialistEnabled && !postSale && !uncertain) {
+if (specialistEnabled && !postSale && !uncertain && !upset) {
   // Dúvida informativa (ex.: cuidados com a peça) não é interesse comercial: "asked_about" sozinho não aciona o aviso.
   // "Decidido" sozinho também não: só conta junto de interesse numa compra (pós-venda não é cliente decidido).
   const interest = v.interest.on || items.some(item => roleOf(item.id).some(role => ['interested', 'selected'].includes(role)));
@@ -253,15 +276,49 @@ const presentable = interestedItems.filter(offerable);
 // Item só citado de passagem (ex.: preço visto num anúncio antigo) também tem o preço oficial liberado para a resposta,
 // para a IA corrigir com o valor do catálogo em vez de improvisar. Não entra no foco, nas fotos nem no especialista.
 const mentionedOnly = items.filter(item => !interestedItems.includes(item) && offerable(item) && roleOf(item.id).includes('mentioned'));
-const factItems = [...presentable, ...mentionedOnly].slice(0, 3);
+const alreadySent = new Set(asStrings(input.retail_context?.media_sent_item_ids));
+
+// Pedido de peça que o catálogo não tem: nenhuma amostra de outra coisa; sem caso de especialista, a equipe assume.
+const unlistedOnly = v.unlisted.on && !interestedItems.length;
+if (unlistedOnly) {
+  decision.evidence_used.push(...v.unlisted.evidence_ids);
+  if (!A.handoff.required && !A.notify_specialist.required && !uncertain) A.handoff = { required: true, reason: 'PRODUCT_NOT_LISTED' };
+}
+
+// Pedido genérico (preço, fotos ou modelos, sem dizer qual): a vitrine do tenant responde, sem exigir que a pessoa escolha antes.
+// Interesse sem pedido direto só abre a vitrine uma vez por sessão, para não mandar fotos a cada mensagem.
+const asksToBrowse = v.photos.on || ['price_inquiry', 'browsing'].includes(v.primary_intent)
+  || (v.interest.on && !alreadySent.size && ['product_inquiry', 'purchase_intent'].includes(v.primary_intent));
+const wantsSample = asksToBrowse && browseCodes.length > 0 && !referencedIds.length && !v.photos.item_ids.length && !v.unlisted.on && !A.handoff.required;
+let sample = [];
+if (wantsSample) {
+  const rows = await get('product_catalog_items?select=' + ITEM_FIELDS + '&tenant_id=eq.' + enc(tenantId)
+    + '&item_code=in.(' + browseCodes.map(enc).join(',') + ')&limit=20');
+  if (!Array.isArray(rows)) throw new Error('JOYERIA_EXT_CATALOGO_INDISPONIVEL');
+  const byCode = new Map(rows.filter(item => item.tenant_id === tenantId && offerable(item)).map(item => [item.item_code, item]));
+  const anyMaterial = ['none', 'desconhecido'].includes(v.material.value);
+  const candidates = browseCodes.map(itemCode => byCode.get(itemCode)).filter(item => item && (anyMaterial || item.material_class === v.material.value));
+  // Primeiro o que a pessoa ainda não viu nesta sessão.
+  sample = [...candidates.filter(item => !alreadySent.has(item.id)), ...candidates.filter(item => alreadySent.has(item.id))].slice(0, browseLimit);
+  if (sample.length) decision.reason_codes.push('CATALOG_SAMPLE');
+}
+
+const factItems = sample.length ? sample : [...presentable, ...mentionedOnly].slice(0, 3);
 if (factItems.length) {
-  A.present_information = { allowed: true, item_ids: factItems.map(item => item.id) };
+  A.present_information = { allowed: true, item_ids: factItems.map(item => item.id), selection: sample.length ? 'sample' : 'referenced' };
   for (const item of factItems) {
     decision.facts.push({ item_id: item.id, name: item.name, price_cents: Number(item.price_cents), currency: item.currency,
       sale_unit: item.sale_unit, width_mm: item.width_mm === null ? null : Number(item.width_mm), material_class: item.material_class });
   }
 }
 if (interestedItems.some(item => !presentable.includes(item))) decision.reason_codes.push('PRODUCT_NOT_OFFERABLE');
+// Cobrança sem nada a entregar neste turno: insistir em perguntas só irrita mais. Dúvidas que a IA responde com os fatos do
+// negócio (loja, cuidados, pagamento, entrega) continuam com ela.
+if (upset && !A.handoff.required && !factItems.length && !FACTUAL_INTENTS.includes(v.primary_intent)) {
+  A.handoff = { required: true, reason: 'CUSTOMER_DISSATISFIED' };
+}
+// Numeração, nomes, data e pagamento só entram na conversa de quem decidiu comprar e está satisfeito.
+A.collect_order.allowed = decidedToBuy && !upset && !uncertain && !A.handoff.required;
 
 // 4. Fotos: um único item em foco, ofertável, com imagens aprovadas; pedido explícito ou primeira apresentação do item
 //    na sessão (o CORE informa em media_sent_item_ids o que já foi enviado nesta sessão, para não repetir a cada mensagem).
@@ -271,7 +328,6 @@ const selectedPresentable = presentable.filter(item => roleOf(item.id).includes(
 const chosen = selectedPresentable.length ? selectedPresentable
   : presentable.filter(item => roleOf(item.id).includes('interested'));
 const focus = presentable.length === 1 ? presentable[0] : chosen.length === 1 ? chosen[0] : null;
-const alreadySent = new Set(asStrings(input.retail_context?.media_sent_item_ids));
 const firstPresentation = focus && !alreadySent.has(focus.id) && ['product_inquiry', 'price_inquiry', 'purchase_intent'].includes(v.primary_intent);
 // Pedido explícito de fotos de vários produtos: vão fotos de cada um (até o limite por turno, ao menos uma por produto).
 // Sem pedido, só o item em foco tem foto automática. Foto já enviada nesta sessão não é reenviada, nem a pedido.
@@ -281,10 +337,11 @@ const explicitTargets = v.photos.on ? v.photos.item_ids.map(itemId => presentabl
 // O cliente indicou de quais produtos quer foto, mas nenhum está entre os apresentáveis: falha fechado (nada de foto de outro
 // produto; a redação diz que vai verificar a foto).
 const explicitUnavailable = v.photos.on && v.photos.item_ids.length > 0 && !explicitTargets.length;
-const targets = explicitUnavailable ? [] : explicitTargets.length ? explicitTargets : focus ? [focus] : v.photos.on && presentable.length > 1 ? presentable : [];
+const targets = sample.length ? sample : explicitUnavailable ? [] : explicitTargets.length ? explicitTargets : focus ? [focus] : v.photos.on && presentable.length > 1 ? presentable : [];
 const pendingTargets = targets.filter(item => !alreadySent.has(item.id)).slice(0, Math.max(maxPhotos, 1));
-if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && !uncertain && (v.photos.on || firstPresentation)) {
-  const perItem = Math.max(1, Math.floor(maxPhotos / pendingTargets.length));
+// A amostra sai mesmo com interpretação incerta: é a resposta segura a "qual o valor?" e não depende de saber o modelo.
+if (maxPhotos > 0 && pendingTargets.length && !A.handoff.required && (sample.length || (!uncertain && (v.photos.on || firstPresentation)))) {
+  const perItem = sample.length ? 1 : Math.max(1, Math.floor(maxPhotos / pendingTargets.length));
   const items = [];
   for (const target of pendingTargets.slice(0, maxPhotos)) {
     const links = await get('product_catalog_item_images?select=asset_id,display_order,review_status&tenant_id=eq.' + enc(tenantId)
@@ -304,7 +361,7 @@ else if (explicitUnavailable) A.send_product_media.reason = 'NO_APPROVED_IMAGES'
 else if (v.photos.on) A.send_product_media.reason = uncertain ? 'CLARIFICATION_REQUIRED' : focus ? 'PHOTOS_DISABLED_OR_HANDOFF' : 'NO_SINGLE_PRODUCT_IN_FOCUS';
 
 // 5. Link do site: cliente orientado pela IA, sem critério de especialista nem handoff, com um item em foco e link cadastrado.
-if (siteLinkEnabled && focus && !A.notify_specialist.required && !A.handoff.required && !uncertain
+if (siteLinkEnabled && focus && !A.notify_specialist.required && !A.handoff.required && !uncertain && !upset
   && (v.interest.on || roleOf(focus.id).includes('selected'))) {
   if (typeof focus.site_url === 'string' && /^https:\/\/[^/\s]+\/\S*$/.test(focus.site_url)) A.send_site_link = { allowed: true, item_id: focus.id, reason: 'GUIDED_PURCHASE' };
   else A.send_site_link.reason = 'NO_SITE_URL';
