@@ -26,6 +26,8 @@ Vocabulário declarado pela EXT em `modules.turn_pipeline.semantic_vocabulary`. 
 - `customer_decision`: `decidido` | `explorando` | `indefinido`, com evidência. Cobre quem chega decidido e quem se decide durante a conversa.
 - `commercial_interest`: compra, preço, medida, prazo, modelo; distingue de dúvida informativa (cuidados, garantia).
 - `human`: pedido explícito de pessoa; `exchange`: pedido de troca; `home_visit`: visita domiciliar com localidade.
+- `dissatisfaction`: insatisfação com o atendimento, pelas palavras ou pelo tom (`mild`: cobrança ou impaciência; `strong`: ofensa, indignação, desistência). Nível ausente conta como `strong` na EXT.
+- `unlisted_request`: pedido de um tipo de produto que não existe no catálogo completo.
 - `conversation`: mudança de assunto, correção de intenção, necessidade de esclarecimento.
 
 **Recorte do catálogo** (`retailCatalogShortlist`): o Gemini não recebe o catálogo inteiro. O motor escolhe os itens que a
@@ -67,7 +69,9 @@ Campos de identidade iguais aos do `services_v1` (`tenant_id`, `tenant_slug`, `i
 
 | Ação | Parâmetros | Execução no CORE |
 | --- | --- | --- |
-| `present_information` | `item_ids` | Fatos dos itens entram nos blocos aprovados para a redação |
+| `present_information` | `item_ids`, `selection` (`referenced` ou `sample`) | Fatos dos itens entram nos blocos aprovados para a redação; `sample` é a vitrine do tenant (`retail_policy.browse`: `enabled`, `max_items` até 3, `item_codes`), usada em pedido genérico de preço, fotos ou modelos |
+| `customer_care` | `dissatisfied`, `level` | Redação pede desculpas, entrega o que foi pedido e não pergunta nem vende; a conferência recusa convite a fechar pedido |
+| `collect_order` | `allowed` | Falso: a redação não pede numeração, nome, data nem pagamento. Ausente: comportamento anterior |
 | `send_product_media` | `item_id`, `asset_ids` (máx. 3) | Recarrega item e vínculos do mesmo tenant; só imagens `aprovada`, item `offerable`; confere hash, MIME e URL do Storage do projeto; reserva antes do envio; resultado desconhecido não é reenviado |
 | `send_site_link` | `item_id` | Só com `site_url` cadastrado e item ofertável |
 | `notify_specialist` | `reason` e `reasons` (`material_regra_propria`, `alto_padrao`, `cliente_decidido`), `materials` (ex.: `blend`, vindo do catálogo e da política) | Aviso ao destino configurado no tenant (ver abaixo); **não pausa a IA** |
