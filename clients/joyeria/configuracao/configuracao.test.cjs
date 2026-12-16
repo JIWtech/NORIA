@@ -38,6 +38,21 @@ test('vocabulário semântico da política é idêntico ao validado pela EXT', (
   assert.deepEqual(R.retailVocabulary(settings().noria_client_policy.modules.turn_pipeline), vocab);
 });
 
+test('proposta v3: parte do prompt no ar, vitrine igual ao JSON e só com itens do catálogo, rollback simétrico', () => {
+  const here = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\r\n/g, '\n');
+  const sql = here('proposta_atendimento_v3.sql'), rollback = here('proposta_atendimento_v3_rollback.sql');
+  const live = read('clients/joyeria/prompts/system_prompt_no_ar_2026-11-30.txt').trimEnd();
+  const liveMd5 = require('node:crypto').createHash('md5').update(live).digest('hex');
+  assert.ok(sql.includes(liveMd5) && rollback.includes(liveMd5));
+  const browse = JSON.parse(here('proposta_vitrine.json')).retail_policy.browse;
+  assert.deepEqual(JSON.parse(/'\{retail_policy,browse\}', '(\{[^']+\})'::jsonb/.exec(sql)[1]), browse);
+  const catalog = read('clients/joyeria/catalogo_pdf/carga/spec-catalogo-pdf.json');
+  for (const code of browse.item_codes) assert.ok(catalog.includes('"item_code": "' + code + '"'), code);
+  const prompt = /\$prompt\$([\s\S]*?)\$prompt\$/.exec(sql)[1];
+  assert.match(prompt, /Cliente insatisfeito[^\n]*pare a venda/);
+  assert.doesNotMatch(prompt, /opções mais procuradas|Que alegria participar/);
+});
+
 function loadCore(names, globals) {
   const code = read('n8n/sources/noria_core.js');
   const ast = ts.createSourceFile('core.js', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -50,7 +65,7 @@ function loadCore(names, globals) {
 test('CORE aceita a política (contrato do perfil) e seleciona retail_v1 para turno roteado', () => {
   const s = settings();
   const policy = s.noria_client_policy;
-  const core = loadCore(['validateTenantPolicyContract', 'salesUsesStructuredDialogue', 'salesCommercialContract', 'salesSupportedContractVersion', 'settingsFor', 'salesEnabled', 'turnPipelineFor'], {
+  const core = loadCore(['validateTenantPolicyContract', 'hasRevisionedServiceTextsContract','salesUsesStructuredDialogue', 'salesCommercialContract', 'salesSupportedContractVersion', 'settingsFor', 'salesEnabled', 'turnPipelineFor'], {
     tenantBusinessRules: policy, tenantSlug: 'joyeria', inputJson: { tenant_id: TENANT, noria_contract_version: '1.0', noria_pipeline: 'retail_v1' },
     allowedBusinessProfiles: { nb_bronze_v1: 'standard', vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard', retail_consultative_v1: 'standard' },
     TURN_PIPELINE_CONTRACT: 'noria_turn_pipeline_v1', TURN_PIPELINE_CAPABILITIES: ['services_v1', 'retail_v1'],

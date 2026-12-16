@@ -1,0 +1,43 @@
+{
+  "valores_generico": ["Boa tarde, quais são os valores?"],
+  "fotos_generico": ["Por favor poderia me mandar as fotos das alianças para mim olhar?"],
+  "cobranca_valores": {
+    "historico": [
+      ["cliente", "Queria ver o catálogo e os valores", 0.2],
+      ["empresa", "Que alegria participar desse momento especial de vocês. Para eu seguir com o atendimento, qual o nome completo de vocês e a data em que precisam receber?", 0.19]
+    ],
+    "turnos": ["Eu quero saber valores. Não fiz pedido"]
+  },
+  "ofendido": {
+    "historico": [
+      ["cliente", "Eu quero saber valores", 0.2],
+      ["empresa", "Para apresentar a melhor opção, me informe a numeração dele, a numeração dela e a data do casamento.", 0.19],
+      ["cliente", "Não fiz pedido nenhum", 0.1],
+      ["empresa", "Que alegria! Podemos seguir com o fechamento do pedido. Qual a forma de pagamento?", 0.09]
+    ],
+    "turnos": ["Isso foi ofensivo. Que atendimento péssimo, vocês nem leem o que eu escrevo"]
+  },
+  "espera_modelos": {
+    "historico": [
+      ["cliente", "Quero ver os modelos de aliança", 1.2],
+      ["empresa", "Estou separando os modelos para você ver. Vou te enviar em instantes.", 1.19]
+    ],
+    "turnos": ["Vcs não vai manda o modelo não pra eu ver? Nossa mas toda HR isso"]
+  },
+  "estilo_marcante": {
+    "historico": [
+      ["cliente", "Só quero ver as fotos", 0.1],
+      ["empresa", "Vocês preferem um estilo mais delicado ou marcante?", 0.09]
+    ],
+    "turnos": ["Marcante"]
+  },
+  "cordao_fora_catalogo": ["Vocês têm cordão masculino de ouro? Me manda foto"],
+  "achou_caro": {
+    "historico": [
+      ["cliente", "Quanto custa a Essence de 2mm?", 0.1],
+      ["empresa", "O par da Aliança Blend Essence 2 mm sai por R$ 980,00.", 0.09]
+    ],
+    "turnos": ["Nossa, achei caro"]
+  },
+  "decidido": ["Quero fechar a Elegance de 6mm, como faço o pedido?"]
+}
