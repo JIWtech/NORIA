@@ -123,6 +123,7 @@ function httpSafeDiagnostic(error, metadata = {}) {
   const message = [error?.message, error?.description, providerError?.message].filter(Boolean).join(' ').toLowerCase();
   let category = 'unknown';
   if (httpStatus === 429 || providerStatus === 'RESOURCE_EXHAUSTED' || /quota|resource has been exhausted|too many requests/i.test(message)) category = 'rate_limit';
+  else if (httpStatus === 402 || /prepayment credits|credits are depleted|insufficient (?:funds|credits)|payment required/i.test(message)) category = 'billing';
   else if (httpStatus === 401 || providerStatus === 'UNAUTHENTICATED') category = 'authentication';
   else if (httpStatus === 403 || providerStatus === 'PERMISSION_DENIED') category = /quota|billing|exceeded/i.test(message) ? 'rate_limit' : 'permission';
   else if (httpStatus === 404 || providerStatus === 'NOT_FOUND') category = 'model_unavailable';

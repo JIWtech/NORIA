@@ -791,6 +791,7 @@ function httpSafeDiagnostic(error, metadata = {}) {
   const message = [error?.message, error?.description, providerError?.message].filter(Boolean).join(' ').toLowerCase();
   let category = 'unknown';
   if (httpStatus === 429 || providerStatus === 'RESOURCE_EXHAUSTED' || /quota|resource has been exhausted|too many requests/i.test(message)) category = 'rate_limit';
+  else if (httpStatus === 402 || /prepayment credits|credits are depleted|insufficient (?:funds|credits)|payment required/i.test(message)) category = 'billing';
   else if (httpStatus === 401 || providerStatus === 'UNAUTHENTICATED') category = 'authentication';
   else if (httpStatus === 403 || providerStatus === 'PERMISSION_DENIED') category = /quota|billing|exceeded/i.test(message) ? 'rate_limit' : 'permission';
   else if (httpStatus === 404 || providerStatus === 'NOT_FOUND') category = 'model_unavailable';
@@ -1243,7 +1244,8 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
             : lastDiagnostic.category === 'circuit_breaker' ? 'GEMINI_CIRCUIT_OPEN'
               : lastDiagnostic.category === 'rate_control_unavailable' ? 'GEMINI_RATE_CONTROL_UNAVAILABLE'
                 : lastDiagnostic.category === 'local_backpressure' ? 'GEMINI_CONCURRENCY_BUSY'
-                  : lastDiagnostic.category === 'authentication' ? 'GEMINI_AUTHENTICATION_FAILED'
+                  : lastDiagnostic.category === 'billing' ? 'GEMINI_CREDITS_DEPLETED'
+                    : lastDiagnostic.category === 'authentication' ? 'GEMINI_AUTHENTICATION_FAILED'
                     : lastDiagnostic.category === 'permission' ? 'GEMINI_PERMISSION_DENIED'
                       : lastDiagnostic.category === 'model_unavailable' ? 'GEMINI_MODEL_UNAVAILABLE'
                         : lastDiagnostic.category === 'invalid_request_or_schema' ? 'GEMINI_INVALID_REQUEST'

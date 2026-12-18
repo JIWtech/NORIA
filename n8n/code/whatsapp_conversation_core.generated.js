@@ -97,9 +97,9 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_16',
-  built_at: '2026-12-16T17:27:49.141Z',
-  core_sha256: '2ac3206360ee8e294582fec2bcb6aa5d85bf25f5c0b96d2f0e5306536286d433',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_18',
+  built_at: '2026-12-18T21:06:32.564Z',
+  core_sha256: '4e0dc3a84c2f19930f361792674865687648913d4ff5d23d9d718dbd31de5a53',
   ext_sha256: '8f9ef52e0ea13fbdcf4ae4607db57867d04a2a0fbd61ec32f3e472caeed070b6',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -981,6 +981,7 @@ function httpSafeDiagnostic(error, metadata = {}) {
   const message = [error?.message, error?.description, providerError?.message].filter(Boolean).join(' ').toLowerCase();
   let category = 'unknown';
   if (httpStatus === 429 || providerStatus === 'RESOURCE_EXHAUSTED' || /quota|resource has been exhausted|too many requests/i.test(message)) category = 'rate_limit';
+  else if (httpStatus === 402 || /prepayment credits|credits are depleted|insufficient (?:funds|credits)|payment required/i.test(message)) category = 'billing';
   else if (httpStatus === 401 || providerStatus === 'UNAUTHENTICATED') category = 'authentication';
   else if (httpStatus === 403 || providerStatus === 'PERMISSION_DENIED') category = /quota|billing|exceeded/i.test(message) ? 'rate_limit' : 'permission';
   else if (httpStatus === 404 || providerStatus === 'NOT_FOUND') category = 'model_unavailable';
@@ -1406,7 +1407,8 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
             : lastDiagnostic.category === 'circuit_breaker' ? 'GEMINI_CIRCUIT_OPEN'
               : lastDiagnostic.category === 'rate_control_unavailable' ? 'GEMINI_RATE_CONTROL_UNAVAILABLE'
                 : lastDiagnostic.category === 'local_backpressure' ? 'GEMINI_CONCURRENCY_BUSY'
-                  : lastDiagnostic.category === 'authentication' ? 'GEMINI_AUTHENTICATION_FAILED'
+                  : lastDiagnostic.category === 'billing' ? 'GEMINI_CREDITS_DEPLETED'
+                    : lastDiagnostic.category === 'authentication' ? 'GEMINI_AUTHENTICATION_FAILED'
                     : lastDiagnostic.category === 'permission' ? 'GEMINI_PERMISSION_DENIED'
                       : lastDiagnostic.category === 'model_unavailable' ? 'GEMINI_MODEL_UNAVAILABLE'
                         : lastDiagnostic.category === 'invalid_request_or_schema' ? 'GEMINI_INVALID_REQUEST'
