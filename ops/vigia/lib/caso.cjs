@@ -23,6 +23,15 @@ function deveCriarCorrecao(relatorio) {
   );
 }
 
+// Mensagem do commit que o vigia grava pela correção: uma linha, sem quebras nem texto longo.
+function mensagemDoCommit(relatorio, tenant) {
+  const resumo = String(relatorio?.sintoma || relatorio?.causa || 'correção do vigia')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 72);
+  return `fix(vigia${tenant ? `/${tenant}` : ''}): ${resumo}`;
+}
+
 function normalizarWorkflows(lista) {
   if (!Array.isArray(lista)) return [];
   const limpos = lista.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean);
@@ -174,7 +183,11 @@ async function analisarCaso(ctx, { item, base, branch, workflowId, marcasMapa, m
       analise.branchDivergente = compararBranch(analise.resultado.relatorio, analise.branch);
       if (!analise.branchDivergente && deveCriarCorrecao(analise.resultado.relatorio)) {
         // A correção fica presa ao commit relatado; o diff e a publicação usam esse SHA.
-        analise.commit = await deps.resolverCommit(analise.branch);
+        // O investigador não grava no repositório: o vigia faz o commit e confere o que mudou desde a base.
+        analise.commit = await deps.resolverCommit(analise.branch, {
+          mensagem: mensagemDoCommit(analise.resultado.relatorio, item.tenant),
+          base: analise.base,
+        });
         const diff = await deps.calcularWorkflowsAfetados(analise.base, analise.commit);
         analise.workflowsAfetados = normalizarWorkflows(diff);
       }
@@ -309,4 +322,4 @@ async function concluirCaso(ctx, { item, analise }) {
   return 1;
 }
 
-module.exports = { deveCriarCorrecao, normalizarWorkflows, nomeDoAlvo, calcularTeto, analisarCaso, registrarFalha, concluirCaso };
+module.exports = { deveCriarCorrecao, mensagemDoCommit, normalizarWorkflows, nomeDoAlvo, calcularTeto, analisarCaso, registrarFalha, concluirCaso };

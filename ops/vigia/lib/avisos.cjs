@@ -14,6 +14,7 @@ const MOTIVOS_FALHA = Object.freeze({
   orcamento: 'ficou mais caro do que eu posso gastar de uma vez',
   json_invalido: 'terminei sem chegar a uma conclusão clara',
   branch_divergente: 'a mudança saiu do lugar combinado e eu descartei por segurança',
+  recusada: 'a correção mexia em algo que eu não posso mudar sozinha (como os testes finais ou o próprio vigia), então descartei por segurança e alguém da equipe precisa olhar',
   instavel: 'o Claude está instável agora',
   sem_acesso: 'perdi o acesso à minha conta do Claude, e alguém precisa renovar no Easypanel',
   configuracao: 'estou com um problema na minha própria instalação, e alguém precisa olhar no Easypanel',

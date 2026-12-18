@@ -854,11 +854,11 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
     'Bash(git tag --list*)',
     'Bash(git log*)',
     'Bash(git show*)',
-    'Bash(git add *)',
-    'Bash(git commit *)',
   ]) {
     assert.ok(settings.permissions.allow.includes(permissao), `permissão ausente: ${permissao}`);
   }
+  // Quem grava o commit é o vigia (commit_vigia.cjs): o investigador não escreve no repositório.
+  assert.equal(settings.permissions.allow.some((p) => /git (add|commit)/.test(p)), false);
 });
 
 // O conteúdo do "Mapa do sistema" é conferido em instrucoes.test.cjs.

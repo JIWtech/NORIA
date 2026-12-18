@@ -13,6 +13,8 @@ const {
 } = require('../../../scripts/lib/publicacao_n8n.cjs');
 const { serializarGit } = require('./trava_git.cjs');
 const { prepararWorktree: prepararWorktreePadrao } = require('./worktree.cjs');
+const { lerUsuarioIsolado, comandoIsolado, ambienteDeBuild } = require('./usuario_isolado.cjs');
+const { problemasNoDiff } = require('./commit_vigia.cjs');
 
 const REGEX_ID_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_SEGREDO_INLINE = /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za-z0-9_]*)\s*([:=])\s*([^\s,'";)]+)/gi;
@@ -307,6 +309,22 @@ function rodarPadrao(comando, args = [], opcoes = {}) {
   });
 }
 
+// O gerador da branch roda em outro usuário: um link no lugar do JSON faria o vigia ler arquivo dele.
+function exigirArquivoComum(fsImpl, caminho) {
+  if (typeof fsImpl.lstatSync !== 'function') return;
+  if (!fsImpl.lstatSync(caminho).isFile()) throw new Error(`workflow gerado não é arquivo comum: ${caminho}`);
+}
+
+// Validação de regressão: roda o código da branch, então vai para o usuário isolado e sem senhas.
+function comandoDaValidacao(env, cwd, envBuild = {}) {
+  return comandoIsolado(
+    lerUsuarioIsolado(env),
+    process.execPath,
+    [path.join(cwd, 'scripts', 'validate_noria_release.cjs')],
+    ambienteDeBuild(env, envBuild),
+  );
+}
+
 function lerWorkflowsDoDiretorio(dirWorktree, fsImpl) {
   const pasta = path.join(dirWorktree, 'n8n', 'workflows');
   const entradas = fsImpl.readdirSync(pasta);
@@ -314,6 +332,7 @@ function lerWorkflowsDoDiretorio(dirWorktree, fsImpl) {
   for (const nome of entradas) {
     const id = extrairIdWorkflowDoArquivo(nome);
     if (!id) continue;
+    exigirArquivoComum(fsImpl, path.join(pasta, nome));
     const conteudo = fsImpl.readFileSync(path.join(pasta, nome), 'utf8');
     mapa[id] = JSON.parse(conteudo);
   }
@@ -356,7 +375,14 @@ async function gerarBuildsPadrao({
     }
   }
 
+  const isolado = lerUsuarioIsolado(env);
   try {
+    // A correção não pode mexer no gerador, na validação, no vigia nem trazer links ou submódulos.
+    const problemas = problemasNoDiff(
+      await rodar('git', ['diff', '--raw', '-z', '--no-renames', correcao.base, refDaCorrecao(correcao)], { cwd: repoDir }),
+    );
+    if (problemas.length > 0) throw new Error(`correção recusada: ${problemas.join('; ')}`);
+
     await rodar('git', ['worktree', 'add', '--detach', dirBase, correcao.base], { cwd: repoDir });
     baseCriada = true;
     await rodar('git', ['worktree', 'add', '--detach', dirBranch, refDaCorrecao(correcao)], { cwd: repoDir });
@@ -366,15 +392,21 @@ async function gerarBuildsPadrao({
     const prepBase = prepararWorktreeImpl({ repoDir, worktreeDir: dirBase, fsImpl });
     const prepBranch = prepararWorktreeImpl({ repoDir, worktreeDir: dirBranch, fsImpl });
     const envBuild = { ...(prepBranch?.env || prepBase?.env || {}) };
+    const ambiente = ambienteDeBuild(env, envBuild);
 
+    // Base: código no ar, no vigia e sem senhas. Branch: código da correção, no usuário isolado.
     await rodar(process.execPath, [path.join(dirBase, 'scripts', 'build_noria_workflows.cjs')], {
       cwd: dirBase,
-      env: { ...env, ...envBuild },
+      env: ambiente,
     });
-    await rodar(process.execPath, [path.join(dirBranch, 'scripts', 'build_noria_workflows.cjs')], {
-      cwd: dirBranch,
-      env: { ...env, ...envBuild },
-    });
+    if (isolado) {
+      fsImpl.chmodSync(raizTemp, 0o750);
+      await rodar('chmod', ['-R', 'g+rwX', dirBranch]);
+    }
+    const buildBranch = comandoIsolado(
+      isolado, process.execPath, [path.join(dirBranch, 'scripts', 'build_noria_workflows.cjs')], ambiente,
+    );
+    await rodar(buildBranch.comando, buildBranch.args, { cwd: dirBranch, env: buildBranch.env });
 
     const base = lerWorkflowsDoDiretorio(dirBase, fsImpl);
     const local = lerWorkflowsDoDiretorio(dirBranch, fsImpl);
@@ -656,15 +688,13 @@ async function publicarCorrecao(correcao, deps = {}) {
     try {
       const cwdValidacao = builds.worktreeBranch || repoDir;
       // MAGIA_TEST_MODULES aponta para o app/node_modules do clone (a worktree não tem o seu).
-      const envValidacao = { ...env, ...(builds.envBuild || {}) };
+      const validacao = comandoDaValidacao(env, cwdValidacao, builds.envBuild || {});
       if (deps.validarRelease) {
-        await deps.validarRelease({ cwd: cwdValidacao, rodar, env: envValidacao });
+        await deps.validarRelease({ cwd: cwdValidacao, rodar, env: validacao.env });
       } else {
-        await rodar(
-          process.execPath,
-          [path.join(cwdValidacao, 'scripts', 'validate_noria_release.cjs')],
-          { cwd: cwdValidacao, env: envValidacao, timeoutMs: 15 * 60 * 1000 }
-        );
+        await rodar(validacao.comando, validacao.args, {
+          cwd: cwdValidacao, env: validacao.env, timeoutMs: 15 * 60 * 1000,
+        });
       }
     } catch (erro) {
       return {
@@ -867,4 +897,7 @@ module.exports = {
   mascararAprovador,
   rodarPadrao,
   publicarCorrecao,
+  gerarBuildsPadrao,
+  lerWorkflowsDoDiretorio,
+  comandoDaValidacao,
 };

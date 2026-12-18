@@ -18,6 +18,9 @@ const {
   argsMatarGrupo,
   prepararPermissoesIsoladas,
   modoPacote,
+  liberarParaGrupo,
+  ambienteDeBuild,
+  comandoIsolado,
 } = require('../lib/usuario_isolado.cjs');
 const { montarChamada, executarProcesso } = require('../lib/investigador.cjs');
 const { montarChamadaConversa } = require('../lib/conversa_claude.cjs');
@@ -178,7 +181,7 @@ test('ao forçar o fim do Claude isolado, mata o grupo como o usuário isolado',
   assert.deepEqual(spawns[1], ['sudo', argsMatarGrupo(isolado, 777)]);
 });
 
-test('na subida, prepara as permissões: estado só do vigia, pastas de trabalho e repositório do grupo', () => {
+test('na subida: estado só do vigia, repositório e pastas do vigia só para leitura do grupo', () => {
   const chamadas = [];
   const fsFalso = {
     existsSync: (alvo) => alvo !== '/dados/repo/.local',
@@ -186,24 +189,52 @@ test('na subida, prepara as permissões: estado só do vigia, pastas de trabalho
     chmodSync: (alvo, modo) => chamadas.push(['chmod', alvo, modo.toString(8)]),
   };
   const comandos = [];
-  let umask = null;
   prepararPermissoesIsoladas({
     vigiaHome: '/dados/vigia', repoDir: '/dados/repo',
-    pastasDeTrabalho: ['/tmp/noria-vigia-worktrees', '/tmp/noria-vigia-pacotes', '/tmp/noria-simulador'],
+    pastasSoLeitura: ['/tmp/noria-vigia-worktrees', '/tmp/noria-vigia-pacotes'],
+    pastasCompartilhadas: ['/tmp/noria-simulador'],
     fsImpl: fsFalso,
     execFileSyncImpl: (cmd, args) => comandos.push([cmd, ...args]),
-    definirUmask: (valor) => { umask = valor; },
   });
 
-  assert.equal(umask, 0o007);
-  assert.ok(chamadas.some((c) => c[0] === 'chmod' && c[1] === '/dados/vigia' && c[2] === '700'));
-  for (const pasta of ['/tmp/noria-vigia-worktrees', '/tmp/noria-vigia-pacotes', '/tmp/noria-simulador']) {
-    assert.ok(chamadas.some((c) => c[0] === 'chmod' && c[1] === pasta && c[2] === '770'), pasta);
-  }
-  assert.deepEqual(comandos, [
-    ['git', '-C', '/dados/repo', 'config', 'core.sharedRepository', 'group'],
-    ['chmod', '-R', 'g+rwX', '/dados/repo'],
+  const modo = (pasta) => chamadas.filter((c) => c[0] === 'chmod' && c[1] === pasta).map((c) => c[2]);
+  assert.deepEqual(modo('/dados/vigia'), ['700']);
+  // O investigador não cria nada nas pastas de worktrees e pacotes; só o vigia, que libera a worktree dele.
+  assert.deepEqual(modo('/tmp/noria-vigia-worktrees'), ['750']);
+  assert.deepEqual(modo('/tmp/noria-vigia-pacotes'), ['750']);
+  // No simulador ele grava a trava: pasta do grupo com sticky (não apaga nem troca o que é do vigia).
+  assert.deepEqual(modo('/tmp/noria-simulador'), ['1770']);
+  // O repositório nunca fica gravável pelo grupo: hooks, config, refs e objetos são do vigia.
+  assert.deepEqual(comandos, [['chmod', '-R', 'go-w', '/dados/repo']]);
+});
+
+test('libera só a pasta de trabalho de uma worktree para o grupo', () => {
+  const comandos = [];
+  liberarParaGrupo('/tmp/noria-vigia-worktrees/vigia_caso-1', { execFileSyncImpl: (cmd, args) => comandos.push([cmd, ...args]) });
+  assert.deepEqual(comandos, [['chmod', '-R', 'g+rwX', '/tmp/noria-vigia-worktrees/vigia_caso-1']]);
+});
+
+test('código vindo da correção roda como o usuário isolado, sem as senhas do serviço', () => {
+  const isolado = lerUsuarioIsolado(ENV_BASE);
+  const envServico = {
+    ...ENV_BASE, N8N_API_KEY: 'n8n-secreto', EVOLUTION_API_KEY: 'evo-secreto',
+    NORIA_VIGIA_WEBHOOK_TOKEN: 'tok', NORIA_ROYAL_ENABLED: '1', NORIA_NUBIA_EXT_WORKFLOW_ID: 'abc',
+  };
+  const ambiente = ambienteDeBuild(envServico, { MAGIA_TEST_MODULES: '/dados/repo/app/node_modules' });
+  assert.deepEqual(Object.keys(ambiente).sort(), [
+    'HOME', 'MAGIA_TEST_MODULES', 'NORIA_NUBIA_EXT_WORKFLOW_ID', 'NORIA_ROYAL_ENABLED', 'PATH',
   ]);
+
+  const chamada = comandoIsolado(isolado, '/usr/local/bin/node', ['scripts/build_noria_workflows.cjs'], ambiente);
+  assert.equal(chamada.comando, 'sudo');
+  assert.deepEqual(chamada.args, [
+    '-n', '-H', '-u', 'investigador',
+    '--preserve-env=MAGIA_TEST_MODULES,NORIA_NUBIA_EXT_WORKFLOW_ID,NORIA_ROYAL_ENABLED',
+    '--', '/usr/local/bin/node', 'scripts/build_noria_workflows.cjs',
+  ]);
+  // Sem usuário isolado, roda direto, mas também sem senhas.
+  const direto = comandoIsolado(null, '/usr/local/bin/node', ['x.cjs'], ambiente);
+  assert.deepEqual(direto, { comando: '/usr/local/bin/node', args: ['x.cjs'], env: ambiente });
 });
 
 test('pacote do caso: só do vigia sem usuário isolado; legível pelo grupo com ele', () => {
@@ -236,7 +267,8 @@ test('o serviço prepara as permissões ao subir só quando há usuário isolado
   assert.equal(preparos.length, 1);
   assert.equal(path.resolve(preparos[0].vigiaHome), path.resolve('/dados/vigia'));
   assert.equal(path.resolve(preparos[0].repoDir), path.resolve('/dados/repo'));
-  assert.deepEqual(preparos[0].pastasDeTrabalho.map((p) => path.resolve(p)), ['/tmp/w', '/tmp/p', '/tmp/s'].map((p) => path.resolve(p)));
+  assert.deepEqual(preparos[0].pastasSoLeitura.map((p) => path.resolve(p)), ['/tmp/w', '/tmp/p'].map((p) => path.resolve(p)));
+  assert.deepEqual(preparos[0].pastasCompartilhadas, ['/tmp/s']);
 });
 
 test('Dockerfile cria o usuário isolado sem senha de root e o sudo só vai do vigia para ele', () => {

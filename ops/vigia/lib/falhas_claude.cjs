@@ -43,6 +43,8 @@ function classificarFalha(texto, subtipo) {
 
 // Erro do próprio vigia (fora do Claude): disco cheio ou programa ausente são da instalação; o resto é comum.
 function motivoDoErro(texto) {
+  // commit_vigia.cjs: a correção tocou arquivo protegido, link ou submódulo.
+  if (/correção recusada/.test(String(texto || ''))) return 'recusada';
   return classificarFalha(texto) === 'configuracao' ? 'configuracao' : 'falha';
 }
 

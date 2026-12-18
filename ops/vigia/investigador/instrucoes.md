@@ -56,7 +56,9 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 5. **Geração:** execute `node scripts/build_noria_workflows.cjs` e revise o diff gerado.
 6. **Validação:** rode os testes de regressão relacionados ao trecho alterado e execute `node scripts/audit_anti_hardcode.cjs`.
 7. **Gemini real:** execute uma rodada no simulador com `--sem-atualizar` confirmando que o erro foi resolvido dentro dos tetos.
-8. **Commit local:** faça commit no branch atual da worktree (informado no pacote do caso e confirmável com `git branch --show-current`; não crie nem troque de branch).
+8. **Deixe as mudanças na worktree:** não rode `git add` nem `git commit` (você não tem permissão de gravar no repositório). Ao terminar, o vigia grava o commit no branch atual da worktree com o que você deixou alterado e confere os arquivos. Não crie nem troque de branch.
+   - O vigia recusa a correção inteira se ela mexer em `ops/`, `scripts/build_noria_workflows.cjs`, `scripts/validate_noria_release.cjs`, `.github/`, `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, `package.json`, `.gitattributes` ou `.gitmodules`, ou trouxer links simbólicos. Se a correção exigir isso, use `precisa_humano: true`.
+   - Saídas do simulador (`clients/*/simulador/`) e `node_modules` ficam fora do commit.
 
 ## Proibições absolutas
 
@@ -96,7 +98,7 @@ Devolva somente os campos definidos em `ops/vigia/investigador/relatorio.schema.
 - `testes`: o que você conferiu e o resultado, em uma frase (ex.: "Refiz a conversa que deu erro e os testes desse cliente passaram").
 - `gemini_real`: `"aprovado"`, `"reprovado"` ou `"nao_rodado"`.
 - `workflows`: lista de slugs dos workflows afetados (`[]` se nenhum).
-- `branch`: nome do branch atual da worktree (conforme o pacote do caso) quando houver commit; `null` caso contrário.
+- `branch`: nome do branch atual da worktree (conforme o pacote do caso) quando você deixou uma correção na worktree; `null` caso contrário.
 - `precisa_humano`: `true` se exigir atuação humana (ex.: marcas divergentes ou risco fora do escopo); `false` caso contrário.
 - `urgencia`: o quanto a equipe precisa agir rápido, pelo efeito no cliente final:
   - `"alta"`: clientes estão ficando sem resposta ou recebendo informação errada (preço, horário, agendamento, venda) agora, ou o erro afeta vários clientes ou se repete.

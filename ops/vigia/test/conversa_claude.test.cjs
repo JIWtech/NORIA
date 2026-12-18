@@ -166,7 +166,9 @@ test('ajuste usa effort high, schema do relatório e settings do investigador', 
     assert.equal(chamada.env.GEMINI_API_KEY, 'gemini-chave-teste');
     assert.equal(chamada.env.NORIA_SIMULADOR_DIR, '/dados/simulador');
     const settings = lerSettings(chamada);
-    assert.ok(settings.permissions.allow.includes('Bash(git commit *)'));
+    // O ajuste roda testes e simulador; o commit é do vigia (o investigador não grava no repositório).
+    assert.ok(settings.permissions.allow.includes('Bash(node *)'));
+    assert.equal(settings.permissions.allow.includes('Bash(git commit *)'), false);
     assert.ok(settings.sandbox.filesystem.allowWrite.includes('/dados/repo/.git'));
     const prompt = valorDe(chamada.args, '-p');
     assert.match(prompt, /Ajuste pedido por Wesley: faz pela EXT/);

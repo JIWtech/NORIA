@@ -93,9 +93,13 @@ async function atualizarCopia({ slug, supabaseUrl, chaveServico, tabelas, dir = 
   };
   const destino = path.join(dirBase, slug);
   fs.mkdirSync(destino, { recursive: true });
+  // No vigia esta pasta é dividida com outro usuário: nada de seguir atalho plantado no caminho.
+  if (!fs.lstatSync(destino).isDirectory()) throw new Error('SIM_PASTA_DA_COPIA_INVALIDA:' + slug);
   // Grava num arquivo temporário e troca no fim: uma falha no meio não deixa cópia pela metade.
+  // 'wx' recusa arquivo ou atalho que já exista; o rename troca a entrada, não o destino de um atalho.
   const arquivo = path.join(destino, 'copia.json');
-  fs.writeFileSync(arquivo + '.tmp', JSON.stringify(copia, null, 2));
+  fs.rmSync(arquivo + '.tmp', { force: true });
+  fs.writeFileSync(arquivo + '.tmp', JSON.stringify(copia, null, 2), { flag: 'wx' });
   fs.renameSync(arquivo + '.tmp', arquivo);
   return copia;
 }

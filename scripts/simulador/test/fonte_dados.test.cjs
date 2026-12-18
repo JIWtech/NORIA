@@ -149,6 +149,32 @@ test('atualizarCopiaDoTenant busca todas as tabelas dos adaptadores só com GET 
   assert.equal(JSON.stringify(gravada).includes('chave-servico-teste'), false);
 });
 
+// No vigia, a pasta da cópia é dividida com o investigador (outro usuário): um atalho plantado no lugar do
+// arquivo temporário ou da pasta do tenant não pode fazer o vigia gravar num arquivo dele.
+test('atualizarCopiaDoTenant não grava através de atalho plantado', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const alvo = path.join(dir, 'arquivo-do-vigia.txt');
+  fs.writeFileSync(alvo, 'original');
+  fs.mkdirSync(path.join(dir, 'noria'));
+  fs.symlinkSync(alvo, path.join(dir, 'noria', 'copia.json.tmp'));
+  const { fetchImpl } = produçãoFalsa();
+
+  await atualizarCopiaDoTenant({ slug: 'noria', supabaseUrl: SUPABASE, chaveServico: 'k', dir, fetchImpl });
+  assert.equal(fs.readFileSync(alvo, 'utf8'), 'original');
+  assert.equal(fs.lstatSync(path.join(dir, 'noria', 'copia.json')).isFile(), true);
+
+  const outra = tmp();
+  t.after(() => fs.rmSync(outra, { recursive: true, force: true }));
+  fs.symlinkSync(outra, path.join(dir, 'joia'));
+  const tenants = [{ id: TENANT, slug: 'joia', status: 'active' }];
+  await assert.rejects(
+    atualizarCopiaDoTenant({ slug: 'joia', supabaseUrl: SUPABASE, chaveServico: 'k', dir, fetchImpl: produçãoFalsa({ tenants }).fetchImpl }),
+    /SIM_PASTA_DA_COPIA_INVALIDA/,
+  );
+  assert.deepEqual(fs.readdirSync(outra), []);
+});
+
 test('atualizarCopiaDoTenant usa NORIA_SIMULADOR_DIR quando dir não é informado', async (t) => {
   const dir = tmp();
   const anterior = process.env.NORIA_SIMULADOR_DIR;

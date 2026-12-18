@@ -290,7 +290,12 @@ async function iniciarServico({
     const { vigiaHome, repoDir, worktreesDir, pacotesDir } = resolverCaminhos(envEfetivo);
     const simuladorDir = typeof envEfetivo.NORIA_SIMULADOR_DIR === 'string' ? envEfetivo.NORIA_SIMULADOR_DIR.trim() : '';
     try {
-      prepararPermissoesImpl({ vigiaHome, repoDir, pastasDeTrabalho: [worktreesDir, pacotesDir, simuladorDir] });
+      prepararPermissoesImpl({
+        vigiaHome,
+        repoDir,
+        pastasSoLeitura: [worktreesDir, pacotesDir],
+        pastasCompartilhadas: [simuladorDir],
+      });
     } catch (erro) {
       aoErro(`[servico] não consegui preparar as permissões do investigador: ${erro && erro.message}`);
     }

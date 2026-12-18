@@ -13,9 +13,7 @@
       "Bash(git branch --show-current)",
       "Bash(git tag --list*)",
       "Bash(git log*)",
-      "Bash(git show*)",
-      "Bash(git add *)",
-      "Bash(git commit *)"
+      "Bash(git show*)"
     ],
     "deny": [
       "Read(**/.env)",

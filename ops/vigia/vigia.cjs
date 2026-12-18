@@ -29,7 +29,14 @@ const { criarClienteN8nLeitura } = require('./arranque_marcas.cjs');
 const { rodarPadrao } = require('./lib/publicacao.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 const { horariosDoGrupo } = require('./lib/hora_brasilia.cjs');
-const { modoPacote } = require('./lib/usuario_isolado.cjs');
+const {
+  modoPacote,
+  lerUsuarioIsolado,
+  comandoIsolado,
+  ambienteDeBuild,
+  liberarParaGrupo,
+} = require('./lib/usuario_isolado.cjs');
+const { registrarCommitPendente, problemasNoDiff } = require('./lib/commit_vigia.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_REF_GIT = /^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/;
@@ -107,6 +114,10 @@ function lerMapaWorkflowsGerados(worktreeDir, fsImpl = fs) {
     if (!match) continue;
     const workflowId = match[1];
     const caminho = path.join(dirWorkflows, entrada);
+    // O build da branch roda em outro usuário: link no lugar do JSON faria o vigia ler arquivo dele.
+    if (typeof fsImpl.lstatSync === 'function' && !fsImpl.lstatSync(caminho).isFile()) {
+      throw new Error(`workflow gerado não é arquivo comum: ${caminho}`);
+    }
     mapa[workflowId] = fsImpl.readFileSync(caminho, 'utf8');
   }
   return mapa;
@@ -175,13 +186,21 @@ function criarCalculadorWorkflowsAfetados({
   executarBuild,
   fsImpl = fs,
   prepararWorktreeImpl = prepararWorktreeBuild,
+  env = process.env,
+  execFileSyncImpl = execFileSync,
 }) {
+  const isolado = lerUsuarioIsolado(env);
+  // Base: código no ar, no vigia. Branch: código da correção, no usuário isolado. Os dois sem senhas.
   const rodarBuild =
     executarBuild ||
-    ((cwd, envExtra = {}) => {
-      execFileSync(process.execPath, ['scripts/build_noria_workflows.cjs'], {
+    ((cwd, envExtra = {}, { daCorrecao = false } = {}) => {
+      const ambiente = ambienteDeBuild(env, envExtra);
+      const isoladoDaVez = daCorrecao ? isolado : null;
+      if (isoladoDaVez) liberarParaGrupo(cwd, { execFileSyncImpl });
+      const chamada = comandoIsolado(isoladoDaVez, process.execPath, ['scripts/build_noria_workflows.cjs'], ambiente);
+      execFileSyncImpl(chamada.comando, chamada.args, {
         cwd,
-        env: { ...process.env, ...envExtra },
+        env: chamada.env,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -205,8 +224,8 @@ function criarCalculadorWorkflowsAfetados({
         prepararWorktreeImpl,
       });
 
-      rodarBuild(wtBase.dir, wtBase.env);
-      rodarBuild(wtBranch.dir, wtBranch.env);
+      rodarBuild(wtBase.dir, wtBase.env, { daCorrecao: false });
+      rodarBuild(wtBranch.dir, wtBranch.env, { daCorrecao: true });
 
       const mapaBase = lerMapaWorkflowsGerados(wtBase.dir, fsImpl);
       const mapaBranch = lerMapaWorkflowsGerados(wtBranch.dir, fsImpl);
@@ -362,6 +381,7 @@ function montarDependencias(env = process.env, opcoes = {}) {
       let prep;
       try {
         prep = prepararWorktreeImpl({ repoDir, worktreeDir: worktree, fsImpl });
+        if (lerUsuarioIsolado(env)) liberarParaGrupo(worktree);
       } catch (erro) {
         limpar();
         throw erro;
@@ -455,9 +475,18 @@ function montarDependencias(env = process.env, opcoes = {}) {
         fsImpl.rmSync(alvo, { recursive: true, force: true });
       }
     },
-    resolverCommit: async (branch) => {
+    // O vigia grava o commit do que o investigador deixou na worktree (`mensagem`) e confere tudo o que
+    // a correção mudou desde a base (`base`), inclusive commits antigos.
+    resolverCommit: async (branch, { mensagem, base } = {}) => {
       const refBranch = validarRefGit(branch, 'branch');
-      return git(['rev-parse', `${refBranch}^{commit}`]).trim();
+      if (mensagem) registrarCommitPendente({ git, branch: refBranch, mensagem, fsImpl });
+      const commit = git(['rev-parse', `${refBranch}^{commit}`]).trim();
+      if (base) {
+        const refBase = validarRefGit(base, 'base');
+        const problemas = problemasNoDiff(git(['diff', '--raw', '-z', '--no-renames', refBase, commit]));
+        if (problemas.length > 0) throw new Error(`correção recusada: ${problemas.join('; ')}`);
+      }
+      return commit;
     },
     calcularWorkflowsAfetados: criarCalculadorWorkflowsAfetados({
       git,
@@ -465,7 +494,12 @@ function montarDependencias(env = process.env, opcoes = {}) {
       worktreesBaseDir: worktreesDir,
       fsImpl,
       prepararWorktreeImpl,
+      env,
     }),
+    // Com usuário isolado, a pasta de trabalho da worktree é a única coisa do repositório que ele grava.
+    liberarWorktree: (worktree) => {
+      if (lerUsuarioIsolado(env)) liberarParaGrupo(worktree);
+    },
   };
 }
 
@@ -491,6 +525,11 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
     fsImpl.mkdirSync(worktreesDir, { recursive: true });
     base.git(['worktree', 'prune']);
     base.git(['worktree', 'add', ...args]);
+  }
+
+  // A pasta de trabalho é liberada ao investigador só depois de pronta (moldes copiados pelo vigia).
+  function liberar(worktree) {
+    if (typeof base.liberarWorktree === 'function') base.liberarWorktree(worktree);
   }
 
   function adicionarWorktreeGeral(worktree) {
@@ -548,7 +587,10 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
     // Worktree da conversa geral do dia, no que está no ar; a limpeza das conversas a remove.
     prepararWorktreeGeral: async () => {
       const worktree = path.join(worktreesDir, `geral-${diaLocal(agora())}`);
-      if (!fsImpl.existsSync(worktree)) adicionarWorktreeGeral(worktree);
+      if (!fsImpl.existsSync(worktree)) {
+        adicionarWorktreeGeral(worktree);
+        liberar(worktree);
+      }
       return { worktree };
     },
     // Recria, no mesmo lugar, a pasta de uma conversa que um deploy apagou.
@@ -556,10 +598,12 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
       if (fsImpl.existsSync(worktree)) return;
       if (tipo === 'geral') {
         adicionarWorktreeGeral(worktree);
+        liberar(worktree);
         return;
       }
       adicionarWorktree(worktree, validarRefGit(branch, 'branch'));
       prepararWorktreeImpl({ repoDir: base.repoDir, worktreeDir: worktree, fsImpl });
+      liberar(worktree);
     },
   };
 }

@@ -13,7 +13,7 @@ const {
 const { ocultarSegredos } = require('./sanitizar.cjs');
 const { validarRespostaConversa } = require('./conversa_claude.cjs');
 const { criarExecucaoConversa } = require('./execucao_conversa.cjs');
-const { deveCriarCorrecao: deveCriarCorrecaoPadrao, normalizarWorkflows } = require('./caso.cjs');
+const { deveCriarCorrecao: deveCriarCorrecaoPadrao, normalizarWorkflows, mensagemDoCommit } = require('./caso.cjs');
 const { abrirMensagem, fecharMensagens } = require('./mensagens_abertas.cjs');
 const { nomeDoCliente } = require('./linguagem.cjs');
 const { motivoDoErro } = require('./falhas_claude.cjs');
@@ -324,9 +324,19 @@ function criarConversador(deps) {
       return false;
     }
 
-    const commit = await deps.resolverCommit(conversa.branch);
-    const mudou = commit !== (atual?.commit || conversa.base);
     const aprovado = deveCriarCorrecao(relatorio);
+    // O investigador não grava no repositório: com o ajuste aprovado, o vigia faz o commit e confere o diff.
+    let commit;
+    try {
+      commit = await deps.resolverCommit(conversa.branch, aprovado
+        ? { mensagem: mensagemDoCommit(relatorio, conversa.tenant), base: conversa.base }
+        : {});
+    } catch (erro) {
+      if (motivoDoErro(erro?.message) !== 'recusada') throw erro;
+      await avisar('ajuste_falhou', { codigo, motivo: 'recusada' }, { conversaId: id });
+      return false;
+    }
+    const mudou = commit !== (atual?.commit || conversa.base);
     // Commit que não toca workflow não se publica: a correção atual continua valendo.
     const workflows = mudou && aprovado
       ? normalizarWorkflows(await deps.calcularWorkflowsAfetados(conversa.base, commit))
