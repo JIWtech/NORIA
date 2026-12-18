@@ -208,6 +208,16 @@ test('na subida: estado só do vigia, repositório e pastas do vigia só para le
   assert.deepEqual(comandos, [['chmod', '-R', 'go-w', '/dados/repo']]);
 });
 
+test('na subida, o código do próprio serviço também fica sem escrita para o grupo', () => {
+  const comandos = [];
+  prepararPermissoesIsoladas({
+    codigoDir: '/opt/noria',
+    fsImpl: { existsSync: () => true, mkdirSync: () => {}, chmodSync: () => {} },
+    execFileSyncImpl: (cmd, args) => comandos.push([cmd, ...args]),
+  });
+  assert.deepEqual(comandos, [['chmod', '-R', 'go-w', '/opt/noria']]);
+});
+
 test('libera só a pasta de trabalho de uma worktree para o grupo', () => {
   const comandos = [];
   liberarParaGrupo('/tmp/noria-vigia-worktrees/vigia_caso-1', { execFileSyncImpl: (cmd, args) => comandos.push([cmd, ...args]) });
@@ -280,4 +290,6 @@ test('Dockerfile cria o usuário isolado sem senha de root e o sudo só vai do v
   assert.match(dockerfile, /NORIA_VIGIA_USUARIO_CLAUDE=investigador/);
   assert.match(dockerfile, /NORIA_SIMULADOR_DIR=\/tmp\/noria-simulador/);
   assert.match(dockerfile, /chmod 700 \/home\/vigia/);
+  // O git archive grava pastas 775: sem isso o investigador (grupo vigia) editaria o código do serviço.
+  assert.match(dockerfile, /COPY --chown=vigia:vigia \. \/opt\/noria\r?\nRUN chmod -R go-w \/opt\/noria/);
 });

@@ -36,6 +36,7 @@ RUN useradd --create-home --shell /bin/bash vigia \
   && visudo -cf /etc/sudoers.d/vigia-investigador
 
 COPY --chown=vigia:vigia . /opt/noria
+RUN chmod -R go-w /opt/noria
 
 # Claude Code CLI com o instalador oficial, na home do investigador. Ele só lê o repositório (que é do
 # vigia; por isso o safe.directory) e nunca faz commit: quem grava a correção é o vigia (commit_vigia.cjs).

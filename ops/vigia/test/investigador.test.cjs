@@ -844,8 +844,8 @@ test('settings.json configura sandbox estrito, domínios permitidos e bloqueio d
     'Read',
     'Glob',
     'Grep',
+    // Edit(./**) cobre também o Write; regra Write(...) é ignorada pelo Claude Code e só gera aviso.
     'Edit(./**)',
-    'Write(./**)',
     'Bash(node *)',
     'Bash(git status*)',
     'Bash(git diff*)',

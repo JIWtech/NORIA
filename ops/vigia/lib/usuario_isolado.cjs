@@ -87,11 +87,14 @@ function liberarParaGrupo(pasta, { execFileSyncImpl = execFileSync } = {}) {
 function prepararPermissoesIsoladas({
   vigiaHome,
   repoDir,
+  codigoDir,
   pastasSoLeitura = [],
   pastasCompartilhadas = [],
   fsImpl = fs,
   execFileSyncImpl = execFileSync,
 } = {}) {
+  // Código do próprio serviço: o pacote (git archive) traz pastas 775, graváveis pelo grupo do investigador.
+  if (codigoDir && fsImpl.existsSync(codigoDir)) execFileSyncImpl('chmod', ['-R', 'go-w', codigoDir], { stdio: 'ignore' });
   if (vigiaHome && fsImpl.existsSync(vigiaHome)) fsImpl.chmodSync(vigiaHome, 0o700);
   for (const pasta of pastasSoLeitura.filter(Boolean)) {
     fsImpl.mkdirSync(pasta, { recursive: true });

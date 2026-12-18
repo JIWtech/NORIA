@@ -1,6 +1,7 @@
 'use strict';
 // Serviço Node único para o Easypanel: sobe o publicador HTTP e agenda a checagem do vigia a cada 45 min.
 
+const path = require('node:path');
 const {
   criarServidor,
   carregarConfiguracaoPublicador,
@@ -293,6 +294,8 @@ async function iniciarServico({
       prepararPermissoesImpl({
         vigiaHome,
         repoDir,
+        // Raiz do pacote do serviço (/opt/noria na imagem).
+        codigoDir: path.resolve(__dirname, '..', '..'),
         pastasSoLeitura: [worktreesDir, pacotesDir],
         pastasCompartilhadas: [simuladorDir],
       });
