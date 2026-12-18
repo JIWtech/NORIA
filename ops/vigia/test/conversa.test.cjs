@@ -309,6 +309,28 @@ test('6a. ajustar no caso cria correção nova presa ao commit novo e substitui 
   assert.equal(est.mensagensRobo[`R${amb.envios.length}`].conversaId, 'AB2C');
 });
 
+test('6a2. mensagem do ajuste recebe cotação, teto do dia, gasto de hoje e uso do plano', async () => {
+  const recebidos = [];
+  const amb = criarAmbiente({
+    respostas: [
+      respostaOk({ resposta: 'vou ajustar', acao: 'ajustar', instrucao_ajuste: 'x' }, { custoUsd: 0.2 }),
+      respostaOk(relatorioAjuste(), { custoUsd: 1.5, plano: { cincoHoras: 0.4, semana: 0.2 } }),
+    ],
+    opcoes: {
+      formatarMensagem: (dados) => { recebidos.push(dados); return 'REL'; },
+      cotacaoDolar: async () => 5.4,
+      tetoDiaUsd: 20,
+    },
+  });
+  await amb.conversador.receber(msg('ajusta'));
+  await amb.conversador.aguardarOcioso();
+  assert.equal(recebidos.length, 1);
+  assert.equal(recebidos[0].custoUsd, 1.5);
+  assert.deepEqual(recebidos[0].custo, {
+    cotacao: 5.4, tetoDiaUsd: 20, gastoHojeUsd: 1.7, plano: { cincoHoras: 0.4, semana: 0.2 },
+  });
+});
+
 test('6b. ajuste sem commit novo volta a correção a pendente e avisa', async () => {
   const amb = criarAmbiente({
     respostas: [

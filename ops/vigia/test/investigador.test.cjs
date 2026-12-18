@@ -126,7 +126,9 @@ test('montarChamada inclui --effort high, flags obrigatórias e não inclui --ba
       path.join(DIR_INVESTIGADOR, 'instrucoes.md'),
     );
     assert.equal(valorFlag(chamada.args, '--max-budget-usd'), '2.5');
-    assert.equal(valorFlag(chamada.args, '--output-format'), 'json');
+    // stream-json traz o evento de uso do plano do Claude; o --verbose é exigido por ele no -p.
+    assert.equal(valorFlag(chamada.args, '--output-format'), 'stream-json');
+    assert.equal(chamada.args.includes('--verbose'), true);
 
     const esquemaTexto = valorFlag(chamada.args, '--json-schema');
     const esquema = JSON.parse(esquemaTexto);
@@ -485,6 +487,36 @@ test('investigar espera o encerramento do processo antes de devolver tempo', asy
   assert.equal(resultado.ok, false);
   assert.equal(resultado.motivo, 'tempo');
   assert.equal(fechou, true);
+});
+
+test('investigar devolve o uso do plano lido do stream junto com o relatório', async () => {
+  const executar = async () => ({
+    codigo: 0,
+    stdout: `${JSON.stringify({ is_error: false, structured_output: relatorioValido(), total_cost_usd: 0.42, session_id: 's' })}\n`,
+    stderr: '',
+    plano: { cincoHoras: 0.77, semana: 0.57 },
+  });
+  const resultado = await investigar({ chamada: chamadaBase(), executar, timeoutMs: 1000 });
+  assert.equal(resultado.ok, true);
+  assert.deepEqual(resultado.plano, { cincoHoras: 0.77, semana: 0.57 });
+});
+
+test('executarProcesso lê o stream do Claude: devolve só o resultado e o uso do plano', async () => {
+  const linhas = [
+    { type: 'system', subtype: 'init' },
+    { type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.4 }, seven_day: { utilization: 0.1 } } } },
+    { type: 'assistant', message: { content: 'pensando' } },
+    { type: 'result', is_error: false, total_cost_usd: 0.1 },
+  ].map((l) => JSON.stringify(l)).join('\n');
+  const resultado = await executarProcesso({
+    comando: process.execPath,
+    args: ['-e', `process.stdout.write(${JSON.stringify(linhas)})`],
+    env: process.env,
+    cwd: os.tmpdir(),
+  });
+  assert.equal(resultado.codigo, 0);
+  assert.deepEqual(JSON.parse(resultado.stdout), { type: 'result', is_error: false, total_cost_usd: 0.1 });
+  assert.deepEqual(resultado.plano, { cincoHoras: 0.4, semana: 0.1 });
 });
 
 test('investigar devolve json_invalido quando falta structured_output', async () => {

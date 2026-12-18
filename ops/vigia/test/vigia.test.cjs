@@ -351,6 +351,41 @@ describe('checagem do vigia (executarChecagem)', () => {
     assert.equal(ctx.worktreesLimpas.length, 2);
   });
 
+  it('a mensagem do caso recebe cotação, teto do dia, gasto de hoje já com esta análise e uso do plano', async () => {
+    const g1 = criarGrupo('nb_bronze', 'nb_bronze:custo');
+    const recebidos = [];
+    const relatorio = criarDubleRelatorio();
+    const ctx = criarDepsBase({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [g1], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: (oc) => oc,
+      },
+      relatorio: {
+        ...relatorio,
+        formatarMensagem: (dados) => {
+          recebidos.push(dados);
+          return relatorio.formatarMensagem(dados);
+        },
+      },
+      investigador: async (params) => ({
+        ok: true,
+        relatorio: criarRelatorioValido({ tenant: 'nb_bronze', branch: params.branch }),
+        custoUsd: 1.25,
+        plano: { cincoHoras: 0.77, semana: 0.57 },
+      }),
+      cotacaoDolar: async () => 5.4,
+      tetoDiaUsd: 20,
+    });
+
+    await executarChecagem(ctx.deps);
+
+    assert.equal(recebidos.length, 1);
+    assert.equal(recebidos[0].custoUsd, 1.25);
+    assert.deepEqual(recebidos[0].custo, {
+      cotacao: 5.4, tetoDiaUsd: 20, gastoHojeUsd: 1.25, plano: { cincoHoras: 0.77, semana: 0.57 },
+    });
+  });
+
   it('segunda checagem com trava ativa sai com investigados 0 sem coletar nem avisar', async () => {
     let coletou = false;
     const ctx = criarDepsBase({
@@ -1565,6 +1600,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
 
     const ctx = criarDepsIntegracao({
       tetoDiaUsd: 20,
+      cotacaoDolar: async () => 5,
       coleta: {
         coletarErros: async () => ({ ocorrencias: [oc], truncado: false, ateQuando: null }),
         agruparPorAssinatura: coletaReal.agruparPorAssinatura,
@@ -1578,7 +1614,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     const res = await executarChecagem(ctx.deps);
     assert.deepEqual(res, { investigados: 0, novos: 1, avisos: 1 });
     assert.equal(ctx.mensagens.length, 1);
-    assert.match(ctx.mensagens[0].texto, /US\$ 20,00 de US\$ 20,00/);
+    assert.match(ctx.mensagens[0].texto, /R\$ 100,00 de R\$ 100,00/);
   });
 
   it('item 7: pacote do caso é gravado com mode 0o600, oculta segredos de env e é removido no finally mesmo em falha', async () => {

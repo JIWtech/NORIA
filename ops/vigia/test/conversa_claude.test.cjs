@@ -54,7 +54,8 @@ test('pergunta usa effort low, settings de leitura e sem GEMINI_API_KEY', () => 
     assert.equal(valorDe(chamada.args, '--resume'), 'sess-1');
     assert.equal(chamada.args.includes('--fork-session'), false);
     assert.equal(valorDe(chamada.args, '--max-budget-usd'), '1');
-    assert.equal(valorDe(chamada.args, '--output-format'), 'json');
+    assert.equal(valorDe(chamada.args, '--output-format'), 'stream-json');
+    assert.equal(chamada.args.includes('--verbose'), true);
     assert.equal(valorDe(chamada.args, '--append-system-prompt-file'), path.join(DIR_INVESTIGADOR, 'conversa.md'));
     const esquema = JSON.parse(valorDe(chamada.args, '--json-schema'));
     assert.deepEqual(esquema.required, ['resposta', 'acao']);

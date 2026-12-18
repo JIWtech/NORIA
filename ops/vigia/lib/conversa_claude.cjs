@@ -187,7 +187,8 @@ function montarChamadaConversa({
     '--settings', caminhoSettings,
     '--append-system-prompt-file', ehAjuste ? CAMINHO_INSTRUCOES : CAMINHO_INSTRUCOES_CONVERSA,
     '--max-budget-usd', String(tetoUsd),
-    '--output-format', 'json',
+    // stream-json traz o uso do plano do Claude; no -p ele exige --verbose.
+    '--output-format', 'stream-json', '--verbose',
     '--json-schema', lerEsquemaJson(ehAjuste ? CAMINHO_ESQUEMA : CAMINHO_ESQUEMA_CONVERSA, fsImpl),
     ...ARGS_ISOLAMENTO,
     '--tools', ehAjuste ? FERRAMENTAS_ESCRITA : FERRAMENTAS_LEITURA,

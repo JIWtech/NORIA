@@ -359,8 +359,8 @@ test('falha_publicacao traduz a etapa e não leva o detalhe técnico nem segredo
 
 test('teto_diario mostra gasto, limite e quando volta, e sai inteiro sem os valores', () => {
   const agora = new Date('2026-12-16T18:00:00.000Z');
-  const completo = formatarAviso('teto_diario', { gastoUsd: 20.5, tetoUsd: 20, volta: '2026-12-17T00:00:00.000Z', agora });
-  assert.match(completo, /US\$ 20,50 de US\$ 20,00/);
+  const completo = formatarAviso('teto_diario', { gastoUsd: 20.5, tetoUsd: 20, cotacao: 5, volta: '2026-12-17T00:00:00.000Z', agora });
+  assert.match(completo, /R\$ 102,50 de R\$ 100,00/);
   assert.match(completo, /hoje às 21h/);
   assert.match(formatarAviso('teto_diario'), /quando o dia virar/);
 });

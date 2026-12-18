@@ -3,7 +3,7 @@
 // quem chama o registra no log do serviço. `test/linguagem_humana.test.cjs` confere todos os textos.
 
 const { ocultarSegredos, coletarSegredos, mascarar } = require('./sanitizar.cjs');
-const { descreverMomento, nomeDoCliente, formatarDolar, juntarLista } = require('./linguagem.cjs');
+const { descreverMomento, nomeDoCliente, formatarReal, juntarLista } = require('./linguagem.cjs');
 
 const SEM_ACESSO = '🔑 Perdi o acesso à minha conta do Claude (o login venceu ou acabou o saldo), então não consigo trabalhar. Alguém precisa renovar o acesso no Easypanel. Assim que voltar, eu continuo sozinha.';
 const PROBLEMA_INSTALACAO = '🔧 Estou com um problema na minha própria instalação e não consigo trabalhar. Alguém precisa olhar os registros do vigia no Easypanel: o motivo está lá.';
@@ -128,7 +128,7 @@ const AVISOS = {
   instavel: () => '😕 O Claude está instável faz mais de uma hora e não estou conseguindo investigar os erros. Continuo tentando sozinha.',
   teto_diario: (d) => {
     const gasto = Number.isFinite(d.gastoUsd) && Number.isFinite(d.tetoUsd)
-      ? ` (${formatarDolar(d.gastoUsd)} de ${formatarDolar(d.tetoUsd)})`
+      ? ` (${formatarReal(d.gastoUsd, d.cotacao)} de ${formatarReal(d.tetoUsd, d.cotacao)})`
       : '';
     const quando = volta(d);
     return `⏸️ Já gastei o que podia por hoje investigando erros${gasto}. Volto sozinha ${quando || 'quando o dia virar'}.`;

@@ -2,7 +2,7 @@
 // Validação do relatório do investigador e mensagem do caso para o grupo. Os avisos ficam em avisos.cjs.
 
 const { ocultarSegredos, coletarSegredos, mascarar } = require('./sanitizar.cjs');
-const { descreverMomento, nomeDoCliente, formatarDolar } = require('./linguagem.cjs');
+const { descreverMomento, nomeDoCliente, descreverCusto } = require('./linguagem.cjs');
 const { formatarAviso } = require('./avisos.cjs');
 
 const TIPOS_RELATORIO = new Set(['correcao', 'decisao_negocio', 'sem_acao']);
@@ -184,7 +184,8 @@ function linhasProximoPasso({ relatorio, correcao, limpar }) {
 }
 
 // Mensagem do caso no grupo. A parte técnica (arquivo, função, workflow) fica para quem perguntar na conversa.
-function formatarMensagem({ grupo, relatorio, correcao, custoUsd, pedidoPor, nomes, agora = new Date() } = {}) {
+// `custo` completa o custoUsd: { cotacao, tetoDiaUsd, gastoHojeUsd, plano } (veja descreverCusto).
+function formatarMensagem({ grupo, relatorio, correcao, custoUsd, custo = {}, pedidoPor, nomes, agora = new Date() } = {}) {
   if (!relatorio || typeof relatorio !== 'object') {
     throw new Error('relatorio obrigatório para formatar mensagem');
   }
@@ -206,9 +207,10 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd, pedidoPor, nom
     ...linhaTestes(relatorio, limpar),
   ];
 
+  const linhaCusto = descreverCusto({ ...custo, custoUsd });
   const rodape = [
     ...(ehTextoNaoVazio(pedidoPor) ? [`Ajuste pedido por ${limpar(pedidoPor)}.`] : []),
-    ...(typeof custoUsd === 'number' && Number.isFinite(custoUsd) ? [`Gastei ${formatarDolar(custoUsd)} nessa análise.`] : []),
+    ...(linhaCusto ? [linhaCusto] : []),
     'Quer saber mais, inclusive a parte técnica? É só responder esta mensagem.',
   ];
 

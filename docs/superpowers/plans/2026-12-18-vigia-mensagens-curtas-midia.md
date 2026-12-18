@@ -39,6 +39,10 @@ interno sem versão registrada fica só no log; teste de recuperação que quebr
 
 ## Fase 2 — Custo em reais e quanto do orçamento foi usado
 
+> **Feito em 18/12:** tarefas 4, 5 e 6. A cotação fica em memória do processo (uma busca por dia, nova tentativa
+> em 1 hora se falhar), não no estado. O `stream-json` trouxe o evento de limite no container, com as janelas de 5h
+> e de 7 dias; o rodapé mostra as duas.
+
 **Tarefa 4. Reais com cotação do dia.**
 - `lib/cotacao.cjs` busca uma vez por dia a PTAX do Banco Central (API pública, sem chave) e guarda no estado.
 - Se a busca falhar, usa `NORIA_VIGIA_COTACAO_DOLAR`, com padrão 5,50.

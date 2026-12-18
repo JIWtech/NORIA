@@ -37,6 +37,7 @@ const {
   liberarParaGrupo,
 } = require('./lib/usuario_isolado.cjs');
 const { registrarCommitPendente, problemasNoDiff } = require('./lib/commit_vigia.cjs');
+const { criarCotacaoDolar } = require('./lib/cotacao.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_REF_GIT = /^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/;
@@ -349,6 +350,8 @@ function montarDependencias(env = process.env, opcoes = {}) {
     simuladorDir,
     tetoExecucaoUsd,
     tetoDiaUsd,
+    // Custo em reais nas mensagens: PTAX do Banco Central, uma busca por dia no processo.
+    cotacaoDolar: opcoes.cotacaoDolar || criarCotacaoDolar({ env, aoLog: (msg) => aoLog(ocultarSegredos(msg, segredos)) }),
     atualizarCopiaSimulador: async (tenant) => {
       if (typeof fonteDados.atualizarCopiaDoTenant !== 'function') {
         throw new Error('atualizarCopiaDoTenant indisponível em fonte_dados.cjs');
@@ -549,6 +552,8 @@ function montarDependenciasConversa(env = process.env, opcoes = {}) {
     agora,
     tetoConversaUsd: lerNumeroPositivo(env, 'NORIA_VIGIA_TETO_CONVERSA_USD', TETO_CONVERSA_PADRAO_USD),
     tetoAjusteUsd: base.tetoExecucaoUsd,
+    tetoDiaUsd: base.tetoDiaUsd,
+    cotacaoDolar: base.cotacaoDolar,
     // O modo viaja com a chamada só para escolher o tempo limite: pergunta é curta, ajuste não.
     montarChamadaConversa: (params) => ({
       ...montarChamadaConversa({

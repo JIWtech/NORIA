@@ -53,8 +53,27 @@ function nomeDoCliente(slug, nomes = {}) {
     .join(' ');
 }
 
-function formatarDolar(valor) {
-  return `US$ ${valor.toFixed(2).replace('.', ',')}`;
+// Dólar → real quando a cotação do dia não chegou (lib/cotacao.cjs busca a PTAX).
+const COTACAO_PADRAO = 5.5;
+const FORMATADOR_REAL = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function numeroValido(valor) {
+  return typeof valor === 'number' && Number.isFinite(valor);
+}
+
+function cotacaoOuPadrao(cotacao) {
+  return numeroValido(cotacao) && cotacao > 0 ? cotacao : COTACAO_PADRAO;
+}
+
+// Valor em dólar mostrado em reais: "R$ 2,10".
+function formatarReal(usd, cotacao) {
+  return `R$ ${FORMATADOR_REAL.format(usd * cotacaoOuPadrao(cotacao))}`;
+}
+
+// 0.256 → "26%"; parte pequena (mas não zero) → "menos de 1%".
+function formatarPorcentagem(fracao) {
+  const pct = fracao * 100;
+  return pct > 0 && pct < 0.5 ? 'menos de 1%' : `${Math.round(pct)}%`;
 }
 
 // "A", "A e B", "A, B e C".
@@ -63,4 +82,24 @@ function juntarLista(itens) {
   return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
 }
 
-module.exports = { descreverHora, descreverMomento, nomeDoCliente, formatarDolar, juntarLista };
+// Rodapé de custo de uma análise. Ex.: "Gastei R$ 5,00 nessa análise · 5% do teto do dia (usado hoje: 25%)
+// · plano do Claude: 77% da janela de 5h e 57% da semana." Partes sem dado ficam de fora; sem custo, "".
+function descreverCusto({ custoUsd, cotacao, tetoDiaUsd, gastoHojeUsd, plano } = {}) {
+  if (!numeroValido(custoUsd)) return '';
+  const partes = [`Gastei ${formatarReal(custoUsd, cotacao)} nessa análise`];
+  if (numeroValido(tetoDiaUsd) && tetoDiaUsd > 0) {
+    const hoje = numeroValido(gastoHojeUsd) ? ` (usado hoje: ${formatarPorcentagem(gastoHojeUsd / tetoDiaUsd)})` : '';
+    partes.push(`${formatarPorcentagem(custoUsd / tetoDiaUsd)} do teto do dia${hoje}`);
+  }
+  const janelas = [
+    numeroValido(plano?.cincoHoras) && `${formatarPorcentagem(plano.cincoHoras)} da janela de 5h`,
+    numeroValido(plano?.semana) && `${formatarPorcentagem(plano.semana)} da semana`,
+  ].filter(Boolean);
+  if (janelas.length > 0) partes.push(`plano do Claude: ${juntarLista(janelas)}`);
+  return `${partes.join(' · ')}.`;
+}
+
+module.exports = {
+  descreverHora, descreverMomento, nomeDoCliente, juntarLista,
+  COTACAO_PADRAO, formatarReal, formatarPorcentagem, descreverCusto,
+};

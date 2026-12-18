@@ -9,6 +9,7 @@ const { aceitarRelatorio } = require('./relatorio.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
 const { classificarFalha, lerVoltaDoLimite } = require('./falhas_claude.cjs');
 const { lerUsuarioIsolado, comoUsuarioIsolado, argsMatarGrupo } = require('./usuario_isolado.cjs');
+const { criarFiltroStream } = require('./saida_claude.cjs');
 
 const TIMEOUT_PADRAO_MS = 50 * 60 * 1000;
 const GRACE_KILL_MS = 2000;
@@ -460,8 +461,10 @@ function montarChamada({
     CAMINHO_INSTRUCOES,
     '--max-budget-usd',
     String(tetoUsd),
+    // stream-json traz o evento com o uso do plano do Claude; no -p ele exige --verbose.
     '--output-format',
-    'json',
+    'stream-json',
+    '--verbose',
     '--json-schema',
     esquemaJson,
     ...ARGS_ISOLAMENTO,
@@ -506,6 +509,8 @@ function executarProcesso(
 
     const acumuladorStdout = criarAcumuladorSaida(limiteSaidaBytes);
     const acumuladorStderr = criarAcumuladorSaida(limiteSaidaBytes);
+    // Do stream do Claude fica só o resultado final; o uso do plano sai à parte.
+    const filtroStdout = criarFiltroStream((buf) => acumuladorStdout.adicionar(buf), { limiteLinhaBytes: limiteSaidaBytes });
     let temporizadorForcar = null;
     let finalizado = false;
 
@@ -551,7 +556,7 @@ function executarProcesso(
 
     if (filho.stdout) {
       filho.stdout.on('data', (trecho) => {
-        acumuladorStdout.adicionar(trecho);
+        filtroStdout.adicionar(trecho);
       });
     }
 
@@ -566,12 +571,15 @@ function executarProcesso(
     });
 
     filho.on('close', (codigo) => {
+      filtroStdout.fim();
+      const plano = filtroStdout.plano();
       finalizar(resolve, {
         codigo,
         stdout: acumuladorStdout.texto(),
         stderr: acumuladorStderr.texto(),
         stdoutTruncado: acumuladorStdout.foiTruncado(),
         stderrTruncado: acumuladorStderr.foiTruncado(),
+        ...(plano ? { plano } : {}),
       });
     });
   });
@@ -745,7 +753,10 @@ async function investigar({
       return montarFalha({ textos: [desfecho.erro?.message || String(desfecho.erro)], chamada, agora: agora() });
     }
 
-    return interpretarSaida(desfecho.resultado, chamada, { validar, agora: agora() });
+    const resultado = interpretarSaida(desfecho.resultado, chamada, { validar, agora: agora() });
+    // Uso do plano do Claude no fim desta chamada (aparece no rodapé da mensagem do caso).
+    const plano = desfecho.resultado?.plano;
+    return plano ? { ...resultado, plano } : resultado;
   } finally {
     clearTimeout(temporizador);
     clearTimeout(temporizadorEspera);

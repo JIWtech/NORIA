@@ -47,6 +47,16 @@ function textoDoErro(ctx, erro) {
   return ocultarSegredos(bruto, ctx.segredos).replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
+// Cotação do dólar do dia para mostrar valores em reais; sem ela, quem formata usa o padrão.
+async function lerCotacao(deps) {
+  if (typeof deps?.cotacaoDolar !== 'function') return null;
+  try {
+    return await deps.cotacaoDolar();
+  } catch {
+    return null;
+  }
+}
+
 // Quanto esta análise pode gastar, ou null quando o dia já não comporta uma.
 async function calcularTeto(ctx) {
   const { tetoDiaUsd, tetoExecucaoUsd, margem, limites } = ctx;
@@ -69,6 +79,7 @@ async function calcularTeto(ctx) {
   await ctx.avisar('teto_diario', {
     gastoUsd: gastoHoje,
     tetoUsd: tetoDiaUsd,
+    cotacao: await lerCotacao(ctx.deps),
     volta: episodios.proximaViradaDoTeto(instante),
   });
   return { tetoUsd: null, avisos: 1 };
@@ -298,13 +309,23 @@ function gravarDesfecho(ctx, est, { item, analise, relatorio }) {
 async function concluirCaso(ctx, { item, analise }) {
   const { resultado, branchDivergente } = analise;
   const relatorio = branchDivergente ? { ...resultado.relatorio, precisa_humano: true } : resultado.relatorio;
-  const { correcao, conversaId } = await ctx.atualizar((est) => gravarDesfecho(ctx, est, { item, analise, relatorio }));
+  // O gasto de hoje já inclui esta análise (gravarDesfecho registrou o custo).
+  const { correcao, conversaId, gastoHojeUsd } = await ctx.atualizar((est) => ({
+    ...gravarDesfecho(ctx, est, { item, analise, relatorio }),
+    gastoHojeUsd: ctx.estado.custoDoDia(est, ctx.agora()),
+  }));
 
   const texto = ctx.relatorio.formatarMensagem({
     grupo: item.grupo,
     relatorio,
     correcao,
     custoUsd: Number.isFinite(resultado.custoUsd) ? resultado.custoUsd : null,
+    custo: {
+      cotacao: await lerCotacao(ctx.deps),
+      tetoDiaUsd: ctx.tetoDiaUsd,
+      gastoHojeUsd,
+      plano: resultado.plano ?? null,
+    },
     nomes: ctx.nomesClientes,
     agora: ctx.agora(),
   });
@@ -322,4 +343,7 @@ async function concluirCaso(ctx, { item, analise }) {
   return 1;
 }
 
-module.exports = { deveCriarCorrecao, mensagemDoCommit, normalizarWorkflows, nomeDoAlvo, calcularTeto, analisarCaso, registrarFalha, concluirCaso };
+module.exports = {
+  deveCriarCorrecao, mensagemDoCommit, normalizarWorkflows, nomeDoAlvo, calcularTeto, analisarCaso, registrarFalha, concluirCaso,
+  lerCotacao,
+};

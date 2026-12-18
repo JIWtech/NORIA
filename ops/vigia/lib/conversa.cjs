@@ -13,7 +13,9 @@ const {
 const { ocultarSegredos } = require('./sanitizar.cjs');
 const { validarRespostaConversa } = require('./conversa_claude.cjs');
 const { criarExecucaoConversa } = require('./execucao_conversa.cjs');
-const { deveCriarCorrecao: deveCriarCorrecaoPadrao, normalizarWorkflows, mensagemDoCommit } = require('./caso.cjs');
+const {
+  deveCriarCorrecao: deveCriarCorrecaoPadrao, normalizarWorkflows, mensagemDoCommit, lerCotacao,
+} = require('./caso.cjs');
 const { abrirMensagem, fecharMensagens } = require('./mensagens_abertas.cjs');
 const { nomeDoCliente } = require('./linguagem.cjs');
 const { motivoDoErro } = require('./falhas_claude.cjs');
@@ -311,7 +313,7 @@ function criarConversador(deps) {
   }
 
   // Confere o que o ajuste produziu e manda o código novo. Devolve true só quando a correção foi trocada.
-  async function entregarAjuste(id, conversa, pedido, { relatorio, custoUsd }) {
+  async function entregarAjuste(id, conversa, pedido, { relatorio, custoUsd, plano }) {
     const { codigo } = conversa;
     const atual = lerCorrecao(codigo);
     // Outra correção do mesmo workflow foi publicada durante o ajuste: nada de correção nova.
@@ -354,8 +356,15 @@ function criarConversador(deps) {
       await enviar(TEXTO_DESATUALIZADA, { conversaId: id });
       return false;
     }
+    // O custo do ajuste já foi gravado no estado pela execução da conversa.
+    const custo = {
+      cotacao: await lerCotacao(deps),
+      tetoDiaUsd: deps.tetoDiaUsd ?? null,
+      gastoHojeUsd: est.custoDoDia(lerEstado(), agora()),
+      plano: plano ?? null,
+    };
     await enviar(formatarMensagem({
-      relatorio, correcao: nova, custoUsd, pedidoPor: pedido.autorNome, nomes: nomesClientes(), agora: agora(),
+      relatorio, correcao: nova, custoUsd, custo, pedidoPor: pedido.autorNome, nomes: nomesClientes(), agora: agora(),
     }), { conversaId: id });
     return true;
   }
