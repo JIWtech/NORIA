@@ -28,6 +28,7 @@ const { sincronizarNoAr, workflowDoTenant } = require('./lib/sincronizacao.cjs')
 const { criarClienteN8nLeitura } = require('./arranque_marcas.cjs');
 const { rodarPadrao } = require('./lib/publicacao.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
+const { horariosDoGrupo } = require('./lib/hora_brasilia.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_REF_GIT = /^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/;
@@ -393,13 +394,15 @@ function montarDependencias(env = process.env, opcoes = {}) {
             ? montarFichaComSeguranca(montarFicha, repoDir, tenant, marcas, aoLog, segredos)
             : null;
 
+      const horarios = horariosDoGrupo(grupo);
       const pacote = {
         tenant,
         infraestrutura: Boolean(infraestrutura),
         assinatura: ocultarSegredos(grupo.assinatura, segredos),
         ocorrencias: grupo.ocorrencias,
         ultimo: grupo.ultimo instanceof Date ? grupo.ultimo.toISOString() : grupo.ultimo,
-        exemplos: sanitizarValorPacote(grupo.exemplos || [], segredos),
+        ultimoBrasilia: horarios.ultimoBrasilia,
+        exemplos: sanitizarValorPacote(horarios.exemplos, segredos),
         branch,
         base,
         marcas: marcas || {},

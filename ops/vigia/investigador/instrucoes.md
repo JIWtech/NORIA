@@ -47,7 +47,7 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 
 ## Ciclo de investigação (modelo de 04/12)
 
-1. **Triagem:** leia o pacote do caso — que já inclui o mapa de marcas `no-ar/*` e o branch atual da worktree — e separe erro técnico real de decisão de negócio ou falha transitória.
+1. **Triagem:** leia o pacote do caso — que já inclui o mapa de marcas `no-ar/*` e o branch atual da worktree — e separe erro técnico real de decisão de negócio ou falha transitória. Datas e horas: `ultimo` e `quando` estão em UTC; para falar com a equipe use sempre `ultimoBrasilia` e `quandoBrasilia` (horário de Brasília), sem converter de novo.
 2. **Reprodução:** reproduza o turno no simulador usando a cópia já atualizada pelo vigia:
    `node scripts/simulador/simular_tenant.cjs --tenant <slug> --sem-atualizar`
    Respeite `SIM_MAX_CHAMADAS` do ambiente e rode uma simulação por vez.
