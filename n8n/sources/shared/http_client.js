@@ -96,6 +96,7 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
         const completedLease = lease;
         await releaseGeminiConcurrencySlot(completedLease, 'success');
         recordGeminiSuccess(completedLease);
+        recordGeminiUsage(metadata, response?.usageMetadata);
         lease = null;
       }
       return response;

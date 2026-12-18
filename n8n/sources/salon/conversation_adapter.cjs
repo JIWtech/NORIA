@@ -21,7 +21,25 @@ function createSalonHelpers(helpers, input, env, profile) {
     ? 'ou trata a pessoa atendida no masculino (o atendimento é no feminino: “querida”, “linda”, “maravilhosa” e “cliente” com artigo feminino estão corretos).'
     : 'ou trata a pessoa atendida no feminino ou no masculino sem que ela tenha se identificado (como “querida”, “linda”, “tranquila” ou “cliente” com artigo feminino ao falar de quem escreve).';
 
-  const request = helpers.httpRequest.bind(helpers);
+  const rawRequest = helpers.httpRequest.bind(helpers);
+  // Consumo de cada chamada ao Gemini deste turno (redator, revisor e checagens), só números. O motor lê com
+  // takeGeminiUsage e grava no fim do nó (flushGeminiUsage); ele não conta por conta própria, para nada entrar em dobro.
+  let usageCalls = [];
+  const request = async options => {
+    const response = await rawRequest(options);
+    const usage = response?.usageMetadata;
+    const model = (/\/models\/([^:/?]+):generateContent/.exec(String(options?.url || '')) || [])[1];
+    if (model && Number(usage?.promptTokenCount) > 0 && usageCalls.length < 100) {
+      const instruction = String(options.body?.system_instruction?.parts?.[0]?.text || '');
+      usageCalls.push({ model,
+        operation: instruction.startsWith('Valide a resposta do salão') ? 'salon_review'
+          : instruction.includes('REGRAS OPERACIONAIS CURTAS') ? 'salon_reply'
+            : (options.body?.contents || []).some(content => content?.parts?.some(part => part?.inlineData)) ? 'gemini_media' : 'salon_check',
+        input_tokens: Number(usage.promptTokenCount), cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+        output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) });
+    }
+    return response;
+  };
   // Prazo das revisões deste turno. O revisor com review_model (Flash) pensa antes de responder e, em mensagens complexas,
   // passava dos 25 s: o turno inteiro falhava e a fila refazia tudo depois de 30 s, 60 s (2 a 4 min em 02/12/2026).
   // O teto é o limite do n8n, não a concessão da fila: o nó de código é encerrado aos 60 s ("Task execution timed out
@@ -1506,6 +1524,7 @@ function createSalonHelpers(helpers, input, env, profile) {
   return new Proxy(helpers, {
     get(target, key) {
       if (key === 'httpRequest') return httpRequest;
+      if (key === 'takeGeminiUsage') return () => { const calls = usageCalls; usageCalls = []; return calls; };
       if (key === 'salonAdapterDiagnostics') return diagnostics;
       if (key === 'salonCreationFollowUp') return () => { const text = creationFollowUp; creationFollowUp = ''; return text; };
       if (key === 'setGeminiExtraReservation') return fn => { reserveExtraGeminiCall = typeof fn === 'function' ? fn : null; };

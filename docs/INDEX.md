@@ -111,6 +111,7 @@ Antes de uma publicação autorizada, confira no n8n os IDs e as versões ativas
 | 03/12 | [I&C Salon: revisor, agendamentos e varredura dos tenants](operations/correcoes/ic_salon_revisor_agenda_e_varredura_2026-12-03.md) |
 | 04/12 | [Roteador: comandos do painel e card de horário](operations/correcoes/roteador_comandos_painel_2026-12-04.md) |
 | 16/12 | [JOYERÍA: indignação, pedido genérico e promessas falsas](operations/correcoes/joyeria_atendimento_2026-12-16.md) |
+| 18/12 | [Custo do Gemini por tenant](operations/custo_gemini_por_tenant_2026-12-18.md) |
 
 ## Histórico
 

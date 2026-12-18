@@ -100,6 +100,7 @@ function criarRpcs({ banco, tenant, registro }) {
     magia_turn_lifecycle_status: () => ({ ready: true, contract: CONTRATO_FILA }),
     magia_gemini_reserve: () => ({ allowed: true }),
     magia_gemini_release: () => ({ released: true }),
+    magia_record_ai_usage: (corpo) => { (registro.consumo ||= []).push(...(corpo.p_calls || [])); return null; },
     magia_turn_suppression_status: () => ({ contract: CONTRATO_FILA, evidence: {} }),
     magia_contact_exclusion_status: () => ({ blocked: false, reason: 'simulador' }),
     magia_commit_turn: () => ({ committed: true, contract: CONTRATO_FILA }),
@@ -272,6 +273,8 @@ function relatorio(textos, r) {
     linhas.push('  [pedido] ' + p.status + ' | ' + p.title + ' | início ' + p.starts_at + (p.metadata?.first_visit ? ' | primeira vez=' + p.metadata.first_visit : '')
       + (p.metadata?.request_version ? ' | versão ' + p.metadata.request_version : ''));
   }
+  for (const c of r.registro.consumo || []) linhas.push('  [consumo] ' + c.operation + ' | ' + c.model + ' | entrada ' + c.input_tokens
+    + ' (cache ' + c.cached_tokens + ') | saída ' + c.output_tokens);
   if (r.registro.bloqueadas.length) linhas.push('  [bloqueadas] ' + [...new Set(r.registro.bloqueadas)].join(', '));
   return linhas;
 }

@@ -316,6 +316,13 @@ async function reviewOptOut(review, leaseToken, apiKey) {
       throw error;
     }
     await releaseGemini(quota.lease, 'success');
+    // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
+    const usage = body?.usageMetadata;
+    if (Number(usage?.promptTokenCount) > 0) {
+      await rpc('magia_record_ai_usage', { p_tenant: review.tenant_id, p_calls: [{ model, operation: 'broadcast_opt_out',
+        input_tokens: Number(usage.promptTokenCount), cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+        output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) }] }).catch(() => null);
+    }
     const candidate = body?.candidates?.[0];
     if (!candidate || candidate.finishReason !== 'STOP') { await finish('deferred', { reason: 'gemini_incomplete' }); return 'deferred'; }
     let value;

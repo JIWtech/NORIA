@@ -182,6 +182,17 @@ async function main(helpers) {
       && expected.every((key) => suggested.includes(key));
   }
 
+  // Custo do Gemini por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
+  async function recordAiUsage(tenant, model, operation, response) {
+    const usage = response?.usageMetadata;
+    if (!(Number(usage?.promptTokenCount) > 0)) return;
+    await httpJson('POST', supabaseConfig().supabaseUrl + '/rest/v1/rpc/magia_record_ai_usage', serviceHeaders(), {
+      p_tenant: tenant.id, p_calls: [{ model, operation, input_tokens: Number(usage.promptTokenCount),
+        cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+        output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) }],
+    }).catch(() => null);
+  }
+
   async function suggestKanbanFlowOrder(tenant, payload) {
     const columns = await loadKanbanColumns(tenant.id, required(payload.boardId, 'payload.boardId'));
     if (!columns.length) throw new Error('Kanban sem colunas configuradas');
@@ -197,6 +208,7 @@ async function main(helpers) {
       'Content-Type': 'application/json',
       'x-goog-api-key': env('GEMINI_API_KEY'),
     }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 500, responseMimeType: 'application/json' } });
+    await recordAiUsage(tenant, model, 'kanban_order', body);
     const text = body?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
     if (!text) throw new Error('Gemini sem proposta de fluxo');
     let proposal;
@@ -416,6 +428,7 @@ function flyerDelivery(flyer, supabaseUrl) {
       { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       // Modelos com raciocínio gastam parte do limite pensando: 600 cortava a resposta (MAX_TOKENS) e a mensagem caía no modelo fixo.
       { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json', responseSchema: schema } });
+    await recordAiUsage(tenant, model, 'appointment_message', generated);
     const raw = generated?.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('').trim();
     let value;
     try { value = JSON.parse(raw || ''); } catch (error) { throw new Error('Gemini nao devolveu mensagem estruturada'); }
@@ -747,6 +760,7 @@ function flyerDelivery(flyer, supabaseUrl) {
     const generated = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 400 } });
+    await recordAiUsage(tenant, model, 'cancellation_notice', generated);
     const text = generated?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
     if (!text) throw new Error('Gemini nao gerou mensagem de cancelamento');
     const claim = { ...metadata, cancellation_notice_state: 'sending', cancellation_notice_command: commandId, cancellation_notice_echo_text: text,

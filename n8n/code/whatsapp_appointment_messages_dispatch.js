@@ -296,6 +296,13 @@ async function writeMessage(job, input) {
     throw new GenerationError('gemini:' + (status ? 'http_' + status : 'request_failed'));
   }
   await releaseGemini(lease, 'success');
+  // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
+  if (Number(body?.usageMetadata?.promptTokenCount) > 0) {
+    const usage = body.usageMetadata;
+    await rpc('magia_record_ai_usage', { p_tenant: job.tenant_id, p_calls: [{ model, operation: 'appointment_message',
+      input_tokens: Number(usage.promptTokenCount), cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+      output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) }] }).catch(() => null);
+  }
   const candidate = body?.candidates?.[0];
   if (!candidate || candidate.finishReason !== 'STOP') {
     throw new GenerationError('gemini:finish_' + String(candidate?.finishReason || 'none').replace(/[^A-Z_]/gi, '').slice(0, 40));

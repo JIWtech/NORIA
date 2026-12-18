@@ -236,6 +236,13 @@ async function generate(job, settings, history) {
     throw error;
   }
   await releaseGeminiFollowUp(geminiLease, 'success');
+  // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
+  if (Number(body?.usageMetadata?.promptTokenCount) > 0) {
+    const usage = body.usageMetadata;
+    await rpc('magia_record_ai_usage', { p_tenant: job.tenant_id, p_calls: [{ model, operation: 'follow_up',
+      input_tokens: Number(usage.promptTokenCount), cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+      output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) }] }).catch(() => null);
+  }
   const candidate = body?.candidates?.[0];
   if (!candidate || candidate.finishReason !== 'STOP') throw new Error('Gemini nao concluiu o follow-up');
   const text = candidate.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('') || '';

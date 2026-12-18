@@ -1,6 +1,7 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cota diária do Gemini por tenant: limite configurado, portão de uso
-// do turno e os marcadores legados (inertes). Usa settingsFor, env e geminiTenantUsageSnapshot.
+// do turno, os marcadores legados (inertes) e o registro do consumo. Lê do motor: helpers e inputJson; usa settingsFor, env,
+// geminiTenantUsageSnapshot e o módulo supabase_rest.
 function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
   const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
@@ -67,4 +68,26 @@ function markUsage() {
 function markGeminiPhysicalUsage() {
   // Physical attempts are counted durably by magia_gemini_reserve during
   // acquisition; workflow static data is no longer a budget source.
+}
+
+// Consumo do Gemini nesta execução do nó, para o custo por tenant (ai_usage_by_model). Só números: nenhum texto da conversa.
+const geminiUsageCalls = [];
+function recordGeminiUsage(metadata = {}, usage = {}) {
+  const input = Number(usage?.promptTokenCount);
+  if (!(input > 0) || geminiUsageCalls.length >= 100) return;
+  geminiUsageCalls.push({ model: metadata.model, operation: metadata.operation, input_tokens: input,
+    cached_tokens: Number(usage.cachedContentTokenCount) || 0,
+    // O raciocínio é cobrado como saída.
+    output_tokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0) });
+}
+
+// Grava uma vez, no fim do nó. Falha aqui (inclusive a migração ainda não aplicada) nunca afeta o atendimento.
+async function flushGeminiUsage() {
+  try {
+    // No motor de salão, o adaptador vê todas as chamadas (revisor e checagens inclusive) e é ele quem conta.
+    const calls = typeof helpers.takeGeminiUsage === 'function' ? helpers.takeGeminiUsage() : geminiUsageCalls.splice(0);
+    if (!calls.length || !inputJson.tenant_id) return;
+    await helpers.httpRequest({ method: 'POST', url: supabaseUrl('/rest/v1/rpc/magia_record_ai_usage'), headers: supabaseHeaders(),
+      body: { p_tenant: inputJson.tenant_id, p_calls: calls }, json: true, timeout: 2500 });
+  } catch (_) { /* o consumo é só medição */ }
 }
