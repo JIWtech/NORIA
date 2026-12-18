@@ -53,7 +53,25 @@ A ideia era pôr a parte fixa do prompt do redator no começo, para o Gemini cob
   em 1 teste. A amostra é pequena e não prova a causa, mas não havia ganho que justificasse o risco.
 - O prompt ficou como estava. `cached_tokens` continua sendo gravado: se o Google passar a aplicar o desconto, aparece ali.
 
+## Revisor da Arte Bronze no 3.5 Flash-Lite
+
+Aplicado em produção em 18/12/2026, 23:47 UTC, a pedido do João (`clients/arte_bronze/23_revisor_flash_lite.sql`). O revisor
+era 82% do custo da loja. O `gemini-3.5-flash` não economiza: o Google o redireciona para o `gemini-3.6-flash`.
+
+| Simulador, Gemini real, raciocínio médio | 3.6 Flash | 3.5 Flash-Lite |
+| --- | --- | --- |
+| Rascunhos errados barrados | 13 de 13 | 13 de 13 |
+| Tempo médio por revisão | 11,5 s | 5,1 s |
+| Custo por revisão (dezembro / janeiro) | US$ 0,0139 / 0,0278 | US$ 0,0074 / 0,0074 |
+
+Pontos fracos vistos no Flash-Lite: escreveu preço errado do combo em uma correção (a checagem de preço barrou, e a resposta
+saiu sem o preço e o vídeo); aceitou `primeira_vez=sim` sem a cliente ter dito; e aprovou uma vez "opção segura" para gestante,
+que barrou no teste seguinte. Nos dois modelos, o revisor não recebe os preços do catálogo e pode escrever que "a equipe
+confirma" um valor cadastrado (Combo Chora Boy Express).
+
 ## Rollback
+
+- Revisor da Arte Bronze: `clients/arte_bronze/23_revisor_flash_lite_rollback.sql`.
 
 - Workflows: reativar a versão anterior da tabela acima, ou `publicar_nos_montados.cjs rollback`.
 - Banco: `supabase/migrations_pending_review/ai_usage_cost_by_tenant_v1_rollback.sql` (apaga o histórico de consumo).
