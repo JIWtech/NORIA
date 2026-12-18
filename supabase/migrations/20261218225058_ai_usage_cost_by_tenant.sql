@@ -8,7 +8,8 @@
 -- Preços conferidos em 18/12/2026 em https://aistudio.google.com/docs/pricing. O gemini-3.5-flash não está na página.
 -- ai_usage_daily (vazia) não serve: é única por (tenant, dia, provider) e não separa modelo nem cache.
 -- Acesso: só service_role. É custo interno da NORIA, então nem o dono do tenant lê pelo painel.
--- Rollback: ai_usage_cost_by_tenant_v1_rollback.sql. O motor ignora a falta da função: pode ser publicado antes ou depois.
+-- Rollback: migrations_pending_review/ai_usage_cost_by_tenant_v1_rollback.sql. O motor ignora a falta da função.
+-- Aplicada na produção em 18/12/2026 (versão 20261218225058).
 
 create table public.ai_usage_by_model (
   tenant_id uuid not null references public.tenants(id) on delete cascade,

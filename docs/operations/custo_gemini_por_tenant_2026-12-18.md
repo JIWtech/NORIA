@@ -1,6 +1,20 @@
 # Custo do Gemini por tenant (18/12/2026)
 
-Estado: código pronto no `dev`; migração **não aplicada** e workflows **não publicados**.
+Estado: **no ar desde 18/12/2026, 22:50 UTC (19:50 em São Paulo)**, com autorização do João. Migração `20261218225058`.
+
+Publicação: em cada nó entrou só o registro de consumo, montado sobre o que estava no ar
+(`montar_correcao_sobre_publicado.cjs` e `publicar_nos_montados.cjs`). I&C e Rharo continuam com o motor de 09/12 mais esse
+registro: as outras mudanças do `dev` para eles seguem não publicadas.
+
+| Workflow | Versão anterior | Versão no ar |
+| --- | --- | --- |
+| Rharo `dH6kDxJtiAIKjK0r` | `8a3f63a3` | `8f5f9121` |
+| I&C Salon `yxdKP0PeskDMUFSo` | `8d0a9f2e` | `7bb95da9` |
+| Arte Bronze `s8PSiFqzw3mMfrjG` | `859f39d8` | `dbe188d2` |
+| Motor compartilhado `mlKNPv862H2g3Gap` | `bcdb7369` | `e87fefa5` |
+| Roteador `3N5oN6sxtir9lFrA` (4 nós) | `92c95dc9` | `9068733c` |
+
+Backups e recibos: `.local/deploy_backups/2026-12-18T22-50-*` no checkout principal.
 
 ## O que muda
 
@@ -41,5 +55,5 @@ A ideia era pôr a parte fixa do prompt do redator no começo, para o Gemini cob
 
 ## Rollback
 
-- Workflows: republicar a versão anterior.
+- Workflows: reativar a versão anterior da tabela acima, ou `publicar_nos_montados.cjs rollback`.
 - Banco: `supabase/migrations_pending_review/ai_usage_cost_by_tenant_v1_rollback.sql` (apaga o histórico de consumo).

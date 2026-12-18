@@ -86,7 +86,7 @@ async function database() {
     create table public.tenants(id uuid primary key, slug text, name text);
     grant select on public.tenants to service_role;
     insert into public.tenants values ('${A}','a','A'),('${B}','b','B');`);
-  await db.exec(read('supabase/migrations_pending_review/ai_usage_cost_by_tenant_v1.sql'));
+  await db.exec(read('supabase/migrations/20261218225058_ai_usage_cost_by_tenant.sql'));
   return db;
 }
 const call = (model, input, cached, output, operation = 'op') => ({ model, operation, input_tokens: input, cached_tokens: cached, output_tokens: output });
