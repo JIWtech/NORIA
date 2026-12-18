@@ -317,9 +317,20 @@ function extrairCodigoEvento(aiError, aiProvider) {
   return null;
 }
 
+const ROTA_SUPRESSAO = '/rest/v1/rpc/magia_turn_suppression_status';
+
+// Erros que o próprio sistema já resolve: a fila vai tentar o turno de novo (se as tentativas
+// acabarem, ele cai em revisão e aparece pela fila), ou um atendente assumiu a conversa e o banco
+// recusou a IA com HTTP 400 na checagem de supressão — a IA ficar calada é o comportamento certo.
+function ehErroJaResolvido(row) {
+  if (String(row?.retry_queued) === 'true') return true;
+  return row?.rota_falha === ROTA_SUPRESSAO
+    && String(row?.ai_error || '').trim() === 'Request failed with status code 400';
+}
+
 function mapearEvento(row, desdeMs, slugPorTenantId) {
   const codigo = extrairCodigoEvento(row?.ai_error, row?.ai_provider);
-  if (!codigo) return null;
+  if (!codigo || ehErroJaResolvido(row)) return null;
 
   const quando = extrairDataOpcional(row?.created_at);
   if (!quando || quando.getTime() <= desdeMs) return null;
@@ -395,6 +406,28 @@ function mapearExecucaoN8n(exec, desdeMs) {
   return ocorrencia;
 }
 
+// Falha de rede/DNS (mensagens do n8n e códigos do Node). Um tropeço isolado se resolve na próxima
+// execução; só vale olhar quando várias caem na mesma rodada, e aí como um caso único.
+const PADRAO_REDE_INSTAVEL = new RegExp([
+  'EAI_AGAIN', 'ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNABORTED', 'EPIPE', 'socket hang up',
+  'DNS server returned an error', 'connection to the server was closed unexpectedly',
+  'service refused the connection', 'connection timed out',
+].join('|'), 'i');
+const MIN_FALHAS_REDE_PARA_CASO = 3;
+const ASSINATURA_REDE_INSTAVEL = 'n8n:rede_instavel';
+
+function ehFalhaDeRede(ocorrencia) {
+  return ocorrencia.origem === 'n8n' && PADRAO_REDE_INSTAVEL.test(String(ocorrencia.detalhe?.message || ''));
+}
+
+// Tira os tropeços de rede isolados; três ou mais na rodada viram um caso só de rede instável.
+function tratarFalhasDeRede(ocorrencias) {
+  const deRede = ocorrencias.filter(ehFalhaDeRede);
+  const demais = ocorrencias.filter((oc) => !ehFalhaDeRede(oc));
+  if (deRede.length < MIN_FALHAS_REDE_PARA_CASO) return demais;
+  return [...demais, ...deRede.map((oc) => ({ ...oc, assinatura: ASSINATURA_REDE_INSTAVEL }))];
+}
+
 /**
  * Calcula se alguma fonte truncou e a marca d'água segura (menor último instante entre fontes truncadas).
  */
@@ -445,7 +478,8 @@ async function coletarErros({ supabase, n8n, desde }) {
 
   const filtroOrEventos = encodeURIComponent(FILTRO_EVENTOS_ERRO);
   const queryEventos = [
-    'select=id,tenant_id,tenant_slug,external_conversation_id,created_at,ai_provider,ai_error,message_text',
+    'select=id,tenant_id,tenant_slug,external_conversation_id,created_at,ai_provider,ai_error,message_text,'
+      + 'retry_queued:raw_payload->>retry_queued,rota_falha:raw_payload->http_failure->>route',
     `created_at=gt.${desdeIsoCodificado}`,
     `or=${filtroOrEventos}`,
     'order=created_at.asc',
@@ -488,7 +522,9 @@ async function coletarErros({ supabase, n8n, desde }) {
     if (oc) ocorrencias.push(oc);
   }
 
-  return { ocorrencias, truncado, ateQuando, nomes: construirNomesClientes(tenantsBrutos) };
+  return {
+    ocorrencias: tratarFalhasDeRede(ocorrencias), truncado, ateQuando, nomes: construirNomesClientes(tenantsBrutos),
+  };
 }
 
 /**
