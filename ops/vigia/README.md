@@ -82,7 +82,7 @@ Configure dois mounts persistentes no serviço:
 | `NORIA_VIGIA_COTACAO_DOLAR` | Não | `5,50` | Cotação usada para mostrar custos em reais quando a PTAX do Banco Central (buscada uma vez por dia, sem chave) não responde. Aceita `5,10` ou `5.10`. |
 | `NORIA_VIGIA_TETO_CONVERSA_USD` | Não | `1` | Teto de custo (USD) de cada resposta da conversa. Um ajuste de código usa o teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. |
 | `NORIA_VIGIA_MAX_CLAUDE` | Não | `2` | Máximo de processos `claude` ao mesmo tempo, somando investigações, perguntas e ajustes. Perguntas passam na frente na fila. |
-| `SIM_MAX_CHAMADAS` | Não | `5` | Máximo de chamadas ao Gemini real por simulação do investigador. |
+| `SIM_MAX_CHAMADAS` | Não | `5` | Máximo de chamadas ao Gemini real por simulação do investigador. O Gemini real só roda para validar uma correção do Claude; a reprodução usa `SIM_SECO=1` e os casos sem correção não gastam o Gemini. |
 | `NORIA_VIGIA_TIMEOUT_MS` | Não | `3000000` | Tempo limite por investigação em ms (padrão: 50 min). |
 | `NORIA_VIGIA_HOME` | Não | `/dados/vigia` | Diretório persistente do estado local (`estado.json` e travas); fora do contêiner, padrão `~/.noria-vigia`. Leitura negada no sandbox do investigador. |
 | `NORIA_VIGIA_REPO` | Não | `/dados/repo` | Clone persistente do repositório NORIA. Também usado para bloquear leitura de `<repoDir>/.local/**` pelo investigador. |

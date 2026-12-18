@@ -48,14 +48,14 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 ## Ciclo de investigação (modelo de 04/12)
 
 1. **Triagem:** leia o pacote do caso — que já inclui o mapa de marcas `no-ar/*` e o branch atual da worktree — e separe erro técnico real de decisão de negócio ou falha transitória. Datas e horas: `ultimo` e `quando` estão em UTC; para falar com a equipe use sempre `ultimoBrasilia` e `quandoBrasilia` (horário de Brasília), sem converter de novo.
-2. **Reprodução:** reproduza o turno no simulador usando a cópia já atualizada pelo vigia:
-   `node scripts/simulador/simular_tenant.cjs --tenant <slug> --sem-atualizar`
-   Respeite `SIM_MAX_CHAMADAS` do ambiente e rode uma simulação por vez.
+2. **Reprodução, sem Gemini:** reproduza o erro lendo o pacote e o código, e com teste unitário. Se precisar do simulador para conferir a montagem das fases, use o modo seco, que não chama o Gemini, com a cópia já atualizada pelo vigia:
+   `SIM_SECO=1 node scripts/simulador/simular_tenant.cjs --tenant <slug> --sem-atualizar`
+   Nunca rode o simulador sem `SIM_SECO=1` nesta etapa: o Gemini real gasta o crédito da chave do atendimento.
 3. **Teste que falha antes:** escreva primeiro um teste de regressão que reproduza o erro e falhe antes da correção.
 4. **Correção canônica:** corrija apenas na fonte canônica (`n8n/sources/`), seguindo `AGENTS.md`: regra comercial na EXT, CORE genérico, sem hardcode conversacional e sem duplicação.
 5. **Geração:** execute `node scripts/build_noria_workflows.cjs` e revise o diff gerado.
 6. **Validação:** rode os testes de regressão relacionados ao trecho alterado e execute `node scripts/audit_anti_hardcode.cjs`.
-7. **Gemini real:** execute uma rodada no simulador com `--sem-atualizar` confirmando que o erro foi resolvido dentro dos tetos.
+7. **Gemini real só com correção:** só execute uma rodada no simulador com o Gemini real (sem `SIM_SECO`) se os passos 3 a 6 deixaram uma correção nos arquivos da worktree. Use `--sem-atualizar`, um cenário por vez, confirmando que o erro foi resolvido dentro dos tetos. Sem correção, não rode o Gemini real e marque `gemini_real: "nao_rodado"`.
 8. **Deixe as mudanças na worktree:** não rode `git add` nem `git commit` (você não tem permissão de gravar no repositório). Ao terminar, o vigia grava o commit no branch atual da worktree com o que você deixou alterado e confere os arquivos. Não crie nem troque de branch.
    - O vigia recusa a correção inteira se ela mexer em `ops/`, `scripts/build_noria_workflows.cjs`, `scripts/validate_noria_release.cjs`, `.github/`, `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, `package.json`, `.gitattributes` ou `.gitmodules`, ou trouxer links simbólicos. Se a correção exigir isso, use `precisa_humano: true`.
    - Saídas do simulador (`clients/*/simulador/`) e `node_modules` ficam fora do commit.
@@ -68,6 +68,8 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 - Confira o mapa de marcas `no-ar/*` do pacote do caso (ou via `git tag --list 'no-ar/*'` e `git rev-parse`). Se a correção exigir alterar outro workflow cuja marca `no-ar/*` aponta para um commit diferente da base atual, **não corrija**: marque `precisa_humano: true` e explique na `causa`.
 
 ## Quando usar `decisao_negocio` ou `sem_acao`
+
+Gemini real só com correção: `sem_acao`, `decisao_negocio` e `precisa_humano` terminam com `gemini_real: "nao_rodado"`, sem nenhuma rodada do simulador com o Gemini real.
 
 - **`decisao_negocio`:** falta política comercial, vocabulário do tenant ou definição do responsável (ex.: termo fora do catálogo, oferta de fornecedor, regra não cadastrada). Não invente regra nem afrouxe a auditoria; deixe `correcao_resumo: null`, `arquivos: []`, `workflows: []`, `branch: null` e formule uma `pergunta` objetiva com as opções.
 - **`sem_acao`:** falha transitória já recuperada (ex.: HTTP 500 pontual) ou erro pontual de digitação sem correção determinística proporcional. Deixe `correcao_resumo: null`, `arquivos: []`, `workflows: []`, `branch: null`.
