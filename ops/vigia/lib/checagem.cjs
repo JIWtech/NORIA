@@ -397,10 +397,13 @@ async function guardarNomesClientes(ctx, nomes) {
 }
 
 // Sem marca não dá para saber o que está no ar: avisa uma vez por dia e segue para o próximo caso.
+// Workflow interno (sem cliente) sem marca não é um molde do gerador; a equipe não tem o que
+// registrar, então o caso só fica no log, sem mensagem no grupo.
 async function avisarSemMarca(ctx, { item, workflowId }) {
   ctx.aoLog(workflowId
     ? `[vigia] marca no-ar/${workflowId} não encontrada no repositório; caso ${item.assinatura} espera.`
     : `[vigia] nenhuma marca no-ar/* com data válida para o caso ${item.assinatura}.`);
+  if (workflowId && !item.tenant) return 0;
   const chave = `sem_marca:${workflowId || 'geral'}`;
   const avisar = await ctx.atualizar((est) => episodios.podeAvisar(est, chave, ctx.agora()));
   if (!avisar) return 0;

@@ -1283,7 +1283,7 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
     assert.equal(estadoReal.listarAssinaturasPendentes(salvo).length, 2);
   });
 
-  it('item 2: erro n8n com workflowId sem marca no-ar/<id> não cai em HEAD, avisa e segue para o próximo', async () => {
+  it('item 2: erro n8n com workflowId sem marca no-ar/<id> não cai em HEAD, fica só no log e segue para o próximo', async () => {
     const ocSemMarca = {
       origem: 'n8n',
       tenant: null,
@@ -1316,13 +1316,35 @@ describe('rodada de correções R2-A (vigia e estado com módulos reais)', () =>
 
     const res = await executarChecagem(ctx.deps);
 
-    assert.deepEqual(res, { investigados: 1, novos: 2, avisos: 1 });
+    assert.deepEqual(res, { investigados: 1, novos: 2, avisos: 0 });
     assert.equal(ctx.worktreesCriadas.length, 1);
     assert.equal(ctx.worktreesCriadas[0].tenant, 'clinica_nubia_oficial');
     assert.equal(ctx.worktreesCriadas[0].base, 'aaaa1111');
-    // O grupo sabe que falta a versão; o nome do workflow fica no log.
-    assert.match(ctx.mensagens[0].texto, /não sei qual versão está no ar/);
+    // Workflow interno sem versão registrada: a equipe não tem o que fazer, então só o log registra.
+    assert.equal(ctx.mensagens.some((m) => /não sei qual versão está no ar/.test(m.texto)), false);
     assert.equal(ctx.logs.some((linha) => /wf_inexistente/.test(linha)), true);
+  });
+
+  it('item 2b: erro de cliente sem marca continua avisando o grupo', async () => {
+    const ocCliente = {
+      origem: 'evento',
+      tenant: 'clinica_nubia_oficial',
+      assinatura: 'clinica_nubia_oficial:erro_x',
+      quando: new Date('2026-12-11T14:01:00.000Z'),
+      detalhe: { ai_error: 'erro_x' },
+    };
+    const ctx = criarDepsIntegracao({
+      coleta: {
+        coletarErros: async () => ({ ocorrencias: [ocCliente], truncado: false, ateQuando: null }),
+        agruparPorAssinatura: coletaReal.agruparPorAssinatura,
+      },
+      resolverBase: async () => null,
+    });
+
+    const res = await executarChecagem(ctx.deps);
+
+    assert.equal(res.avisos, 1);
+    assert.match(ctx.mensagens[0].texto, /não sei qual versão está no ar/);
   });
 
   it('item 3: desatualizada que volta como sem_acao encerra como substituida com substituidaPor null usando estado.cjs real', async () => {
