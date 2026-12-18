@@ -9,10 +9,12 @@ const path = require('node:path');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
 const dir = path.join(__dirname, '../clients/clinica_nubia_oficial');
-const PROPOSAL = fs.readFileSync(path.join(dir, '08_proposta_prompt_v12_pipeline.sql'), 'utf8');
-const ROLLBACK = fs.readFileSync(path.join(dir, '08_proposta_prompt_v12_pipeline_rollback.sql'), 'utf8');
-const V11 = fs.readFileSync(path.join(dir, 'prompts/system_prompt_diva_v11.txt'), 'utf8');
-const V12 = fs.readFileSync(path.join(dir, 'prompts/system_prompt_diva_v12.txt'), 'utf8');
+// Lido sempre em LF, como no git: com core.autocrlf=true o checkout do Windows traz CRLF e o md5 deixa de bater.
+const readLf = file => fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
+const PROPOSAL = readLf('08_proposta_prompt_v12_pipeline.sql');
+const ROLLBACK = readLf('08_proposta_prompt_v12_pipeline_rollback.sql');
+const V11 = readLf('prompts/system_prompt_diva_v11.txt');
+const V12 = readLf('prompts/system_prompt_diva_v12.txt');
 const NB = '563a93cd-a5c1-4412-a65f-be2e2d41bb88';
 const OTHER = '11111111-1111-4111-8111-111111111111';
 const OLD_REV = "nubia-2026-11-11-diva-v11";

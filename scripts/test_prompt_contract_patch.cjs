@@ -32,7 +32,9 @@ test('patch parte dos prompts verificados e entrega exatamente os rascunhos revi
   for (const item of payload) {
     assert.equal(md5(item.expected_prompt),baselines[item.slug]);
     const file = item.slug === 'wesley_automoveis' ? 'system_prompt_v14_25_contract_alignment.md' : 'system_prompt_contract_alignment_v5.txt';
-    assert.equal(item.target_prompt,fs.readFileSync(path.join(root,'clients',item.slug,'prompts',file),'utf8'));
+    assert.equal(item.target_prompt,
+      // Em LF, como no git: o checkout do Windows (core.autocrlf=true) traz CRLF.
+      fs.readFileSync(path.join(root,'clients',item.slug,'prompts',file),'utf8').replace(/\r\n/g,'\n'));
   }
 });
 
