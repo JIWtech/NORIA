@@ -77,6 +77,7 @@ Configure dois mounts persistentes no serviço:
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `NORIA_VIGIA_TETO_EXECUCAO_USD` | Não | `5` | Teto de custo (USD) por investigação no `claude -p`. |
+| `NORIA_VIGIA_SILENCIO` | Não | `23-7` | Horário de silêncio (Brasília): nessa janela as checagens não rodam, então nada sai sozinho no grupo; a conversa com quem chamar o robô continua. A primeira rodada depois da janela pega o que aconteceu à noite. Aceita outra janela (`22-6`) ou `desligado`. |
 | `NORIA_VIGIA_TETO_DIA_USD` | Não | `20` | Teto diário (USD, dia UTC); ao atingir, envia aviso no grupo e pausa novas investigações até o dia seguinte. Vale para investigações e conversas juntas. |
 | `NORIA_VIGIA_TETO_CONVERSA_USD` | Não | `1` | Teto de custo (USD) de cada resposta da conversa. Um ajuste de código usa o teto de `NORIA_VIGIA_TETO_EXECUCAO_USD`. |
 | `NORIA_VIGIA_MAX_CLAUDE` | Não | `2` | Máximo de processos `claude` ao mesmo tempo, somando investigações, perguntas e ajustes. Perguntas passam na frente na fila. |

@@ -226,7 +226,7 @@ test('iniciarServico sobe o publicador na porta configurada, responde webhook e 
   let checagens = 0;
 
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-servico-123' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-servico-123' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: () => async (payload) => {
@@ -287,7 +287,7 @@ test('desligamento em SIGTERM aguarda checagem em andamento concluir sem agendar
   let desligou = false;
 
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-sigterm' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-sigterm' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: () => async () => {},
@@ -334,7 +334,7 @@ test('desligamento espera a publicação já aceita terminar (comando roda depoi
   let desligou = false;
 
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-fila' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-fila' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: () => async () => {
@@ -367,7 +367,7 @@ test('desligamento espera a publicação já aceita terminar (comando roda depoi
 test('ao subir, o serviço roda a recuperação de publicações interrompidas antes de aceitar comandos', async () => {
   const ordem = [];
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-rec' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-rec' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: () => ({
@@ -468,6 +468,7 @@ async function subirDepoisDeQueda(t, {
   const servico = await iniciarServico({
     env: {
       NORIA_VIGIA_HOME: dir,
+      NORIA_VIGIA_SILENCIO: 'desligado',
       NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-queda',
       NORIA_VIGIA_GRUPO_JID: 'grupo@g.us',
       NORIA_VIGIA_AUTORIZADOS: 'Ana:5511900000001',
@@ -556,7 +557,7 @@ test('desligar espera o conversador ficar ocioso', async () => {
   let liberarConversa;
   let desligou = false;
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-conv' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-conv' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: () => ({
@@ -587,7 +588,7 @@ test('checagem e conversador recebem a mesma instância de limites', async () =>
   let limitesProcessador = null;
   let limitesChecagem = null;
   const servico = await iniciarServico({
-    env: { NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-lim', NORIA_VIGIA_MAX_CLAUDE: '2' },
+    env: { NORIA_VIGIA_SILENCIO: 'desligado', NORIA_VIGIA_WEBHOOK_TOKEN: 'tok-lim', NORIA_VIGIA_MAX_CLAUDE: '2' },
     porta: 0,
     host: '127.0.0.1',
     criarProcessadorImpl: (env, { limites }) => {

@@ -18,6 +18,7 @@ const { limparTravasAntigas } = require('./lib/trava.cjs');
 const { formatarAviso } = require('./lib/avisos.cjs');
 const { carregarEstado, custoDoDia } = require('./lib/estado.cjs');
 const { TETO_DIA_PADRAO_USD } = require('./lib/checagem.cjs');
+const { lerJanelaSilencio, emSilencio, descreverJanela } = require('./lib/silencio.cjs');
 
 const PORTA_PADRAO = 8787;
 const HOST_PADRAO = '0.0.0.0';
@@ -276,8 +277,10 @@ async function iniciarServico({
   removerSinal = (sinal, fn) => process.off(sinal, fn),
   aoLog = (msg) => console.log(msg),
   aoErro = (msg) => console.error(msg),
+  agora = () => new Date(),
 } = {}) {
   const envEfetivo = normalizarAmbienteServico(env);
+  const janelaSilencio = lerJanelaSilencio(envEfetivo);
   const segredos = coletarSegredos(envEfetivo);
 
   if (typeof envEfetivo.ANTHROPIC_API_KEY === 'string' && envEfetivo.ANTHROPIC_API_KEY.trim()) {
@@ -344,9 +347,21 @@ async function iniciarServico({
   aoLog(`[servico] publicador escutando em http://${hostFinal}:${portaFinal}/webhook/[OCULTO]`);
 
   const checagemFn = executarChecagemImpl || (() => executarCliImpl(envEfetivo, { limites }));
-  const agendador = criarAgendador({
+  // De madrugada a rodada não roda: nada de caso ou aviso automático. A primeira rodada depois
+  // da janela pega o que aconteceu à noite, porque o ponto de controle não avança.
+  let avisouSilencio = false;
+  const checagemForaDoSilencio = () => {
+    if (emSilencio(agora(), janelaSilencio)) {
+      if (!avisouSilencio) aoLog(`[vigia] horário de silêncio (${descreverJanela(janelaSilencio)}): checagens pausadas até o fim da janela.`);
+      avisouSilencio = true;
+      return Promise.resolve(null);
+    }
+    avisouSilencio = false;
     // Se a Evolution não respondeu na subida, o ID do robô ainda falta: tenta de novo antes de cada rodada.
-    executarChecagem: () => completarIdsRobo().then(checagemFn),
+    return completarIdsRobo().then(checagemFn);
+  };
+  const agendador = criarAgendador({
+    executarChecagem: checagemForaDoSilencio,
     atrasoInicialMs,
     intervaloMs,
     setTimeoutImpl,
