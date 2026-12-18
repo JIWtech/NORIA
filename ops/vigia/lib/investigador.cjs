@@ -8,6 +8,7 @@ const path = require('node:path');
 const { aceitarRelatorio } = require('./relatorio.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./sanitizar.cjs');
 const { classificarFalha, lerVoltaDoLimite } = require('./falhas_claude.cjs');
+const { lerUsuarioIsolado, comoUsuarioIsolado, argsMatarGrupo } = require('./usuario_isolado.cjs');
 
 const TIMEOUT_PADRAO_MS = 50 * 60 * 1000;
 const GRACE_KILL_MS = 2000;
@@ -201,9 +202,11 @@ function resolverRepoDir({ repoDir, env, gitCommonDir }) {
 }
 
 // Clona o settings base aplicando regras dinâmicas de leitura negada e escrita permitida.
+// `semSandbox`: o claude roda em outro usuário do sistema (usuario_isolado.cjs), que já não enxerga os
+// segredos; o sandbox do Claude não sobe no container e, ligado, recusaria todos os comandos.
 function montarSettingsIsolado(
   settingsBase,
-  { vigiaHome, repoDir, simuladorDir, gitCommonDir },
+  { vigiaHome, repoDir, simuladorDir, gitCommonDir, semSandbox = false },
 ) {
   const copia = JSON.parse(JSON.stringify(settingsBase));
   copia.permissions =
@@ -237,7 +240,15 @@ function montarSettingsIsolado(
   adicionarUnico(allowWrite, simuladorDir);
   adicionarUnico(allowWrite, gitCommonDir);
 
+  if (typeof vigiaHome === 'string' && vigiaHome.trim() !== '') {
+    adicionarUnico(denyPerms, `Read(${normalizarDiretorioRegra(vigiaHome)}/**)`);
+  }
+
   copia.permissions.deny = denyPerms;
+  if (semSandbox) {
+    copia.sandbox = { enabled: false };
+    return copia;
+  }
   copia.sandbox.filesystem.denyRead = denyRead;
   copia.sandbox.filesystem.allowWrite = allowWrite;
   return copia;
@@ -253,8 +264,9 @@ function prepararArquivoSettings({
   tempDir,
   fsImpl,
   settingsBase = CAMINHO_SETTINGS_BASE,
+  isolado = null,
 }) {
-  if (!vigiaHome && !repoDir && !simuladorDir && !gitCommonDir) {
+  if (!isolado && !vigiaHome && !repoDir && !simuladorDir && !gitCommonDir) {
     return {
       caminhoSettings: settingsBase,
       limpar: () => {},
@@ -280,6 +292,7 @@ function prepararArquivoSettings({
     repoDir,
     simuladorDir,
     gitCommonDir,
+    semSandbox: Boolean(isolado),
   });
   const dirTemporario = fsImpl.mkdtempSync(path.join(dirBaseTemp, 'noria-vigia-settings-'));
   const caminhoTemporario = path.join(dirTemporario, 'settings.json');
@@ -287,6 +300,11 @@ function prepararArquivoSettings({
     encoding: 'utf8',
     mode: 0o600,
   });
+  // O claude isolado lê o arquivo pelo grupo; os demais usuários continuam sem acesso.
+  if (isolado) {
+    fsImpl.chmodSync(dirTemporario, 0o750);
+    fsImpl.chmodSync(caminhoTemporario, 0o640);
+  }
 
   let removido = false;
   const limpar = () => {
@@ -383,6 +401,7 @@ function montarChamada({
   }
 
   const esquemaJson = lerEsquemaJson(CAMINHO_ESQUEMA, fsImpl);
+  const isolado = lerUsuarioIsolado(env);
   const envFiltrado = filtrarAmbiente(env, { simuladorDir, simMaxChamadas });
   const dirVigiaBruto =
     typeof vigiaHome === 'string' && vigiaHome.trim() !== ''
@@ -414,6 +433,7 @@ function montarChamada({
     gitCommonDir: gitCommonDirEfetivo,
     tempDir,
     fsImpl,
+    isolado,
   });
 
   const prompt = [
@@ -449,13 +469,13 @@ function montarChamada({
     FERRAMENTAS_ESCRITA,
   ];
 
-  return {
+  return comoUsuarioIsolado({
     comando: 'claude',
     args,
     env: envFiltrado,
     cwd: worktree,
     limpar,
-  };
+  }, isolado);
 }
 
 // Executor padrão em produção via child_process.spawn, em grupo próprio e com teto de saída.
@@ -497,11 +517,23 @@ function executarProcesso(
       fn(valor);
     };
 
+    // Com o claude em outro usuário, o SIGTERM chega ao sudo, que o repassa; o SIGKILL não é repassado,
+    // então o próprio usuário isolado mata o grupo.
+    const matarIsolado = () => {
+      try {
+        const auxiliar = spawnImpl('sudo', argsMatarGrupo(chamada.isolado, filho.pid), { stdio: 'ignore' });
+        auxiliar?.on?.('error', () => {});
+      } catch {
+        // Sem sudo não há o que fazer além do SIGKILL ao grupo do serviço.
+      }
+    };
+
     const aoAbortar = () => {
       encerrarGrupoProcesso(filho, 'SIGTERM', { matar, plataforma });
       if (!temporizadorForcar) {
         temporizadorForcar = setTimeout(() => {
           if (!finalizado) {
+            if (chamada.isolado && Number.isInteger(filho.pid)) matarIsolado();
             encerrarGrupoProcesso(filho, 'SIGKILL', { matar, plataforma });
           }
         }, graceKillMs);

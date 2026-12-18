@@ -61,7 +61,7 @@ Os caminhos abaixo existem na worktree, que é uma cópia do código que está n
 ## Proibições absolutas
 
 - Nunca execute `git push`, nunca publique workflows e nunca rode `scripts/publish*`.
-- Nunca leia arquivos `.env`, nem acesse rede fora dos domínios liberados no sandbox.
+- Nunca leia arquivos `.env`, nem acesse a rede além do que os testes e o simulador já fazem (Anthropic e Gemini); não escreva código que chame outros endereços.
 - Nunca altere configurações de tenant (`tenant_settings`), banco de produção, migrações ou envie WhatsApp.
 - Confira o mapa de marcas `no-ar/*` do pacote do caso (ou via `git tag --list 'no-ar/*'` e `git rev-parse`). Se a correção exigir alterar outro workflow cuja marca `no-ar/*` aponta para um commit diferente da base atual, **não corrija**: marque `precisa_humano: true` e explique na `causa`.
 

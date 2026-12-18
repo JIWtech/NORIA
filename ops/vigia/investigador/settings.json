@@ -22,8 +22,18 @@
       "Read(**/.env.*)",
       "Read(/proc/**)",
       "Bash(git push *)",
+      "Bash(git push*)",
+      "Bash(git config*)",
+      "Bash(git remote*)",
+      "Bash(git credential*)",
       "Bash(node scripts/publish*)",
-      "Bash(curl *)"
+      "Bash(node -e*)",
+      "Bash(node --eval*)",
+      "Bash(node -p*)",
+      "Bash(node --print*)",
+      "Bash(sudo *)",
+      "Bash(curl *)",
+      "Bash(wget *)"
     ]
   },
   "sandbox": {

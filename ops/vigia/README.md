@@ -92,7 +92,9 @@ Configure dois mounts persistentes no serviço:
 | `NORIA_VIGIA_TRAVA_ARQUIVO` | Não | `<NORIA_VIGIA_HOME>/vigia.lock` | Trava da rodada: garante uma checagem por vez. |
 | `NORIA_VIGIA_TRAVA_ESTADO` | Não | `<NORIA_VIGIA_ESTADO_ARQUIVO>.lock` | Trava curta de leitura e gravação do estado, compartilhada entre vigia e publicador. |
 | `NORIA_VIGIA_TRAVA_GIT` | Não | `<NORIA_VIGIA_HOME>/git.trava` | Trava de cada comando git no clone compartilhado (worktrees, tags, fetch e push do vigia e do publicador nunca se cruzam). |
-| `NORIA_SIMULADOR_DIR` | Não | `~/.noria-simulador` | Diretório da cópia local do simulador (atualizada pelo vigia e liberada em `sandbox.filesystem.allowWrite` para o investigador; deve ficar fora de `NORIA_VIGIA_HOME`). |
+| `NORIA_VIGIA_USUARIO_CLAUDE` | Não | `investigador` na imagem | Usuário do sistema que roda o Claude via `sudo` (veja "Usuário Linux separado"). Vazio: Claude no usuário do serviço, com sandbox obrigatório. |
+| `NORIA_VIGIA_CLAUDE_BIN` | Não | `/home/<usuário>/.local/bin/claude` | Caminho do `claude` do usuário separado. |
+| `NORIA_SIMULADOR_DIR` | Não | `/tmp/noria-simulador` na imagem; `~/.noria-simulador` fora dela | Diretório da cópia local do simulador (atualizada pelo vigia e liberada em `sandbox.filesystem.allowWrite` para o investigador; deve ficar fora de `NORIA_VIGIA_HOME`). |
 | `NORIA_VIGIA_PORTA` | Não | `8787` | Porta HTTP do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `3088`). |
 | `NORIA_VIGIA_HOST` | Não | `0.0.0.0` | Interface de escuta do publicador no `servico.cjs` (ao rodar `publicador.cjs` isolado, padrão `127.0.0.1`). |
 | `GIT_SSH_COMMAND` | Recomendada | — | `ssh -i /dados/vigia/ssh/id_ed25519 -o UserKnownHostsFile=/dados/vigia/ssh/known_hosts -o IdentitiesOnly=yes` para usar a deploy key persistida no volume. |
@@ -256,7 +258,28 @@ O arquivo de settings gerado em tempo de execução por `montarChamada` aplica:
 - **Escrita permitida fora da worktree:** apenas `NORIA_SIMULADOR_DIR` e o `git-common-dir` (ex.: `/dados/repo/.git`), necessários para o simulador e para o `git commit` dentro da worktree.
 - **Ambiente mínimo:** apenas `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`, `NORIA_SIMULADOR_DIR` e `SIM_MAX_CHAMADAS` (nunca chaves do Supabase, n8n, Evolution ou `ANTHROPIC_API_KEY`).
 
-> **Risco residual conhecido:** o investigador roda sob o **mesmo usuário Linux (`vigia`)** do serviço principal (`servico.cjs`). Embora `Read(/proc/**)`, `Read(<repoDir>/.local/**)` e `NORIA_VIGIA_HOME` fiquem negados pelo Claude Code e pelo sandbox `bubblewrap`, processos do mesmo UID compartilham a fronteira de usuário do kernel. **Medida recomendada para depois:** executar o investigador sob um **UID Linux separado** (sem permissão de leitura nos arquivos do usuário do serviço).
+### Usuário Linux separado (`NORIA_VIGIA_USUARIO_CLAUDE`, padrão da imagem)
+
+No Easypanel o `bubblewrap` não consegue criar namespaces (`bwrap: No permissions to create new namespace`), e com o sandbox obrigatório o investigador não roda nenhum comando — nem teste, nem simulador, nem `git commit`. A imagem resolve isso com **outro usuário do sistema**, `investigador`:
+
+- O serviço (`vigia`) chama o Claude via `sudo -n -H -u investigador --preserve-env=<chaves do ambiente mínimo> -- /home/investigador/.local/bin/claude …`. O sudoers só permite `vigia → investigador` (nunca root). Segredos vão pelo ambiente, nunca pela linha de comando.
+- O `investigador` **não lê** o ambiente do serviço (`/proc/<pid>/environ` é só do dono), nem `/dados/vigia` (estado e credenciais do GitHub, `700`), nem `/home/vigia` (`700`).
+- Ele divide com o serviço, pelo grupo `vigia`, só o repositório (`core.sharedRepository=group`), as worktrees, os pacotes do caso e a cópia do simulador (`/tmp/noria-simulador`). Na subida, o serviço aplica `umask 007` e acerta essas permissões; `<repoDir>/.local` fica fechado ao grupo.
+- Com o usuário separado, o sandbox do Claude é desligado (`sandbox.enabled: false`) e valem as regras de permissão: comandos liberados só `node …` e git de leitura/`add`/`commit`; negados `git push`, `git config`, `git remote`, `git credential`, `node -e/-p/--eval/--print`, `node scripts/publish*`, `sudo`, `curl` e `wget`, além da leitura de `/dados/vigia/**`, `.env` e `/proc`.
+- Ao cancelar, o SIGTERM vai ao `sudo` (que repassa) e o SIGKILL é dado pelo próprio `investigador` (`sudo -u investigador /usr/bin/kill -KILL -- -<pgid>`).
+- Sem `NORIA_VIGIA_USUARIO_CLAUDE`, tudo volta ao comportamento antigo: Claude no mesmo usuário e sandbox obrigatório.
+
+> **Risco residual:** a rede de saída do investigador fica aberta (o sandbox limitava a `api.anthropic.com` e `generativelanguage.googleapis.com`), `curl`/`wget` estão negados, mas código que o próprio investigador escrever e rodar com `node` pode acessar a rede. Ele enxerga o `CLAUDE_CODE_OAUTH_TOKEN` e o `GEMINI_API_KEY` (necessários para trabalhar); nenhuma chave do Supabase, n8n, Evolution ou GitHub. A publicação continua só pelo serviço, após `publicar CÓDIGO`.
+
+**Rollback:** reimplantar o pacote anterior no Easypanel (a imagem nova só instala o `claude` para o `investigador`). Os volumes não mudam de formato; o serviço antigo volta a ler `/dados/vigia` e `/dados/repo` normalmente.
+
+**Validação no contêiner** (console do Easypanel, usuário `vigia`):
+
+```bash
+sudo -n -u investigador id                       # uid do investigador, grupo vigia
+sudo -n -u investigador cat /proc/1/environ      # deve falhar: Permission denied
+sudo -n -u investigador ls /dados/vigia          # deve falhar: Permission denied
+```
 
 ### Se o `bubblewrap` (`bwrap`) falhar no contêiner
 

@@ -19,6 +19,7 @@ const {
   FERRAMENTAS_ESCRITA,
   FERRAMENTAS_LEITURA,
 } = require('./investigador.cjs');
+const { lerUsuarioIsolado, comoUsuarioIsolado } = require('./usuario_isolado.cjs');
 
 const CAMINHO_SETTINGS_PERGUNTA = path.join(DIR_INVESTIGADOR, 'settings_pergunta.json');
 const CAMINHO_INSTRUCOES_CONVERSA = path.join(DIR_INVESTIGADOR, 'conversa.md');
@@ -147,6 +148,8 @@ function montarChamadaConversa({
   }
 
   const ehAjuste = modo === 'ajuste';
+  // Mesmo usuário do investigador: a conversa retoma a sessão dele, que fica na home desse usuário.
+  const isolado = lerUsuarioIsolado(env);
   const gitCommon = gitCommonDir || resolverGitCommonDirDaWorktree(worktree, fsImpl) || '';
   const repo = resolverRepoDir({ repoDir, env, gitCommonDir: gitCommon });
   const home = vigiaHome || (typeof env.NORIA_VIGIA_HOME === 'string' ? env.NORIA_VIGIA_HOME.trim() : '');
@@ -168,6 +171,7 @@ function montarChamadaConversa({
     tempDir,
     fsImpl,
     settingsBase: ehAjuste ? undefined : CAMINHO_SETTINGS_PERGUNTA,
+    isolado,
   });
 
   const prompt = ehAjuste
@@ -189,7 +193,7 @@ function montarChamadaConversa({
     '--tools', ehAjuste ? FERRAMENTAS_ESCRITA : FERRAMENTAS_LEITURA,
   );
 
-  return { comando: 'claude', args, env: envFiltrado, cwd: worktree, limpar };
+  return comoUsuarioIsolado({ comando: 'claude', args, env: envFiltrado, cwd: worktree, limpar }, isolado);
 }
 
 module.exports = { montarChamadaConversa, validarRespostaConversa };

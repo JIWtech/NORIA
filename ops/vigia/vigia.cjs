@@ -29,6 +29,7 @@ const { criarClienteN8nLeitura } = require('./arranque_marcas.cjs');
 const { rodarPadrao } = require('./lib/publicacao.cjs');
 const { ocultarSegredos, coletarSegredos } = require('./lib/sanitizar.cjs');
 const { horariosDoGrupo } = require('./lib/hora_brasilia.cjs');
+const { modoPacote } = require('./lib/usuario_isolado.cjs');
 
 const REGEX_ARQUIVO_WORKFLOW = /--([^/\\]+)\.json$/;
 const REGEX_REF_GIT = /^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/;
@@ -419,7 +420,7 @@ function montarDependencias(env = process.env, opcoes = {}) {
 
       fsImpl.writeFileSync(arquivo, JSON.stringify(pacote, null, 2), {
         encoding: 'utf8',
-        mode: 0o600,
+        mode: modoPacote(env),
       });
       return arquivo;
     },

@@ -19,6 +19,7 @@ const { formatarAviso } = require('./lib/avisos.cjs');
 const { carregarEstado, custoDoDia } = require('./lib/estado.cjs');
 const { TETO_DIA_PADRAO_USD } = require('./lib/checagem.cjs');
 const { lerJanelaSilencio, emSilencio, descreverJanela } = require('./lib/silencio.cjs');
+const { lerUsuarioIsolado, prepararPermissoesIsoladas } = require('./lib/usuario_isolado.cjs');
 
 const PORTA_PADRAO = 8787;
 const HOST_PADRAO = '0.0.0.0';
@@ -278,10 +279,22 @@ async function iniciarServico({
   aoLog = (msg) => console.log(msg),
   aoErro = (msg) => console.error(msg),
   agora = () => new Date(),
+  prepararPermissoesImpl = prepararPermissoesIsoladas,
 } = {}) {
   const envEfetivo = normalizarAmbienteServico(env);
   const janelaSilencio = lerJanelaSilencio(envEfetivo);
   const segredos = coletarSegredos(envEfetivo);
+
+  // Claude em outro usuário: antes de tudo, estado só do vigia e pastas de trabalho do grupo.
+  if (lerUsuarioIsolado(envEfetivo)) {
+    const { vigiaHome, repoDir, worktreesDir, pacotesDir } = resolverCaminhos(envEfetivo);
+    const simuladorDir = typeof envEfetivo.NORIA_SIMULADOR_DIR === 'string' ? envEfetivo.NORIA_SIMULADOR_DIR.trim() : '';
+    try {
+      prepararPermissoesImpl({ vigiaHome, repoDir, pastasDeTrabalho: [worktreesDir, pacotesDir, simuladorDir] });
+    } catch (erro) {
+      aoErro(`[servico] não consegui preparar as permissões do investigador: ${erro && erro.message}`);
+    }
+  }
 
   if (typeof envEfetivo.ANTHROPIC_API_KEY === 'string' && envEfetivo.ANTHROPIC_API_KEY.trim()) {
     aoErro(
