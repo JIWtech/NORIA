@@ -98,3 +98,7 @@ Devolva somente os campos definidos em `ops/vigia/investigador/relatorio.schema.
 - `workflows`: lista de slugs dos workflows afetados (`[]` se nenhum).
 - `branch`: nome do branch atual da worktree (conforme o pacote do caso) quando houver commit; `null` caso contrário.
 - `precisa_humano`: `true` se exigir atuação humana (ex.: marcas divergentes ou risco fora do escopo); `false` caso contrário.
+- `urgencia`: o quanto a equipe precisa agir rápido, pelo efeito no cliente final:
+  - `"alta"`: clientes estão ficando sem resposta ou recebendo informação errada (preço, horário, agendamento, venda) agora, ou o erro afeta vários clientes ou se repete.
+  - `"media"`: o cliente foi afetado, mas há contorno (um atendente assumiu, nova tentativa respondeu) ou foi um caso pontual.
+  - `"baixa"`: sem efeito para o cliente final (falha interna que se recuperou, ajuste de texto, registro).

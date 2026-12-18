@@ -22,8 +22,17 @@ const CAMPOS_PERMITIDOS = new Set([
   'workflows',
   'branch',
   'precisa_humano',
+  'urgencia',
 ]);
 const NAO_INFORMADO = 'Não informado.';
+
+// Urgência que o investigador atribui ao caso: cor e nome que abrem a mensagem no grupo.
+const URGENCIAS = Object.freeze({
+  alta: { cor: '🔴', nome: 'alta' },
+  media: { cor: '🟡', nome: 'média' },
+  baixa: { cor: '🟢', nome: 'baixa' },
+});
+const URGENCIA_PADRAO = 'media';
 
 const FRASES_GEMINI = Object.freeze({
   aprovado: 'Simulei uma conversa com a IA e deu certo.',
@@ -99,6 +108,10 @@ function validarRelatorio(obj) {
     erros.push('campo invalido: precisa_humano');
   }
 
+  if (obj.urgencia !== undefined && !Object.hasOwn(URGENCIAS, obj.urgencia)) {
+    erros.push('campo invalido: urgencia');
+  }
+
   return { ok: erros.length === 0, erros };
 }
 
@@ -121,6 +134,7 @@ function completarRelatorio(obj) {
     workflows: obj.workflows ?? [],
     testes: obj.testes ?? '',
     gemini_real: obj.gemini_real ?? 'nao_rodado',
+    urgencia: obj.urgencia ?? URGENCIA_PADRAO,
   };
   const semCorrecao = valor.tipo === 'correcao' && !(valor.branch && valor.correcao_resumo);
   const semPergunta = valor.tipo === 'decisao_negocio' && !valor.pergunta;
@@ -179,7 +193,9 @@ function formatarMensagem({ grupo, relatorio, correcao, custoUsd, pedidoPor, nom
   const limpar = (texto) => mascarar(ocultarSegredos(texto, segredos)).trim();
 
   const nome = nomeDoCliente(grupo?.tenant, nomes) || nomeDoCliente(relatorio.tenant, nomes) || 'Parte interna do sistema';
-  const cabecalho = [`🔎 *${nome}*`, descreverOcorrencias(grupo, agora)].filter(Boolean).join(' · ');
+  const urgencia = URGENCIAS[relatorio.urgencia] || URGENCIAS[URGENCIA_PADRAO];
+  const cabecalho = [`${urgencia.cor} *${nome}*`, `urgência ${urgencia.nome}`, descreverOcorrencias(grupo, agora)]
+    .filter(Boolean).join(' · ');
 
   const resumo = limpar(relatorio.correcao_resumo);
   const explicacao = [

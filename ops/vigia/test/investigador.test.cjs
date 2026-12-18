@@ -663,7 +663,8 @@ test('investigar devolve ok com relatório válido e custo', async () => {
   });
 
   assert.equal(resultado.ok, true);
-  assert.deepEqual(resultado.relatorio, esperado);
+  // Sem urgência no relatório, o vigia completa como média.
+  assert.deepEqual(resultado.relatorio, { ...esperado, urgencia: 'media' });
   assert.equal(resultado.custoUsd, 1.37);
 });
 

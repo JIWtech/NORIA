@@ -122,7 +122,7 @@ test('o relatório do caso sai sem arquivo, teste cru nem nome de código, e diz
     custoUsd: 1.25,
     agora: AGORA,
   });
-  assert.match(texto, /^🔎 \*Arte Bronze\*/);
+  assert.match(texto, /^🟡 \*Arte Bronze\* · urgência média/);
   assert.match(texto, /3 vezes, a última hoje às 14h05/);
   assert.match(texto, /A IA perguntou o horário duas vezes\./);
   assert.match(texto, /Agora ela guarda o horário/);

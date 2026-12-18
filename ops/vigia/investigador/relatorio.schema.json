@@ -17,7 +17,8 @@
     "gemini_real",
     "workflows",
     "branch",
-    "precisa_humano"
+    "precisa_humano",
+    "urgencia"
   ],
   "properties": {
     "tenant": {
@@ -76,6 +77,10 @@
     },
     "precisa_humano": {
       "type": "boolean"
+    },
+    "urgencia": {
+      "type": "string",
+      "enum": ["baixa", "media", "alta"]
     }
   }
 }

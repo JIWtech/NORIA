@@ -178,7 +178,7 @@ test('formatarMensagem de correcao traz o caso, como aprovar e o convite para co
     custoUsd: 1.25,
   });
 
-  assert.match(texto, /^🔎 \*NB Bronze\* · 2 vezes/);
+  assert.match(texto, /^🟡 \*NB Bronze\* · urgência média · 2 vezes/);
   assert.match(texto, /\*\*\*\*7748/);
   assert.match(texto, /j\*\*\*@cliente\.com/);
   assert.equal(texto.includes('5521994037748'), false);
@@ -233,7 +233,7 @@ test('formatarMensagem converte horário para America/Sao_Paulo (2026-12-11T17:0
     agora: new Date('2026-12-11T18:00:00Z'),
   });
 
-  assert.equal(texto.split('\n')[0], '🔎 *NB Bronze* · 2 vezes, a última hoje às 14h05');
+  assert.equal(texto.split('\n')[0], '🟡 *NB Bronze* · urgência média · 2 vezes, a última hoje às 14h05');
 });
 
 test('formatarMensagem de correcao conta o que mudou sem citar arquivos', () => {
