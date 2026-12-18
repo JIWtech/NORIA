@@ -195,7 +195,8 @@ test('reinício no meio da resposta: na subida, pede para a pessoa mandar de nov
   // Outro processo sobe com o mesmo estado, como depois de um deploy.
   const avisos = [];
   const whatsapp = { enviarTexto: async (_g, texto, envio) => { avisos.push({ texto, envio }); return { id: 'X' }; } };
-  const opcoes = { estadoArquivo: amb.deps.estadoArquivo, grupoJid: 'g', whatsapp };
+  // Mesmo relógio fixo da conversa: com o relógio real, a mensagem envelhecia e o teste quebrava com o tempo.
+  const opcoes = { estadoArquivo: amb.deps.estadoArquivo, grupoJid: 'g', whatsapp, agora: () => AGORA };
   await recuperarConversasInterrompidas(opcoes);
   await recuperarConversasInterrompidas(opcoes);
   assert.equal(avisos.length, 1);
