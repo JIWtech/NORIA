@@ -64,6 +64,10 @@ era 82% do custo da loja. O `gemini-3.5-flash` não economiza: o Google o redire
 | Tempo médio por revisão | 11,5 s | 5,1 s |
 | Custo por revisão (dezembro / janeiro) | US$ 0,0139 / 0,0278 | US$ 0,0074 / 0,0074 |
 
+Menos raciocínio foi testado e **descartado**. Com os mesmos 13 rascunhos, o Flash-Lite barrou 8 no `low` e 7 no `minimal`
+(13 no `medium`), por cerca de US$ 0,0034 por revisão. Nos dois níveis, liberou bronze com 2 semanas de botox e "domingo até as
+20h". Manter `review_thinking_level = medium`.
+
 Pontos fracos vistos no Flash-Lite: escreveu preço errado do combo em uma correção (a checagem de preço barrou, e a resposta
 saiu sem o preço e o vídeo); aceitou `primeira_vez=sim` sem a cliente ter dito; e aprovou uma vez "opção segura" para gestante,
 que barrou no teste seguinte. Nos dois modelos, o revisor não recebe os preços do catálogo e pode escrever que "a equipe
