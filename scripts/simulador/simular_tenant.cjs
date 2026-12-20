@@ -117,8 +117,21 @@ function aplicarConfiguracao(copia, arquivo) {
 
 // --prompt: arquivo de texto com o prompt, ou a própria proposta SQL (o texto entre os marcadores $prompt$), para que o
 // prompt testado seja exatamente o da proposta, sem uma cópia à parte.
-function lerPromptCandidato(arquivo) {
+// Migração que troca trechos do prompt do ar (array v_pairs, pares ['antigo', 'novo'] em texto simples, sem apóstrofo):
+// aplica os pares ao prompt atual da cópia e exige que cada trecho antigo apareça uma única vez, como o banco (DRIFT).
+function aplicarParesDaMigracao(conteudo, promptAtual) {
+  if (typeof promptAtual !== 'string' || !promptAtual) throw new Error('SIM_PROMPT_PAR_SEM_BASE: a migração troca trechos e precisa do prompt atual da cópia');
+  const pares = [...conteudo.matchAll(/\[\s*'([^']+)'\s*,\s*'([^']+)'\s*\]/g)].map((m) => [m[1], m[2]]);
+  if (!pares.length) throw new Error('SIM_PROMPT_PAR_INVALIDO: v_pairs sem pares');
+  return pares.reduce((prompt, [antigo, novo]) => {
+    if (prompt.split(antigo).length - 1 !== 1) throw new Error('SIM_PROMPT_PAR_NAO_UNICO: ' + antigo.slice(0, 60));
+    return prompt.replace(antigo, () => novo);
+  }, promptAtual);
+}
+
+function lerPromptCandidato(arquivo, promptAtual = null) {
   const conteudo = fs.readFileSync(path.resolve(arquivo), 'utf8').replace(/\r\n/g, '\n');
+  if (!conteudo.includes('$prompt$') && /\bv_pairs\b/.test(conteudo)) return aplicarParesDaMigracao(conteudo, promptAtual);
   if (!conteudo.includes('$prompt$')) return conteudo.trim();
   const trecho = /\$prompt\$([\s\S]*?)\$prompt\$/.exec(conteudo);
   if (!trecho) throw new Error('SIM_PROMPT_SQL_INVALIDO: marcadores $prompt$ sem par em ' + path.basename(arquivo));
@@ -151,7 +164,7 @@ async function principal() {
     if (args.prompt) {
       const settings = copia.tabelas.tenant_settings?.[0]?.settings;
       if (!settings) throw new Error('SIM_COPIA_SEM_SETTINGS');
-      settings.system_prompt = lerPromptCandidato(args.prompt);
+      settings.system_prompt = lerPromptCandidato(args.prompt, settings.system_prompt);
       avisoPrompt = ' | PROMPT CANDIDATO: ' + path.basename(args.prompt);
     }
     const avisoRevisor = aplicarAjustes(copia, args) + aplicarConfiguracao(copia, args.configuracao);

@@ -220,6 +220,22 @@ test('--prompt aceita a proposta SQL e usa só o texto entre os marcadores $prom
   assert.throws(() => lerPromptCandidato(sql), /SIM_PROMPT_SQL_INVALIDO/);
 });
 
+test('--prompt aceita a migração com v_pairs e aplica os pares ao prompt atual, como o banco', () => {
+  const dir = tmp();
+  const sql = path.join(dir, 'migracao.sql');
+  fs.writeFileSync(sql, [
+    'declare', '  v_pairs text[][] := array[',
+    "    ['colete', 'colete também'],",
+    "    ['- regra final.',", "     '- regra final (com exceção).']", '  ];', 'begin'].join('\r\n'));
+  const atual = 'Só depois, colete nesta ordem.\n- regra final.';
+  assert.equal(lerPromptCandidato(sql, atual), 'Só depois, colete também nesta ordem.\n- regra final (com exceção).');
+  // Trecho ausente ou repetido: o banco recusa (DRIFT), o simulador também.
+  assert.throws(() => lerPromptCandidato(sql, 'sem o trecho'), /SIM_PROMPT_PAR_NAO_UNICO/);
+  assert.throws(() => lerPromptCandidato(sql, 'colete e colete'), /SIM_PROMPT_PAR_NAO_UNICO/);
+  // Migração com v_pairs exige o prompt atual da cópia.
+  assert.throws(() => lerPromptCandidato(sql), /SIM_PROMPT_PAR_SEM_BASE/);
+});
+
 test('aplicarReviewModel troca settings.review_model só em memória, sem alterar a cópia em disco', () => {
   const dir = tmp();
   const pasta = path.join(dir, 'ic_salon');
