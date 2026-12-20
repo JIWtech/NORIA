@@ -340,6 +340,33 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 
 **Para parar:** `enabled=false` na mensagem, ou o [`08_mensagens_agendamento_rollback.sql`](08_mensagens_agendamento_rollback.sql), que tira a chave. O `02_desligar.sql` não mexe nesta chave: desligar a IA não para essas mensagens.
 
+## Pergunta de vaga ou horário sem transferência (20/12/2026, preparada, não aplicada)
+
+**Sintoma:** em 7 dias, 21 de 131 perguntas como “tem vaga amanhã?” (16%) terminaram em `[HUMANO_SOLICITADO]`. A IA parava de responder e não perguntava serviço, dia e hora.
+
+**Causa:** a IA não vê a agenda. A coleta só começava “depois que ela pedir para marcar”, e a última regra de EQUIPE (“a resposta depender de algo que o catálogo e estas regras não respondem”) alcança a disponibilidade. O aviso ao passar é “sem perguntas”.
+
+**Correção:** [`09_vaga_sem_transferir.sql`](09_vaga_sem_transferir.sql) troca três trechos do prompt da produção (revisão `arte_bronze_recepcao_v3_9_montagem_biquini`, com trava de revisão e de trecho único):
+- a coleta de AGENDAMENTO também começa quando a cliente pergunta por vaga, horário ou encaixe;
+- pergunta de vaga não é motivo de passar: a IA não diz se há vaga e pede serviço, dia e hora exata;
+- a última regra de EQUIPE exclui a disponibilidade.
+
+**Teste (simulador, Gemini real, 7 mensagens reais que falharam; [`simulador/cenarios.json`](simulador/cenarios.json)):**
+
+| Prompt | Transferiu | Pediu serviço/dia/hora |
+| --- | --- | --- |
+| Atual | 5 de 14 (duas rodadas) | os demais |
+| Candidato, 1ª redação | 3 de 35 (cinco rodadas) | parte respondeu só “a equipe vai ver” |
+| Candidato final (reforçado) | 0 de 28 (quatro rodadas) | 27 de 28 |
+
+Transferências legítimas ([`simulador/cenarios_transferencia.json`](simulador/cenarios_transferencia.json): pedir a Thaís, reação após o bronze, levar acompanhante, remarcar, elogio): 5 de 5 continuam transferindo, no prompt atual e no candidato.
+
+**Limitações:** amostra pequena e aleatória. Em 1 de 28 respostas a IA não terminou com a pergunta (falou do horário extra das 05:00), e em 1 repetiu a frase do prompt (“Pergunta de vaga e horário a equipe confere”). Falta aprovar e aplicar no Supabase de produção.
+
+**Rollback:** [`09_vaga_sem_transferir_rollback.sql`](09_vaga_sem_transferir_rollback.sql) restaura prompt e revisão guardados em `arte_bronze_vaga_rollback`.
+
+**Pendência de documentação:** o prompt do ar está na revisão v3.9, mas o repositório só tem as migrações até a v2.4 (`08`). As revisões 2.5 a 3.9 foram aplicadas sem arquivo no Git; a `09` parte do texto do ar.
+
 ## Decisões e pontos em aberto
 
 - **Composição do Combo Chora Boy:** fora de escopo. A IA não descreve.

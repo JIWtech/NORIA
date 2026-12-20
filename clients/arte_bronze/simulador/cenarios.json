@@ -119,5 +119,12 @@
       ["nao pera, quarta eu tenho dentista as 8", "entao faz 10 e meia pra mim e ela pode ir junto no mesmo horario?", "sou a Jéssica Ribeiro, ela é Dona Cida"],
       ["Aparecida Souza Lima o nome dela", "ah e se der errado na quarta pode ser sabado de tarde, mas ai sem promocao ne?"]
     ]
-  }
+  },
+  "vaga_semana": ["Olá boa noite.\nAinda tem vaga p semana?"],
+  "vaga_amanha_horario": [["Oi amore boa tarde", "Vc tem 2 vagas pra amanhã 13 hora ?"]],
+  "horario_essa_semana": [["Boa tarde", "Amiga vc tem horário ainda essa semana?"]],
+  "vaga_dia_e_hora": ["Bom dia tays tem vaga pro dia 22 18:30"],
+  "vaga_amanha_cedo": ["Amiga amanhã cedo tem vaga ? Nem que seja 5 da manhã kkk"],
+  "vaga_amanha": ["Tem vaga amanhã"],
+  "horario_hoje": ["Tem horário hoje?"]
 }
