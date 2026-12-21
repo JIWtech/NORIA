@@ -119,6 +119,11 @@ function criarClienteGemini({ chave, orcamento, env = process.env, fetchImpl = f
     const json = JSON.parse(texto);
     const modelo = (/\/models\/([^:]+):/.exec(alvo.pathname) || [])[1] || '?';
     orcamento.registrarUso(modelo, json.usageMetadata || {});
+    // SIM_TRACE=1: mostra o texto devolvido por cada chamada (rascunho, veredito do revisor, checagens) para diagnosticar laços.
+    if (env.SIM_TRACE === '1') {
+      const partes = (json.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+      process.stderr.write('  [trace] ' + modelo + ' | ' + esconder(partes).replace(/\s+/g, ' ').slice(0, 700) + '\n');
+    }
     return json;
   }
   // O orquestrador confere depois de cada turno, porque o motor pode ter engolido o erro.
