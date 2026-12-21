@@ -92,14 +92,55 @@ async function principalToken(cfg, fetchFn) {
   }
   try { return await cfg.loginPending; } finally { cfg.loginPending = null; }
 }
+// Recusas do banco que repetir nunca resolve: o ingresso para de tentar e o provedor não precisa repetir o webhook.
+const PERMANENT_RPC_CODES = new Set(['INGRESS_REPLAY_MISMATCH']);
+// Tentativas extras da atestação diante de falha passageira do banco (timeout, 5xx, rede). A atestação é idempotente
+// (insert ... on conflict do nothing), então repetir o mesmo corpo é seguro. Quem repete depois disso é o provedor (502).
+const ATTEST_RETRY_DELAYS_MS = [300, 900];
+
+async function rpcErrorCode(res) {
+  try { const body = await res.json(); return typeof body?.message === 'string' ? body.message : ''; } catch { return ''; }
+}
 async function rpc(cfg, name, body, fetchFn) {
   const accessToken = await principalToken(cfg, fetchFn);
-  const res = await fetchFn(cfg.databaseUrl + '/rest/v1/rpc/magia_' + name, {
-    method: 'POST', headers: { apikey: cfg.publishableKey, Authorization: 'Bearer ' + accessToken,
-      'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(cfg.timeoutMs), redirect: 'error',
-  });
-  if (!res.ok) throw new Error([401, 403].includes(res.status) ? 'DATABASE_PRINCIPAL_REJECTED' : 'DATABASE_RPC_REJECTED');
+  let res;
+  try {
+    res = await fetchFn(cfg.databaseUrl + '/rest/v1/rpc/magia_' + name, {
+      method: 'POST', headers: { apikey: cfg.publishableKey, Authorization: 'Bearer ' + accessToken,
+        'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(cfg.timeoutMs), redirect: 'error',
+    });
+  } catch {
+    throw Object.assign(new Error('DATABASE_RPC_UNAVAILABLE'), { transient: true });
+  }
+  if (!res.ok) {
+    if (res.status === 400) {
+      const code = await rpcErrorCode(res);
+      if (PERMANENT_RPC_CODES.has(code)) throw new Error(code);
+    }
+    throw Object.assign(new Error([401, 403].includes(res.status) ? 'DATABASE_PRINCIPAL_REJECTED' : 'DATABASE_RPC_REJECTED'),
+      { transient: res.status >= 500 || res.status === 429 });
+  }
   return res.json();
+}
+async function attestIngress(cfg, envelope, digest, fetchFn) {
+  const delays = cfg.attestRetryDelaysMs || ATTEST_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rpc(cfg, 'attest_turn_ingress', { p_source: cfg.sourceId, p_envelope: envelope, p_digest: digest }, fetchFn);
+    } catch (error) {
+      if (!error.transient || attempt >= delays.length) throw error;
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+// Só rótulos técnicos do webhook (nunca texto, telefone nem id de mensagem) para diagnosticar o corpo diferente depois.
+function technicalLabel(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(value) ? value : '-';
+}
+function ingressDiagnostics(envelope) {
+  const fromMe = (envelope?.data?.key || envelope?.data?.message?.key)?.fromMe;
+  return ' event=' + technicalLabel(envelope?.event) + ' type=' + technicalLabel(envelope?.data?.messageType)
+    + ' from_me=' + (typeof fromMe === 'boolean' ? fromMe : '-');
 }
 function providerSignature(cfg, rawBody, authorization) {
   const expected = Buffer.from('Bearer ' + cfg.providerToken);
@@ -125,7 +166,11 @@ async function relayIngress(cfg, rawBody, signature, fetchFn = fetch) {
   if (envelope.instance !== cfg.instance) throw new Error('INGRESS_INSTANCE_MISMATCH');
   const key = envelope.data?.key || envelope.data?.message?.key;
   if (key?.id && key?.remoteJid && typeof key.fromMe === 'boolean') {
-    const attestation = await rpc(cfg, 'attest_turn_ingress', { p_source: cfg.sourceId, p_envelope: envelope, p_digest: digest }, fetchFn);
+    let attestation;
+    try { attestation = await attestIngress(cfg, envelope, digest, fetchFn); } catch (error) {
+      if (error.message === 'INGRESS_REPLAY_MISMATCH') error.diagnostics = ingressDiagnostics(envelope);
+      throw error;
+    }
     if (attestation?.attested !== true || attestation.tenant_id !== cfg.tenantId) throw new Error('INGRESS_ATTESTATION_REJECTED');
   }
   // Attest BEFORE forwarding. A lost response may replay the same signed body;
@@ -162,12 +207,12 @@ async function consumeOne(cfg, fetchFn = fetch) {
 const INGRESS_REJECTION_CODES = new Set(['PROVIDER_AUTH_REJECTED', 'INGRESS_SIGNATURE_REQUIRED', 'INGRESS_SIGNATURE_INVALID',
   'INGRESS_ENVELOPE_INVALID', 'INGRESS_INSTANCE_MISMATCH', 'INGRESS_ATTESTATION_REJECTED', 'INGRESS_FORWARD_FAILED', 'INGRESS_BODY_LIMIT',
   'INGRESS_PRINCIPAL_LOGIN_REJECTED', 'INGRESS_PRINCIPAL_SESSION_INVALID', 'SCOPED_PRINCIPAL_TOKEN_EXPIRED',
-  'DATABASE_PRINCIPAL_REJECTED', 'DATABASE_RPC_REJECTED']);
+  'DATABASE_PRINCIPAL_REJECTED', 'DATABASE_RPC_REJECTED', 'DATABASE_RPC_UNAVAILABLE', 'INGRESS_REPLAY_MISMATCH']);
 // Só códigos fixos vão ao log: texto livre de erro pode trazer URL com segredo ou trecho da mensagem do cliente.
 function ingressRejectionCode(error) {
   return INGRESS_REJECTION_CODES.has(error?.message) ? error.message : 'INGRESS_INTERNAL_ERROR';
 }
-function createIngressServer(cfg, log = line => process.stderr.write(line + '\n')) {
+function createIngressServer(cfg, log = line => process.stderr.write(line + '\n'), fetchFn = fetch) {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"listening"}'); return;
@@ -182,10 +227,17 @@ function createIngressServer(cfg, log = line => process.stderr.write(line + '\n'
       }
       const body = Buffer.concat(chunks);
       const signature = cfg.providerToken ? providerSignature(cfg, body, req.headers.authorization) : req.headers['x-noria-signature'];
-      await relayIngress(cfg, body, signature);
+      await relayIngress(cfg, body, signature, fetchFn);
       res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"accepted":true}');
     } catch (error) {
-      log('INGRESS_REJECTED code=' + ingressRejectionCode(error) + ' instance=' + cfg.instance);
+      const code = ingressRejectionCode(error);
+      log('INGRESS_REJECTED code=' + code + ' instance=' + cfg.instance + (code === 'INGRESS_REPLAY_MISMATCH' ? error.diagnostics || '' : ''));
+      // Recusa definitiva (mesmo id com outro corpo): 200 para o provedor parar de repetir um webhook que nunca será aceito.
+      // O corpo diz accepted:false e nada foi encaminhado, então não conta como ingestão.
+      if (code === 'INGRESS_REPLAY_MISMATCH') {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"accepted":false,"reason":"INGRESS_REPLAY_MISMATCH"}');
+        return;
+      }
       // Never acknowledge a failed attestation/forward as successful ingestion.
       res.writeHead(502, { 'Content-Type': 'application/json' }).end('{"accepted":false}');
     }

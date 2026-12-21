@@ -212,25 +212,53 @@ test('segundo pedido para a mesma pessoa não vira novo registro', async () => {
 });
 
 // Erro de 21/12 (Mariana e Carla, Arte Bronze): a cliente corrigiu só o dia do pedido aberto e o modelo emitiu CRIAR em vez
-// de ATUALIZAR. A mesma pessoa, com o mesmo serviço e outro dia ou hora, é alteração do pedido aberto: nunca vai para a
-// equipe e o card não fica com a data antiga.
-test('mesma pessoa e mesmo serviço com outro dia ou hora altera o pedido aberto, sem passar para a equipe', async () => {
+// de ATUALIZAR. O prompt do tenant deixa mudança de pedido já enviado para a equipe, então o motor não altera o pedido. Os
+// defeitos eram outros: o card ficava sem a data nova e a resposta voltava a perguntar o dia que a cliente acabara de dar.
+test('mesma pessoa e mesmo serviço com outro dia ou hora: o pedido não muda, a mudança pedida é anotada no card e a equipe assume', async () => {
   const sameService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
-  const r = await run({ request: contextual, appointments: [mother], response: sameService, texts: ['Na verdade pode ser dia 30 às 15h'] });
+  const reply = 'Anotei o seu pedido para a quarta-feira, às 15:00; a equipe confirma por aqui.';
+  const r = await run({ request: contextual, appointments: [mother], response: [sameService, reply], texts: ['Na verdade pode ser dia 30 às 15h'] });
   assert.equal(r.result.ok, true, JSON.stringify(r.result));
   assert.deepEqual(r.posted, [], 'não cria um segundo pedido');
-  assert.equal(r.patched.length, 1, 'altera o pedido aberto');
-  assert.equal(r.patched[0].metadata.requested_date, '2099-09-30');
-  assert.equal(r.patched[0].metadata.requested_time, '15:00');
-  assert.deepEqual(r.patched[0].metadata.services, ['Corte']);
-  assert.equal(r.patched[0].metadata.request_version, 2);
-  assert.ok(!r.events.some(e => e.handoff === true), 'a conversa segue com a IA');
-  assert.ok(r.events.some(e => e.service === 'agendamento_pendente'), 'o pedido segue pendente');
-  assert.match(r.sentText, /^Pedido atualizado para Corte/, 'usa o texto de pedido atualizado, não o recibo de pedido novo');
-  assert.ok(!r.events.some(e => e.ai_error === 'appointment_not_created'));
+  assert.equal(r.patched.length, 1, 'só a anotação');
+  const note = r.patched[0];
+  assert.equal(note.metadata.requested_date, '2099-09-29', 'o dia reservado não muda');
+  assert.equal(note.metadata.requested_time, '10:00', 'a hora reservada não muda');
+  assert.equal(note.metadata.request_version, 1, 'a versão do pedido não muda');
+  assert.equal(note.status, undefined, 'o pedido segue pendente');
+  assert.equal(note.starts_at, undefined, 'o horário do pedido não é tocado');
+  assert.equal(note.notes, 'Cliente pediu mudar para 30/09 às 15:00');
+  assert.equal(note.metadata.requested_change.date, '2099-09-30');
+  assert.equal(note.metadata.requested_change.time, '15:00');
+  assert.ok(r.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'), 'a equipe assume, como a política do tenant');
+  assert.deepEqual(r.events.find(e => e.raw_payload?.requested_change)?.raw_payload.requested_change, { noted: true, date: '2099-09-30', time: '15:00' });
+  const instruction = JSON.stringify(r.calls.filter(c => c.url.includes('generateContent')).at(-1).body);
+  assert.match(instruction, /pedido de mudança foi anotado para a equipe/);
+  assert.match(instruction, /30\/09 às 15:00/, 'a resposta recebe o dia e a hora que a pessoa pediu');
+  assert.match(instruction, /sem perguntar de novo/);
 });
 
-test('mesma pessoa com serviço diferente continua indo para a equipe e não altera o pedido aberto', async () => {
+test('a anotação preserva as notas que a equipe já escreveu e não se repete', async () => {
+  const sameService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+  const withNotes = { ...mother, notes: 'Cliente alérgica a ácido' };
+  const r = await run({ request: contextual, appointments: [withNotes], response: [sameService, 'Anotei, a equipe confirma.'] });
+  assert.equal(r.patched[0].notes, 'Cliente alérgica a ácido\nCliente pediu mudar para 30/09 às 15:00');
+  const already = { ...mother, notes: 'Cliente pediu mudar para 30/09 às 15:00' };
+  const again = await run({ request: contextual, appointments: [already], response: [sameService, 'Anotei, a equipe confirma.'] });
+  assert.equal(again.patched[0].notes, 'Cliente pediu mudar para 30/09 às 15:00');
+});
+
+test('falha ao anotar não derruba o turno: a equipe assume com o texto de correção padrão', async () => {
+  const sameService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+  const busy = { ...mother, metadata: { ...mother.metadata, confirmation_state: 'sending' } };
+  const r = await run({ request: contextual, appointments: [busy], response: [sameService, 'Não consegui registrar agora; a equipe foi avisada.'] });
+  assert.deepEqual(r.patched, []);
+  assert.ok(r.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'));
+  assert.ok(!r.events.some(e => e.raw_payload?.requested_change));
+  assert.doesNotMatch(JSON.stringify(r.calls.filter(c => c.url.includes('generateContent')).at(-1).body), /pedido de mudança foi anotado/);
+});
+
+test('mesma pessoa com serviço diferente continua indo para a equipe, sem anotar mudança nem alterar o pedido aberto', async () => {
   const otherService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Escova|data=2099-09-30|hora=15:00|status=pending_confirmation]';
   const r = await run({ request: contextual, appointments: [mother], response: [otherService, 'Vou pedir à equipe para ajustar esse pedido.'] });
   assert.deepEqual(r.posted, []);
@@ -485,9 +513,41 @@ test('recusas do motor viram explicação certa, sem texto fixo genérico (regre
   const single = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Thaís|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
   const nameReply = 'Qual é o nome completo da Thaís, com sobrenome?';
   const r2 = await run({ request: { ...contextual, full_name_template: 'Para eu anotar certinho, qual é o seu nome completo?' },
-    response: [single, nameReply], texts: ['Corte pra Thaís dia 30 às 15'] });
+    response: [single, nameReply, YES_NAME], texts: ['Corte pra Thaís dia 30 às 15'] });
   assert.equal(r2.sentText, nameReply);
-  assert.match(JSON.stringify(r2.calls.filter(c => c.url.includes('generateContent')).at(-1).body), /pessoa que será atendida/);
+  assert.match(JSON.stringify(r2.calls.filter(c => c.url.includes('generateContent')).at(-2).body), /pessoa que será atendida/);
+});
+
+// Erro de 21/12 (Isabela, Arte Bronze): faltou o sobrenome, a correção operacional pediu o sobrenome e o modelo respondeu "Qual dia e
+// horário ficam bons?". A resposta só vale se, pelo significado, pede o sobrenome ou o nome completo; senão vem outra tentativa e,
+// por último, o texto do tenant. A conferência é uma chamada curta; se ela falhar, a resposta não é aceita.
+const YES_NAME = '{"asks_full_name":true}', NO_NAME = '{"asks_full_name":false}';
+const firstNameOnly = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Isabela|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+
+test('pedido do nome completo que pergunta outra coisa é recusado e a segunda tentativa pede o sobrenome', async () => {
+  const wrong = 'Bom dia, Isabela! Qual dia e horário ficam bons para você?';
+  const right = 'Para eu anotar certinho, qual é o seu sobrenome, Isabela?';
+  const r = await run({ request: { ...contextual, full_name_template: 'TPL nome completo' },
+    response: [firstNameOnly, wrong, NO_NAME, right, YES_NAME], texts: ['Isabela, corte dia 30 às 15'] });
+  assert.equal(r.sentText, right);
+  assert.ok(!r.events.some(e => e.handoff === true), 'a conversa segue com a IA');
+  const checks = r.calls.filter(c => c.url.includes('generateContent') && JSON.stringify(c.body).includes('asks_full_name'));
+  assert.equal(checks.length, 2, 'uma conferência por tentativa');
+  assert.ok(!JSON.stringify(checks[0].body).includes('Isabela, corte dia 30'), 'a conferência só recebe o nome e a resposta, não a conversa');
+});
+
+test('duas respostas sem pedir o nome: vale o texto de nova tentativa do tenant', async () => {
+  const wrong = 'Qual dia e horário ficam bons para você?';
+  const r = await run({ request: { ...contextual, full_name_template: 'TPL nome completo' },
+    response: [firstNameOnly, wrong, NO_NAME, wrong, NO_NAME], texts: ['Isabela, corte dia 30 às 15'] });
+  assert.equal(r.sentText, 'TPL nome completo');
+});
+
+test('conferência que falha ou volta inválida não aceita a resposta', async () => {
+  const wrong = 'Qual dia e horário ficam bons para você?';
+  const r = await run({ request: { ...contextual, full_name_template: 'TPL nome completo' },
+    response: [firstNameOnly, wrong, 'não é json', wrong, '{}'], texts: ['Isabela, corte dia 30 às 15'] });
+  assert.equal(r.sentText, 'TPL nome completo');
 });
 
 test('fora do funcionamento: reescrita com tag ou vazia tenta de novo antes do texto de erro', async () => {
