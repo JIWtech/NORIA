@@ -246,6 +246,21 @@ test('ação de registro só é liberada com evidência do cliente e sem pendên
   assert.deepEqual(unavailable.diagnostics.adapter_trail, ['review_unavailable', 'repair_finish', 'repair_finish']);
 });
 
+// Gemini real 21/12 (Arte Bronze, "Isabela, quero a 360 na terça às 10h"): o revisor aprovava o primeiro nome, a tag seguia ao motor, o
+// motor recusava (falta sobrenome) e as reescritas devolviam a tag de novo: 9 a 18 chamadas por turno e nenhuma resposta. Nome de
+// uma palavra só é pedido de sobrenome no adaptador, que escreve a pergunta (mesmo caminho do nome não comprovado).
+test('nome com uma palavra só pede o sobrenome no adaptador, sem repassar a tag ao motor', async () => {
+  const askSurname = 'Anotei a Isabela, falta só o sobrenome para eu registrar. Qual é?';
+  const single = await run({ draft: tag.replace(name, 'Isabela'), currentText: 'Isabela, quero corte dia 29 às 10', nameInContents: true, repairs: [askSurname] });
+  assert.equal(single.text, askSurname);
+  assert.equal(single.diagnostics.adapter_outcome, 'name_requested');
+  assert.deepEqual(single.diagnostics.adapter_trail, ['name_incomplete']);
+  assert.equal(single.text.includes('ACAO'), false);
+  assert.equal(single.reviews.length, 1, 'só a revisão da pergunta, sem a revisão do registro nem a checagem de pendências');
+  assert.equal(single.leftoverChecks.length, 0);
+  // Nome com sobrenome segue o caminho normal (coberto pelos testes de creation_allowed acima).
+});
+
 test('sem evidência do nome em fala do cliente o Gemini pede o nome completo; o template do Supabase é só fallback técnico', async () => {
   const askSurname = 'Anotei o João, falta só o sobrenome para eu registrar. Qual é?';
   const result = await run({ evidence: false, repairs: [askSurname] });

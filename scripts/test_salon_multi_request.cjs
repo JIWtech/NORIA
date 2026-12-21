@@ -533,6 +533,10 @@ test('pedido do nome completo que pergunta outra coisa é recusado e a segunda t
   assert.ok(!r.events.some(e => e.handoff === true), 'a conversa segue com a IA');
   const checks = r.calls.filter(c => c.url.includes('generateContent') && JSON.stringify(c.body).includes('asks_full_name'));
   assert.equal(checks.length, 2, 'uma conferência por tentativa');
+  // Gemini real 21/12: o modelo repetia só a tag nas duas reescritas porque a regra anterior manda devolver somente a tag.
+  const rewrites = r.calls.filter(c => c.url.includes('generateContent') && JSON.stringify(c.body).includes('CORREÇÃO OPERACIONAL'));
+  assert.ok(rewrites.length >= 1);
+  for (const call of rewrites) assert.match(JSON.stringify(call.body), /Ignore qualquer regra anterior que mande devolver somente a tag/);
   assert.ok(!JSON.stringify(checks[0].body).includes('Isabela, corte dia 30'), 'a conferência só recebe o nome e a resposta, não a conversa');
 });
 

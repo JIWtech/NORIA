@@ -4127,7 +4127,8 @@ async function runTurn() {
           : /APPOINTMENT_FULL_NAME_REQUIRED/.test(code)
             ? 'falta o nome completo, com sobrenome, da pessoa que será atendida (' + (requestAction.customerName || 'nome informado') + '). Peça só o sobrenome ou o nome completo dessa pessoa, sem pedir o nome de quem escreve.'
             : 'o dia e o horário entendidos já passaram. Explique com naturalidade e pergunte qual dia e horário futuro a pessoa prefere (um dia da semana sem data é a próxima ocorrência futura).';
-        const instruction = '\n\nCORREÇÃO OPERACIONAL: nada foi registrado: ' + reason + ' Não diga que registrou e não emita tag de agendamento.';
+        // O prompt do pedido manda devolver só a tag; sem desfazer isso, o modelo repetia a tag nas duas reescritas (Gemini real 21/12).
+        const instruction = '\n\nCORREÇÃO OPERACIONAL: nada foi registrado: ' + reason + ' Ignore qualquer regra anterior que mande devolver somente a tag de registro: escreva uma mensagem curta e visível à pessoa. Não diga que registrou e não emita tag de agendamento.';
         // A reescrita que já desistiu (texto de erro do tenant) também não serve: segue para o recurso próprio do caso.
         const usable = text => !parseAppointmentRequestAction(text) && Boolean(cleanReplyText(text).trim())
           && ![salonLiteralTemplate(context, 'processing_error_template'), salonLiteralTemplate(context, 'review_handoff_template')]

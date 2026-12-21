@@ -1217,6 +1217,10 @@ function createSalonHelpers(helpers, input, env, profile) {
           renderTemplate('full_name_template'), { nome_informado: name || null });
         return finish('name_requested', plainReply(asked));
       };
+      // Nome de uma palavra só (guarda técnica, sem leitura semântica): o motor recusa o registro sem sobrenome e as reescritas
+      // dele devolviam a tag de novo (Gemini real 21/12). Aqui o adaptador escreve a pergunta do sobrenome, com revisão. Completar o
+      // nome de um pedido pendente traz o nome inteiro, então não passa por aqui.
+      if (slotReady && name && name.trim().split(/\s+/u).length < 2) return askName('name_incomplete');
       if (!candidates.length) {
         const reason = name ? 'name_unproven' : 'name_missing';
         return slotReady ? askName(reason) : fallback(reason, confirmName);
