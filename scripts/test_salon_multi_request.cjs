@@ -211,6 +211,33 @@ test('segundo pedido para a mesma pessoa não vira novo registro', async () => {
   assert.deepEqual(r.patched, []);
 });
 
+// Erro de 21/12 (Mariana e Carla, Arte Bronze): a cliente corrigiu só o dia do pedido aberto e o modelo emitiu CRIAR em vez
+// de ATUALIZAR. A mesma pessoa, com o mesmo serviço e outro dia ou hora, é alteração do pedido aberto: nunca vai para a
+// equipe e o card não fica com a data antiga.
+test('mesma pessoa e mesmo serviço com outro dia ou hora altera o pedido aberto, sem passar para a equipe', async () => {
+  const sameService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Corte|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+  const r = await run({ request: contextual, appointments: [mother], response: sameService, texts: ['Na verdade pode ser dia 30 às 15h'] });
+  assert.equal(r.result.ok, true, JSON.stringify(r.result));
+  assert.deepEqual(r.posted, [], 'não cria um segundo pedido');
+  assert.equal(r.patched.length, 1, 'altera o pedido aberto');
+  assert.equal(r.patched[0].metadata.requested_date, '2099-09-30');
+  assert.equal(r.patched[0].metadata.requested_time, '15:00');
+  assert.deepEqual(r.patched[0].metadata.services, ['Corte']);
+  assert.equal(r.patched[0].metadata.request_version, 2);
+  assert.ok(!r.events.some(e => e.handoff === true), 'a conversa segue com a IA');
+  assert.ok(r.events.some(e => e.service === 'agendamento_pendente'), 'o pedido segue pendente');
+  assert.match(r.sentText, /^Pedido atualizado para Corte/, 'usa o texto de pedido atualizado, não o recibo de pedido novo');
+  assert.ok(!r.events.some(e => e.ai_error === 'appointment_not_created'));
+});
+
+test('mesma pessoa com serviço diferente continua indo para a equipe e não altera o pedido aberto', async () => {
+  const otherService = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Escova|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+  const r = await run({ request: contextual, appointments: [mother], response: [otherService, 'Vou pedir à equipe para ajustar esse pedido.'] });
+  assert.deepEqual(r.posted, []);
+  assert.deepEqual(r.patched, []);
+  assert.ok(r.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'));
+});
+
 test('pedido gravado: o seguimento do adaptador sai depois do recibo', async () => {
   const followUp = 'E a sua mãe, qual é o nome completo dela?';
   const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'], followUp });
@@ -581,6 +608,18 @@ test('flyer pedido pela IA: texto sem a tag e a imagem logo depois, registrada c
   assert.equal(flyerEvent.raw_payload.flyer_id, 'tabela_precos');
   assert.equal(flyerEvent.raw_payload.media.origin, 'assistant');
   assert.equal(r.events.find(e => e.raw_payload?.reply_actions)?.raw_payload.reply_actions.flyer_requested, 'tabela_precos');
+});
+
+// Erro de 21/12 (Valquíria, Arte Bronze): o flyer herdava handoff=true da resposta de transferência. Sem origem de controle nem
+// entrega confirmada, ele virava o "último controle" da conversa e a mensagem seguinte do cliente falhava com
+// TURN_CONTROL_ORIGIN_REQUIRED. A transferência é do evento do texto; a imagem que acompanha nunca é controle.
+test('flyer enviado numa resposta de transferência não carrega handoff: o controle fica no evento do texto', async () => {
+  const r = await run({ request: mode, texts: ['Preciso remarcar'], response: 'Vou passar para a equipe. [HUMANO_SOLICITADO] [ENVIAR_FLYER:tabela_precos]', extra: { flyers } });
+  assert.equal(r.media.length, 1, 'a imagem sai');
+  const flyerEvent = r.events.find(e => e.service === 'assistant_flyer');
+  assert.ok(flyerEvent, 'evento do flyer');
+  assert.equal(flyerEvent.handoff, false);
+  assert.ok(r.events.some(e => e.service !== 'assistant_flyer' && e.handoff === true), 'o texto continua marcando a transferência');
 });
 
 test('o prompt lista só os flyers ativos, válidos e do próprio tenant', async () => {

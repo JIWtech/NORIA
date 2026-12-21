@@ -1,0 +1,24 @@
+{
+  "erro_a_remarcar_com_flyer_e_transferencia": {
+    "historico": [
+      ["cliente", "Oi Thaís, tenho horário na terça às 10h", 30],
+      ["empresa", "Oi! Tudo certo, esperamos você na terça às 10h ☀️", 29]
+    ],
+    "turnos": [
+      ["Bom dia, preciso remarcar meu horário de terça pra quarta", "pode ser?"]
+    ]
+  },
+  "erro_b_corrige_horario_do_pedido_aberto": [
+    "Quero marcar a 360 na terça às 10h, Juliana Ferreira Santos",
+    "Na verdade pode ser às 14h"
+  ],
+  "erro_c_so_o_primeiro_nome": {
+    "historico": [
+      ["cliente", "Oi, bom dia! Gostaria de saber se tem vaga para a 360", 5],
+      ["empresa", "Bom dia! Para marcar a Máquina 360, qual é o seu nome completo, por favor?", 4]
+    ],
+    "turnos": [
+      ["Isabela", "Quero fazer a 360 na terça às 10h"]
+    ]
+  }
+}

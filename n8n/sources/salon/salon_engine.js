@@ -1731,6 +1731,16 @@ function sameAppointmentRequestSlot(request, action) {
     && (!action.services.length || services(metadata.services) === services(action.services));
 }
 
+// Pedido novo da mesma pessoa que repete os serviços do pedido aberto e muda o dia ou a hora: o cliente corrigiu a data. Serviço
+// diferente (ou ausente) não é correção, e dia e hora iguais é repetição; nos dois casos o pedido segue para a equipe.
+function appointmentRequestIsReschedule(request, action) {
+  const metadata = request?.metadata || {};
+  const services = list => (list || []).map(item => normalizeText(item)).sort().join(';');
+  return action.services.length > 0 && services(metadata.services) === services(action.services)
+    && Boolean(action.date) && Boolean(action.time)
+    && (metadata.requested_date !== action.date || metadata.requested_time !== action.time);
+}
+
 function findAppointmentRequestForRecipient(requests, name) {
   const key = appointmentRecipientKey(name);
   return key ? (requests || []).find(item => appointmentRecipientKey(item.contact_name || item.metadata?.customer_name) === key) || null : null;
@@ -1868,7 +1878,14 @@ async function saveAppointmentRequest(context, action, open, openRequests = open
     if (completed) {
       open = completed;
       action = { ...action, kind: 'update', services: [], date: '', time: '', nameCompleted: true };
-    } else if (findAppointmentRequestForRecipient(openRequests, action.customerName)) throw new Error('APPOINTMENT_REQUEST_CHANGED');
+    } else {
+      const sameRecipient = findAppointmentRequestForRecipient(openRequests, action.customerName);
+      if (sameRecipient && appointmentRequestIsReschedule(sameRecipient, action)) {
+        // Mesma pessoa e mesmo serviço, só outro dia ou hora: é a alteração do pedido aberto, não um pedido novo.
+        open = sameRecipient;
+        action = { ...action, kind: 'update', services: [], rescheduled: true };
+      } else if (sameRecipient) throw new Error('APPOINTMENT_REQUEST_CHANGED');
+    }
   }
   const base = action.kind === 'update' ? open.metadata || {} : {};
   const customerName = action.customerName || base.customer_name || '';
@@ -1907,7 +1924,7 @@ async function saveAppointmentRequest(context, action, open, openRequests = open
   if (contextual) {
     const written = await writeContextualAppointmentRequest(context, action.kind === 'update' ? open : null, { title, contact_name: customerName, starts_at: startsAt, ends_at: endsAt }, details, requestKey);
     // Sinaliza ao turno que foi só o nome completado: a resposta usa o texto de pedido atualizado, sem repetir o recibo.
-    return action.nameCompleted ? { ...written, name_completed: true } : written;
+    return action.nameCompleted ? { ...written, name_completed: true } : action.rescheduled ? { ...written, rescheduled: true } : written;
   }
   const result = await supabasePost('/rest/v1/rpc/magia_upsert_appointment_request', {
     p_tenant: context.tenant.id, p_channel: 'whatsapp', p_chat: String(chatId), p_contact: customerName,
@@ -3177,7 +3194,9 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery, { companion
       tenant_id: context.tenant.id, tenant_slug: tenantSlug, channel_type: 'whatsapp',
       external_conversation_id: chatId, external_message_id: String(id), direction: 'outbound',
       sender_type: 'assistant', message_text: delivery.caption, contact_name: turn.messages.at(-1)?.name || firstName,
-      service: 'assistant_flyer', stage: event.stage, handoff: Boolean(event.handoff), ai_provider: 'assistant_flyer',
+      // handoff sempre falso: a transferência pertence ao evento do texto, que tem entrega confirmada. A imagem não é
+      // controle da conversa; herdar handoff=true a tornava o "último controle" sem origem (TURN_CONTROL_ORIGIN_REQUIRED).
+      service: 'assistant_flyer', stage: event.stage, handoff: false, ai_provider: 'assistant_flyer',
       delivery_status: 'sent', response_text: null,
       raw_payload: { flyer_id: flyer.id, ...(resend ? { resend: true } : {}), conversation_session_id: turn.boundary_id,
         triggered_by_message_id: textDelivery?.id || null,
@@ -4002,7 +4021,7 @@ async function runTurn() {
       } else {
         const request = await saveAppointmentRequest(context, requestAction,
           requestAction.kind === 'update' ? selectOpenAppointmentRequest(appointments.openRequests, requestAction) : null, appointments.openRequests || []);
-        const template = (requestAction.kind === 'update' || request.name_completed === true) && requestConfig.reply_mode === 'contextual'
+        const template = (requestAction.kind === 'update' || request.name_completed === true || request.rescheduled === true) && requestConfig.reply_mode === 'contextual'
           && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
           ? requestConfig.updated_template : requestConfig.received_template;
         const received = [renderAppointmentRequest(template, request, context), extraTimeNotice(context, request.starts_at)]
