@@ -17,6 +17,8 @@ function env(name, fallback = '') {
   try { const value = $env[name]; return String(value === undefined || value === null ? fallback : value).trim(); } catch (_) { return fallback; }
 }
 function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
+function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
 function newLeaseToken() {
   try { if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID(); } catch (_) {}
   const hex = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
@@ -288,7 +290,7 @@ async function releaseGemini(lease, outcome) {
   await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 }).catch(() => {});
 }
 
-async function reviewOptOut(review, leaseToken, apiKey) {
+async function reviewOptOut(review, leaseToken) {
   const finish = (status, decision) => rpc('broadcast_finish_opt_out_review',
     { p_event_id: review.event_id, p_lease_token: leaseToken, p_status: status, p_decision: decision });
   try {
@@ -310,7 +312,7 @@ async function reviewOptOut(review, leaseToken, apiKey) {
     let body;
     try {
       body = await http({ method: 'POST', url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: payload, timeout: 20000 });
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKeyFor(review.tenant_slug) }, body: payload, timeout: 20000 });
     } catch (error) {
       await releaseGemini(quota.lease, 'released');
       throw error;
@@ -347,13 +349,14 @@ async function reviewOptOut(review, leaseToken, apiKey) {
 }
 
 async function detectOptOuts(leaseToken) {
+  // A rodada mistura clientes: sem a chave geral, não começa (como antes). Cada análise usa a chave do próprio cliente.
   const apiKey = env('GEMINI_API_KEY');
   if (!apiKey) return { stage: 'opt_out_detection', skipped: 'gemini_key_missing' };
   const report = { stage: 'opt_out_detection', reviewed: 0, opted_out: 0, deferred: 0 };
   try {
     const reviews = await rpc('broadcast_claim_opt_out_reviews', { p_lease_token: leaseToken, p_limit: 10, p_lease_seconds: 120 });
     for (const review of Array.isArray(reviews) ? reviews : []) {
-      const result = await reviewOptOut(review, leaseToken, apiKey);
+      const result = await reviewOptOut(review, leaseToken);
       report.reviewed += 1;
       if (result === 'opted_out') report.opted_out += 1;
       if (result === 'deferred') report.deferred += 1;

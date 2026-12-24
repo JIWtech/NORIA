@@ -290,6 +290,13 @@ test('falha do Gemini: nada sai e vai para nova tentativa com o motivo; a reserv
   }
 });
 
+test('usa a chave do Gemini do cliente, mesmo sem a geral; a de outro cliente nunca', async () => {
+  const own = await run({ env: { ...ENV, GEMINI_API_KEY: '', GEMINI_API_KEY_ARTE_BRONZE: 'da-arte' } });
+  assert.deepEqual(own.prompts.map(prompt => prompt.headers['x-goog-api-key']), ['da-arte']);
+  const other = await run({ env: { ...ENV, GEMINI_API_KEY_RHARO: 'do-rharo' } });
+  assert.deepEqual(other.prompts.map(prompt => prompt.headers['x-goog-api-key']), ['fake-gemini']);
+});
+
 test('cota recusada ou Gemini sem chave: não chama o Gemini e vai para nova tentativa', async () => {
   const quota = await run({ reserve: { allowed: false, reason: 'tenant_daily_limit' } });
   assert.deepEqual(quota.prompts, []);

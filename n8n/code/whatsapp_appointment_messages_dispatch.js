@@ -11,6 +11,8 @@ function env(name, fallback = '') {
   try { return String($env[name] || fallback).trim(); } catch (_) { return fallback; }
 }
 function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
+function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
 async function request(method, url, headers = {}, body = undefined) {
   return this.helpers.httpRequest({ method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
 }
@@ -274,7 +276,7 @@ function auditMessage(text, input) {
 async function writeMessage(job, input) {
   const context = job.message_context || {};
   const model = geminiModel(context);
-  const apiKey = env('GEMINI_API_KEY');
+  const apiKey = geminiKeyFor(job.tenant_slug);
   if (!apiKey || !model) throw new GenerationError('gemini:not_configured');
   const thinking = /^gemini-3\./.test(model);
   const payload = {

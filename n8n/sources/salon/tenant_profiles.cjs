@@ -18,6 +18,7 @@ const TENANT_PROFILES = Object.freeze({
     instance: 'testes',
     label: 'RHARO',
     extra_lease_prefix: 'rharo_extra:',
+    addressing: 'feminine',
     workflow_id: 'dH6kDxJtiAIKjK0r',
     workflow_name: 'NORIA EXT | Rharo | Atendimento e Agendamentos',
     workflow_file: 'n8n/workflows/NORIA-EXT-Rharo-Atendimento-e-Agendamentos--dH6kDxJtiAIKjK0r.json',

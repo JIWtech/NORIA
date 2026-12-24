@@ -206,7 +206,9 @@ async function main(helpers) {
     const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
     const body = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       'Content-Type': 'application/json',
-      'x-goog-api-key': env('GEMINI_API_KEY'),
+      // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral. Escrita aqui porque o build projeta só
+      // trechos deste arquivo no nó publicado; o envSuffix já existe nele.
+      'x-goog-api-key': env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'),
     }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 500, responseMimeType: 'application/json' } });
     await recordAiUsage(tenant, model, 'kanban_order', body);
     const text = body?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
@@ -410,7 +412,8 @@ function flyerDelivery(flyer, supabaseUrl) {
   // expected: { date: 'AAAA-MM-DD', time: 'HH:MM', services?: [], template?: string }. Devolve o texto ou lança.
   async function composeWithGemini(settings, tenant, row, purpose, expected, extraFacts = {}) {
     const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
-    const key = required(env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
+    // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral.
+    const key = required(env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
     if (!/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Modelo Gemini invalido');
     // Data por extenso para o texto à cliente ("terça-feira, 29 de setembro"); o campo estruturado conferido segue DD/MM/AAAA.
     const [isoYear, isoMonth, isoDay] = expected.date.split('-').map(Number);
@@ -751,7 +754,8 @@ function flyerDelivery(flyer, supabaseUrl) {
     if (!row.updated_at) throw new Error('Agendamento sem versao para controle de envio');
     const settings = await loadTenantSettings(tenant.id);
     const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
-    const key = required(env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
+    // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral.
+    const key = required(env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
     if (!/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Modelo Gemini invalido');
     const context = { empresa: tenant.name || tenant.slug, segmento: tenant.industry || settings.industry || '',
       tom: String(settings.tone || '').slice(0, 400),

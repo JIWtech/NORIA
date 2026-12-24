@@ -3128,7 +3128,7 @@ async function salesGenerate(context, history, inventory, media, documentStatus,
     .map(item => ({ inlineData: { mimeType: 'image/webp', data: item._asset.base64 } }));
   markUsage();
   const body = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-    { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+    { 'Content-Type': 'application/json' },
     {
       system_instruction: {
         parts: [{
@@ -4148,7 +4148,7 @@ async function salesDialogueJson(context, role, instructions, payload, schema) {
   if (!usageGate(context).allowed) throw Error('SALES_USAGE_LIMIT');
   markUsage();
   const body = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-    { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') }, {
+    { 'Content-Type': 'application/json' }, {
     system_instruction: { parts: [{ text: role + '\n' + instructions }] },
     contents: [{ role: 'user', parts: [{ text: JSON.stringify(payload) }] }],
     generationConfig: {
@@ -5043,7 +5043,7 @@ async function salesAuditPrimaryDialogue(context, generated, plan, collection, e
     // when configured, and fail-closed on any refusal. Requiring the shared controller is an
     // operator policy (GEMINI_RATE_CONTROL_REQUIRED), not hard-coded for the auditor alone.
     const response = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-      { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+      { 'Content-Type': 'application/json' },
       salesSemanticAuditRequest(scopeKey, reply, claims, sources, model, (plan?.requests || []).some(request => request.topic === 'photos'), attachments, nameAudit),
       { retry: false, operation: 'dialogue_audit' });
     const candidate = response?.candidates?.[0];
@@ -8460,7 +8460,7 @@ async function salesClassifyImages(context, rows, history = []) {
       if (!usageGate(context).allowed) throw new Error('SALES_USAGE_LIMIT');
       markUsage();
       const response = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + settingsFor(context).ai_model + ':generateContent',
-        { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+        { 'Content-Type': 'application/json' },
         {
           contents: [{
             role: 'user', parts: [...visual.map(item => ({ inlineData: { mimeType: item.mime, data: item.base64 } })),
@@ -8672,7 +8672,7 @@ async function salesReadMedia(context, history = [], lead = null) {
     markUsage();
     const str = { type: 'STRING' };
     const response = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + settingsFor(context).ai_model + ':generateContent',
-      { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+      { 'Content-Type': 'application/json' },
       {
         contents: [{
           role: 'user', parts: [{ inlineData: { mimeType: mime, data: base64 } },

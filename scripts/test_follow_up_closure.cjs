@@ -18,13 +18,13 @@ function withClock(iso, fn) {
   return fn().finally(() => { globalThis.Date = Real; });
 }
 
-async function run({ sales = false, salesFollowUp = {}, modelText = '{"action":"send","reply":"Oi! Ficou alguma dúvida sobre os serviços?"}', anchor = {} } = {}) {
-  const calls = [], finishes = [], cancelledSteps = []; let sends = 0, models = 0, prompt = null;
+async function run({ sales = false, salesFollowUp = {}, modelText = '{"action":"send","reply":"Oi! Ficou alguma dúvida sobre os serviços?"}', anchor = {}, env = {} } = {}) {
+  const calls = [], finishes = [], cancelledSteps = []; let sends = 0, models = 0, prompt = null, geminiKey = null;
   const job = { id: 'job', lease_token: 'lease', tenant_id: 'tenant', tenant_slug: 'client', channel_type: 'whatsapp',
     external_conversation_id: '5521988887777@s.whatsapp.net', anchor_created_at: '2026-10-01T12:00:00Z', anchor_event_id: 'anchor', step_key: '3h' };
   const settings = { ...(sales ? { conversation_capability: 'sales_v1' } : {}), ai_model: 'gemini-2.5-flash', system_prompt: 'Prompt',
     sales_follow_up: { enabled: true, messages: { '3h': 'Podemos continuar seu atendimento?' }, ...salesFollowUp } };
-  const request = async ({ url, method, body }) => {
+  const request = async ({ url, method, body, headers }) => {
     calls.push({ url, method, body }); const u = new URL(url), table = u.pathname.split('/').at(-1);
     if (table === 'magia_claim_followup_jobs') return [job];
     if (table === 'tenant_settings') return [{ settings }];
@@ -45,16 +45,22 @@ async function run({ sales = false, salesFollowUp = {}, modelText = '{"action":"
     if (table === 'channels') return [{ external_id: 'client' }];
     if (u.hostname === 'evo.test') { sends++; return { key: { id: 'msg' } }; }
     if (u.hostname === 'generativelanguage.googleapis.com') {
-      models++; prompt = body;
+      models++; prompt = body; geminiKey = headers['x-goog-api-key'];
       return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: modelText }] } }] };
     }
     throw Error('Unexpected ' + url);
   };
   const result = await withClock('2026-10-24T18:00:00Z', () => new AsyncFunction('$env', dispatch).call({ helpers: { httpRequest: request } },
     { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'fake', GEMINI_API_KEY: 'fake',
-      EVOLUTION_API_URL_CLIENT: 'https://evo.test', EVOLUTION_API_KEY_CLIENT: 'fake', EVOLUTION_INSTANCE_CLIENT: 'client' }));
-  return { result, calls, finishes, sends, models, prompt, cancelledSteps };
+      EVOLUTION_API_URL_CLIENT: 'https://evo.test', EVOLUTION_API_KEY_CLIENT: 'fake', EVOLUTION_INSTANCE_CLIENT: 'client', ...env }));
+  return { result, calls, finishes, sends, models, prompt, geminiKey, cancelledSteps };
 }
+
+test('despachante: usa a chave do Gemini do cliente, senão a geral', async () => {
+  assert.equal((await run()).geminiKey, 'fake');
+  assert.equal((await run({ env: { GEMINI_API_KEY_CLIENT: 'do-cliente', GEMINI_API_KEY_OUTRO: 'de-outro' } })).geminiKey, 'do-cliente');
+  assert.equal((await run({ env: { GEMINI_API_KEY_OUTRO: 'de-outro' } })).geminiKey, 'fake');
+});
 
 test('despachante: cliente encerrou ou recusou na conversa de origem → cancela sem gerar nem enviar', async () => {
   for (const value of ['closed', 'declined']) {

@@ -26,6 +26,13 @@ for (const file of ['n8n/sources/noria_core.js', 'n8n/sources/salon/salon_engine
       assert.match(sessionHandoffMessage(context), /fora do expediente/);
       assert.doesNotMatch(sessionHandoffMessage(context), /Vou chamar/);
       assert.doesNotMatch(sessionHandoffMessage({ settings: { settings: {} } }), /Vou chamar/);
+      // handoff_closed_hours_notice (motor do salão, Arte Bronze, 22/12/2026): só o false explícito tira o aviso.
+      if (file.includes('salon')) {
+        const withNotice = value => sessionHandoffMessage({ settings: { ...context.settings, settings: { handoff_closed_hours_notice: value } } });
+        assert.doesNotMatch(withNotice(false), /expediente/);
+        assert.match(withNotice(false), /Vou chamar a equipe/);
+        for (const value of [true, null, undefined]) assert.match(withNotice(value), /fora do expediente/);
+      }
     } finally { global.Date = OriginalDate; }
   });
 }

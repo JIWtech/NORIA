@@ -4,6 +4,8 @@ function env(name, fallback = '') {
   try { return String($env[name] || fallback).trim(); } catch (_) { return fallback; }
 }
 function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
+function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
 function trimText(value, limit = 900) { return String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit); }
 // The generator may decline (action skip): an empty reply is never sent. The old shape ({reply}) still sends.
 function parseReply(value) {
@@ -200,7 +202,7 @@ async function releaseGeminiFollowUp(lease, outcome) {
 
 async function generate(job, settings, history) {
   const model = String(settings.ai_model || env('GEMINI_MODEL', 'gemini-2.5-flash')).trim();
-  const apiKey = env('GEMINI_API_KEY');
+  const apiKey = geminiKeyFor(job.tenant_slug);
   const prompt = String(settings.system_prompt || '').trim();
   if (!apiKey || !prompt || !/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Prompt, modelo ou GEMINI_API_KEY ausente');
   const input = {

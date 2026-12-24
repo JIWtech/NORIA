@@ -14,8 +14,8 @@ function createSalonHelpers(helpers, input, env, profile) {
       || input.noria_engine_phase !== 'single' || !input.remoteJid) {
     throw Error('IC_SALON_ADAPTER_SCOPE_INVALID');
   }
-  // Tratamento da pessoa atendida (perfil do tenant). Sem addressing, neutro até ela se identificar (I&C Salon e Rharo).
-  // Com addressing 'feminine' (público feminino, ex.: Arte Bronze), tratar no feminino é o esperado e só o masculino é desvio.
+  // Tratamento da pessoa atendida (perfil do tenant). Sem addressing, neutro até ela se identificar (I&C Salon).
+  // Com addressing 'feminine' (público feminino: Arte Bronze e Rharo), tratar no feminino é o esperado e só o masculino é desvio.
   const feminineAddressing = profile.addressing === 'feminine';
   const genderStyleRule = feminineAddressing
     ? 'ou trata a pessoa atendida no masculino (o atendimento é no feminino: “querida”, “linda”, “maravilhosa” e “cliente” com artigo feminino estão corretos).'

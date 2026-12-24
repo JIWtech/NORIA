@@ -1988,9 +1988,8 @@ test('revisor de estilo com addressing feminine: a reescrita pede tratamento no 
 test('perfil: addressing aceita só feminine e só é embutido quando presente', () => {
   const { validateTenantProfile } = require('./tenant_profiles.cjs');
   assert.throws(() => validateTenantProfile({ ...TENANT_PROFILES.ic_salon, addressing: 'masculine' }), /TENANT_ENGINE_PROFILE_INVALID/);
-  assert.equal(TENANT_PROFILES.arte_bronze.addressing, 'feminine');
-  assert.match(wrapSalonEngine(core, TENANT_PROFILES.arte_bronze), /"addressing":"feminine"/);
-  for (const slug of ['ic_salon', 'rharo']) assert.doesNotMatch(wrapSalonEngine(core, TENANT_PROFILES[slug]).split('\n')[0], /addressing/);
+  for (const slug of ['arte_bronze', 'rharo']) assert.match(wrapSalonEngine(core, TENANT_PROFILES[slug]).split('\n')[0], /"addressing":"feminine"/, slug);
+  assert.doesNotMatch(wrapSalonEngine(core, TENANT_PROFILES.ic_salon).split('\n')[0], /addressing/);
 });
 
 test('resposta cortada por tamanho: a reescrita é orientada a usar a tag do catálogo em vez de prometer a lista sem ela', async () => {

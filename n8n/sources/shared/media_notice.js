@@ -13,7 +13,7 @@ async function composeMediaNotice(context, history, situation, fallback, options
       .map(row => ({ direction: row.direction, author: row.direction === 'inbound' ? 'cliente' : (row.ai_provider === 'human_operator' ? 'atendente' : 'empresa'),
         text: salesRedactPersonalData(String(row.message_text).slice(0, 400)) }));
     const body = await httpJson('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-      { 'Content-Type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') }, {
+      { 'Content-Type': 'application/json' }, {
         system_instruction: { parts: [{ text: MEDIA_NOTICE_INSTRUCTIONS }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({ situation, handoff: options.handoff === true, intended_meaning: fallback,
           current_messages: (turn?.messages || []).map(m => salesRedactPersonalData(String(m.text || '').slice(0, 200))), recent_conversation: recent }) }] }],

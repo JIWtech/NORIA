@@ -20,12 +20,12 @@ const COLUMNS = [
 ];
 const SUGGESTED = ['novo_contato', 'em_atendimento', 'agendamentos'];
 
-async function call(command, { role = 'manager', payload = { boardId: 'board-1' }, geminiKeys = SUGGESTED } = {}) {
-  const calls = { gemini: [], reorder: [], columns: [] };
-  const httpRequest = async ({ method, url, body }) => {
+async function call(command, { role = 'manager', payload = { boardId: 'board-1' }, geminiKeys = SUGGESTED, extraEnv = {} } = {}) {
+  const calls = { gemini: [], apiKeys: [], reorder: [], columns: [] };
+  const httpRequest = async ({ method, url, body, headers }) => {
     const u = new URL(url); const table = u.pathname.split('/').at(-1);
     if (u.hostname === 'generativelanguage.googleapis.com') {
-      calls.gemini.push(body);
+      calls.gemini.push(body); calls.apiKeys.push(headers['x-goog-api-key']);
       const text = JSON.stringify({ orderedAutomationKeys: geminiKeys, reasoning: 'Fluxo do primeiro contato ao agendamento.' });
       return { candidates: [{ content: { parts: [{ text }] } }] };
     }
@@ -38,10 +38,17 @@ async function call(command, { role = 'manager', payload = { boardId: 'board-1' 
     throw new Error('Unexpected ' + url);
   };
   const input = { headers: { authorization: 'Bearer test' }, body: { command, tenant_slug: 'salon', payload } };
-  const env = { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', GEMINI_API_KEY: 'gemini' };
+  const env = { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', GEMINI_API_KEY: 'gemini', ...extraEnv };
   const result = (await router.call({ helpers: { httpRequest } }, input, env, {})).json;
   return { result, calls };
 }
+
+test('sugestão usa a chave do Gemini do cliente, senão a geral', async () => {
+  const own = await call('suggest_kanban_flow_order', { extraEnv: { GEMINI_API_KEY_SALON: 'do-salao', GEMINI_API_KEY_OUTRO: 'de-outro' } });
+  assert.deepEqual(own.calls.apiKeys, ['do-salao']);
+  const shared = await call('suggest_kanban_flow_order', { extraEnv: { GEMINI_API_KEY_OUTRO: 'de-outro' } });
+  assert.deepEqual(shared.calls.apiKeys, ['gemini']);
+});
 
 test('sugestão devolve a ordem proposta pelo Gemini, com as mesmas colunas', async () => {
   const { result, calls } = await call('suggest_kanban_flow_order');

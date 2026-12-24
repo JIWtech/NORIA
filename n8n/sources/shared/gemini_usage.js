@@ -25,7 +25,8 @@ function usageGate(context = {}) {
   const enabled =
     String(env('GEMINI_ENABLED', 'false')).toLowerCase() === 'true';
 
-  const hasKey = Boolean(env('GEMINI_API_KEY'));
+  // Chave do cliente do turno ou a geral (geminiApiKey, no módulo http_client).
+  const hasKey = Boolean(geminiApiKey());
 
   // V4.5.2:
   // O limite passa a ser controlável pelo settings do tenant.

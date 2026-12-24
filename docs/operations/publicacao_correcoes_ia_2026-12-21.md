@@ -1,6 +1,23 @@
 # Publicação pendente: correções de erros da IA (21/12/2026)
 
-Estado: **preparada, não executada**. Publicar workflows e redeployar o ingresso exigem autorização explícita do responsável.
+Estado (24/12/2026): **workflows do salão publicados em 21/12 às 10h49**; o redeploy do ingresso (seção 2) não foi conferido. Publicar workflows e redeployar o ingresso exigem autorização explícita do responsável.
+
+## Pendente desde 24/12: chave do Gemini por cliente nos salões
+
+A chave por cliente (`GEMINI_API_KEY_<CLIENTE>`, senão a `GEMINI_API_KEY` geral) foi ao ar em 18/12 às 22h03 sem passar pelo git. A publicação de 21/12, feita das fontes, a apagou dos três salões; o motor compartilhado e o roteador continuaram com ela. Em 24/12 ela entrou nas fontes, junto com outras duas mudanças que só existiam no ar: tratamento feminino no Rharo e `handoff_closed_hours_notice` na Arte Bronze. O teste `scripts/test_gemini_key_per_tenant.cjs` prende a regra.
+
+- **Falta publicar:** só o nó `CORE | Motor conversacional` de Arte Bronze, I&C Salon e Rharo. O motor compartilhado e o roteador gerados pelo `dev` já são iguais aos do ar.
+- **I&C Salon e Rharo** recebem também o código do `handoff_closed_hours_notice`, que sem o `false` na configuração não muda nada.
+- **Variáveis:** a chave de cada cliente precisa existir no ambiente do serviço `n8n` (Easypanel, com Deploy), por exemplo `GEMINI_API_KEY_ARTE_BRONZE`, `GEMINI_API_KEY_IC_SALON` e `GEMINI_API_KEY_RHARO`. Sem ela, o cliente segue na geral, sem aviso. Em 18/12 às 22h14 nenhuma existia.
+- **Conferência (só leitura, feita em 24/12):**
+
+```powershell
+node scripts/publish_exports_by_id.cjs check --only=s8PSiFqzw3mMfrjG,yxdKP0PeskDMUFSo,dH6kDxJtiAIKjK0r --nodes="CORE | Motor conversacional" --expect=s8PSiFqzw3mMfrjG:d6c7d4f9-0602-41f8-bd8c-6185bf1891dc,yxdKP0PeskDMUFSo:223c8753-81d3-49e0-a7ec-0bba1b1bba6e,dH6kDxJtiAIKjK0r:f4154ed8-d632-4025-a6f4-60d23a8d2288
+```
+
+- **Publicação (só com autorização):** o mesmo comando com `apply`. **Rollback:** as versões do `--expect` acima, pelo histórico do n8n ou pelo backup que o `apply` grava em `.local/deploy_backups`.
+
+O restante deste documento é o registro da publicação de 21/12.
 
 ## O que entra (commits locais no `dev`, nenhum publicado)
 
