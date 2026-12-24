@@ -22,17 +22,17 @@ function semantic(yearUnknown, evidence = ['in-now']) {
   };
 }
 
-async function decide(text, yearUnknown, evidence) {
+async function decide(text, yearUnknown, evidence, { pending = 'sell_year', brand = 'Chevrolet', year = null } = {}) {
   const input = {
     tenant_id: tenant, tenant_slug: 'wesley_automoveis', instance: 'fixture', remoteJid: 'fixture@s.whatsapp.net',
     noria_extension: 'genesis', noria_contract_version: '2.0', operation: 'commercial.decide', noria_phase: 'commercial_decision',
     noria_verified_settings: { tenant_id: tenant, whatsapp_processing_mode: 'conversation_core_v1', conversation_capability: 'sales_v1',
       sales: { stage_keys: { appraisal: 'sales_appraisal' }, stages: { sales_appraisal: { allow_ai: false } } },
-      sdr_rules: { minimum_purchase_year: 1995 }, business_facts: { vehicle_appraisal: { remote: { photos_required: true, condition_description_required: true } } } },
+      sdr_rules: { minimum_purchase_year: 1995, rejected_purchase_brands: ['Ford'] }, business_facts: { vehicle_appraisal: { remote: { photos_required: true, condition_description_required: true } } } },
     turn: { claimed: true, token, boundary_id: 'session', messages: [{ id: 'msg-now', event_id: 'in-now', text }] },
     noria_business_context: { session_id: 'session', request_id: 'fixture:' + token },
-    state: { intent: 'sell', transaction_mode: 'sell', sell_vehicle: { brand: 'Chevrolet', model: 'Celta', year: null },
-      dialogue_context: { pending_requirement: 'sell_year' } },
+    state: { intent: 'sell', transaction_mode: 'sell', sell_vehicle: { brand, model: 'Celta', year },
+      dialogue_context: { pending_requirement: pending } },
     appraisal_evidence: { contract: 'noria_appraisal_evidence_v1', vehicle_photo_count: 0, description_reported: false, appraisal_channel: 'remote' },
     semantic_intent: semantic(yearUnknown, evidence), dialogue_plan: { next_requirement: 'sell_year', handoff_reason: 'none' },
   };
@@ -52,6 +52,21 @@ test('ano desconhecido com prova atual aciona avaliação humana sem palavras-ch
   const decision = await decide('O ano? Boa pergunta, me fugiu completamente', true);
   assert.equal(decision.handoff.required, true);
   assert.equal(decision.handoff.reason, 'appraisal_review');
+});
+
+test('ano desconhecido dito espontaneamente vale igual, sem a pergunta ter sido feita antes', async () => {
+  for (const pending of ['', 'sell_model', 'vehicle_photo']) {
+    const decision = await decide('Quero vender meu Celta, mas não sei o ano dele', true, ['in-now'], { pending });
+    assert.deepEqual([decision.handoff.required, decision.handoff.reason], [true, 'appraisal_review'], pending || 'sem pendência');
+    assert.equal(decision.commercial_state.pending_requirement, '', 'não insiste no ano');
+  }
+});
+
+test('ano desconhecido não leva à avaliação marca recusada nem veículo com ano já informado', async () => {
+  const rejected = await decide('Quero vender meu Ford, não sei o ano', true, ['in-now'], { pending: '', brand: 'Ford' });
+  assert.equal(rejected.operations.purchase_policy.reason, 'rejected_brand');
+  assert.equal(rejected.handoff.required, false);
+  assert.equal((await decide('Não sei o ano', true, ['in-now'], { pending: '', year: 2010 })).handoff.required, false);
 });
 
 test('ano desconhecido sem evidência atual não autoriza transferência', async () => {

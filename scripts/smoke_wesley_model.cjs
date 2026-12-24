@@ -12,7 +12,7 @@ settings.business_facts=JSON.parse(read('clients/wesley_automoveis/03_dados_conf
 let messages=[];
 const ctx=vm.createContext({
   normalizeText:v=>String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(),
-  settingsFor:()=>settings,markUsage:()=>{},env:k=>process.env[k],
+  settingsFor:()=>settings,env:k=>process.env[k],
   groundingHistory:()=>messages,turn:{messages:[]},
   buildDateContext:()=>({today:new Date().toISOString().slice(0,10),timeZone:'America/Sao_Paulo'}),
   helpers:{httpRequest:async({url})=>{

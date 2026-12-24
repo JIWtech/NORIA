@@ -1,10 +1,8 @@
 // Aba Integrações (02/12/2026): o painel consulta o status do WhatsApp da empresa e pede o QR Code da Evolution
 // pelo roteador. Só dono/administrador; a chave da Evolution nunca volta ao navegador.
 // Rodar: node --test scripts/test_whatsapp_connection_commands.cjs
-// Roteador publicado: o painel fala com o nó "Executar Comando1" do roteador do n8n, que o build monta a partir do
-// export, não com n8n/code/command_router.js inteiro. Em 03/12/2026 o painel foi ao ar sem esses comandos no nó
-// ("command nao suportado"). Para conferir o código gerado, extraia o jsCode do nó para um arquivo e rode com
-// NORIA_ROUTER_CODE_FILE=<arquivo> node --test scripts/test_whatsapp_connection_commands.cjs
+// O nó "Executar Comando1" é esta fonte inteira (test_build_noria_workflows.cjs confere). Para testar o código no ar,
+// extraia o jsCode do nó para um arquivo e rode com NORIA_ROUTER_CODE_FILE=<arquivo>.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

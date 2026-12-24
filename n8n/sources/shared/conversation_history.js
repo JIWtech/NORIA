@@ -1,31 +1,7 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: deduplicação da mensagem, fronteira
+// regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: fronteira
 // de encerramento ou reinício e controle humano. Lê do motor: tenantSlug e chatId; usa normalizeText, encodeFilter e
 // supabaseGet.
-async function alreadyProcessedExternalMessage(externalMessageId) {
-  if (!externalMessageId) return false;
-
-  try {
-    const path = '/rest/v1/channel_events?select=external_message_id'
-      + '&tenant_slug=eq.' + encodeFilter(tenantSlug)
-      + '&channel_type=eq.whatsapp'
-      + '&external_conversation_id=eq.' + encodeFilter(String(chatId))
-      + '&external_message_id=eq.' + encodeFilter(String(externalMessageId))
-      + '&limit=1';
-
-    const rows = await supabaseGet(path);
-    return Array.isArray(rows) && rows.length > 0;
-  } catch (error) {
-    // Deduplicação nunca pode derrubar o atendimento.
-    return false;
-  }
-}
-
-function eventTime(event) {
-  const value = Date.parse(event?.created_at || '');
-  return Number.isFinite(value) ? value : 0;
-}
-
 function isHumanOutbound(event) {
   if (!event || event.direction !== 'outbound') return false;
   const senderType = normalizeText(event.sender_type);

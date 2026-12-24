@@ -23,6 +23,11 @@ function normalizeWhatsappHandle(value) {
   return digits.length >= 8 ? `${digits}@s.whatsapp.net` : bare;
 }
 // <<< shared_whatsapp_jid
+
+// >>> shared_business_contact_name
+// Nome que é da própria empresa (ou de um papel genérico), e não da pessoa atendida: o WhatsApp do tenant manda o nome da
+// conta como pushName, e gravá-lo trocaria o nome do contato. Projetado pelo build nos nós do Roteador que gravam nome;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
 const KNOWN_TENANT_BUSINESS_PATTERNS = {
   wesley_automoveis: [
     /^(?:g[eê]nesis|wesley)\s*(?:autom[oó]veis|ve[ií]culos|multimarcas|motors|auto)\b/i,
@@ -33,7 +38,7 @@ const KNOWN_TENANT_BUSINESS_PATTERNS = {
     /^(?:g[eê]nesis\s+autom[oó]veis|wesley\s+autom[oó]veis|wesley_automoveis)$/i,
   ],
   clinica_nubia_oficial: [
-    /^(?:cl[ií]nica\s+n[uú]bia(?:\s+oficial)?|n[uú]bia\s+oficial|clinica_nubia_oficial)$/i,
+    /^(?:cl[ií]nica\s+n[uú]bia(?:\s+oficial)?|n[uú]bia\s+oficial|clinica_nubia_oficial|nb\s+bronze(?:\s+n[uú]bia)?)$/i,
   ],
   royal_4x4: [
     /^royal\s+4x4(?:\s+ve[ií]culos)?$/i,
@@ -70,6 +75,7 @@ function isBusinessOrTenantName(candidate, slug = '', inst = '') {
   }
   return false;
 }
+// <<< shared_business_contact_name
 
 function usefulName(value, phone = '', context = {}) {
   const name = String(value || '').trim();

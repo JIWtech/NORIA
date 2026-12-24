@@ -10,9 +10,9 @@ const instructions = core.slice(core.indexOf('const MEDIA_NOTICE_INSTRUCTIONS'),
 
 function compose({ reply = 'Que legal! Por aqui não consigo assistir vídeo, me manda uma foto?', fail = false, allowed = true } = {}) {
   const calls = [];
-  const fn = new Function('settingsFor', 'usageGate', 'markUsage', 'httpJson', 'env', 'turn', 'salesRedactPersonalData',
+  const fn = new Function('settingsFor', 'usageGate', 'httpJson', 'env', 'turn', 'salesRedactPersonalData',
     instructions + 'async ' + slice('composeMediaNotice') + '; return composeMediaNotice;')(
-    () => ({ ai_model: 'gemini-3.5-flash-lite' }), () => ({ allowed }), () => {},
+    () => ({ ai_model: 'gemini-3.5-flash-lite' }), () => ({ allowed }),
     async (method, url, headers, body) => { calls.push(body); if (fail) throw new Error('down');
       return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ reply }) }] } }] }; },
     () => 'k', { messages: [{ event_id: 'e1', text: '[video]' }] }, v => v);

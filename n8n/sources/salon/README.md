@@ -25,7 +25,6 @@ A cada turno, o adaptador confere se tenant, slug e instância da mensagem são 
 | `price_guard.cjs` | Guarda de preço: só aceita o valor do catálogo junto do nome do serviço |
 | `tenant_profiles.cjs` | Perfis dos tenants deste motor |
 | `conversation_route.cjs` | Ramo de cada perfil no nó "CORE \| Motor conversacional único" do roteador |
-| `build_conversation_adapter.cjs` | Gera um subworkflow avulso a partir de um export (uso manual) |
 
 O relé de preço do I&C Salon (`clients/ic_saloon/price_relay.cjs`) é só desse tenant e continua na pasta dele.
 

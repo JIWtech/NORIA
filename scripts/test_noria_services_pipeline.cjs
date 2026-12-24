@@ -33,7 +33,9 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 // Carrega funções REAIS do CORE (por nome, via AST) em um escopo controlado.
 function loadCore(names, globals) {
   const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const source = ast.statements.filter(ts.isFunctionDeclaration).filter(n => names.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
+  // As duas auditorias leem horas e durações pelas mesmas funções de formato.
+  const wanted = names.some(name => ['servicesAudit', 'servicesVerifySemanticReport'].includes(name)) ? [...names, 'servicesTimeMentions', 'servicesFactMinutes'] : names;
+  const source = ast.statements.filter(ts.isFunctionDeclaration).filter(n => wanted.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
   const keys = Object.keys(globals);
   return new Function(...keys, source + '\nreturn {' + names.join(',') + '};')(...keys.map(key => globals[key]));
 }
@@ -141,6 +143,37 @@ test('auditor: cada afirmação é checada na sua autoridade; horários, datas e
   assert.ok(failures({}, receipt).includes('AUDIT_RECEIPT_NOT_REPORTED'), 'o recibo precisa ser informado');
   assert.equal(run({ claims: [claim('reservation', { status: 'completed', date: '2031-03-15', time: '10:00' })] }, receipt).status, 'approved');
   assert.ok(failures({ claims: [claim('reservation', { status: 'completed', date: '2031-03-15', time: '11:30' })] }, receipt).includes('AUDIT_RESERVATION_WITHOUT_RECEIPT'), 'recibo de outro horário');
+});
+
+// Dezembro de 2026, Núbia: 22 respostas foram barradas só porque a prosa citou a duração do serviço ("1h30 a 2h30", fato em
+// minutos) ou a hora de uma regra oficial ("após 17h"). Repetir a regra é permitido; oferecer o horário dela não é.
+test('auditor: duração e hora de regra oficial passam; a mesma hora oferecida como vaga continua reprovada', () => {
+  const { servicesAudit } = loadCore(['servicesAudit'], coreConsts(['SERVICES_CLAIM_KINDS', 'SERVICES_PREPARATION_PURPOSES']));
+  const facts = [{ fact_id: 'service.s1.stay_minutes', value: '90-150' },
+    { fact_id: 'policy.3', value: 'Atendimentos apos 17h, domingos e feriados tem acrescimo de R$ 10,00.' }, { fact_id: 'fee.after_17h', value: '10.00' },
+    { fact_id: 'policy.6', value: 'Remarcacoes com minimo de 24h de antecedencia ou, excepcionalmente, ate 8h antes.' }];
+  const blocks = [{ key: 'sol', text: 'Reserve a manhã livre até as 11h.\n• O agendamento é combinado com a equipe.' }, { key: 'fora', text: 'Chegue até as 9h.' }];
+  const barred = (text, extra = {}) => servicesAudit({ composition: { reply: text, block_keys: [], claims: [] },
+    decision: { facts, services: [{ service_id: 's1' }], approved_blocks: [{ key: 'sol' }] }, execution: {}, proof: null, semantic: {}, blocks, ...extra })
+    .failures.includes('AUDIT_TIME_NOT_AUTHORIZED');
+  for (const text of ['Reserve de 1h30 a 2h30 para ficar com a gente.', 'A sessão leva até 2h30.', 'Atendimentos após as 17h têm acréscimo de R$ 10,00.',
+    'Dá para remarcar até 8h antes.', 'Deixe a manhã livre até as 11h.']) assert.equal(barred(text), false, text);
+  for (const text of ['Temos às 17h.', 'Após 17h tem acréscimo. Temos às 17h, quer?', 'Consigo te encaixar às 8h.', 'Atendemos até 8h.', 'Temos às 1h30.', 'Das 1h30 às 2h30.',
+    'A sessão leva 2h.', 'Às 02:30.', 'Chegue até as 9h.', 'Reserve de 1h30 a 3h30.']) assert.equal(barred(text), true, text);
+  // Sem o fato em minutos, a duração continua sem autoridade; e um valor "2h" não é fato em minutos.
+  assert.equal(barred('Reserve de 1h30 a 2h30.', { decision: { facts: [{ fact_id: 'service.s1.duration', value: '1h30' }], services: [], approved_blocks: [] } }), true);
+});
+
+test('auditoria semântica: a duração vale só para o fato em minutos citado; vaga continua exigindo a agenda', () => {
+  const { servicesVerifySemanticReport } = loadCore(['servicesVerifySemanticReport', 'servicesAssertionSharesAuthorityTerms'], AUDIT_CONSTS);
+  const facts = [{ fact_id: 'service.s1.stay_minutes', value: '90-150' }, { fact_id: 'service.s2.stay_minutes', value: '30-40' },
+    { fact_id: 'policy.3', value: 'Atendimentos apos 17h, domingos e feriados tem acrescimo de R$ 10,00.' }];
+  const verify = item => servicesVerifySemanticReport({ covers_entire_reply: true, opening_repeated: false, addresses_customer_requests: true, assertions: [{ polarity: 'affirms', support: 'fact', ...item }] },
+    { decision: { facts, approved_blocks: [], services: [] }, execution: {}, proof: null, semantic: {}, blocks: [] }).failures;
+  assert.deepEqual(verify({ text: 'Reserve de 1h30 a 2h30', category: 'service', reference: 'service.s1.stay_minutes', quote: '90-150' }), []);
+  assert.deepEqual(verify({ text: 'Reserve de 1h30 a 2h30', category: 'service', reference: 'service.s2.stay_minutes', quote: '30-40' }), ['AUDIT_ASSERTED_TIME_NOT_IN_AUTHORITY']);
+  assert.deepEqual(verify({ text: 'Temos às 1h30', category: 'schedule', reference: 'service.s1.stay_minutes', quote: '90-150' }), ['AUDIT_ASSERTED_TIME_NOT_IN_AUTHORITY']);
+  assert.deepEqual(verify({ text: 'Temos vaga após 17h', category: 'availability', reference: 'policy.3', quote: facts[2].value }), ['AUDIT_UNSUPPORTED_ASSERTION:availability']);
 });
 
 // ----------------------------------------------------------------- despachante
@@ -993,7 +1026,8 @@ test('horário de funcionamento: feriado com horário próprio vira fato e entra
 });
 
 test('aberto agora: em data de feriado vale o horário do feriado', () => {
-  const core = loadCore(['tenantBusinessHoursStatus', 'resolveTenantDayHours', 'normalizeText', 'tenantTimeZone'],
+  const core = loadCore(['tenantBusinessHoursStatus', 'tenantBusinessHoursSource', 'tenantSpecialDateHours', 'businessExtraTimes',
+    'resolveTenantDayHours', 'normalizeText', 'tenantTimeZone'],
     { settingsFor: context => context.settings?.settings || {} });
   const context = { settings: { business_hours: { ...nubiaHours, holiday: { start: '09:00', end: '11:00' }, holiday_dates: ['2026-11-20'] } } };
   // 20/11/2026 (sexta, feriado) 10:00 e 12:00 em São Paulo (UTC-3).
@@ -1223,8 +1257,11 @@ test('cópia literal e integral de bloco aprovado vira anexo pela chave; cópia 
   assert.deepEqual(semanticCalls[0].attachedBlockKeys, ['bronze_classico', 'bronze_premium']);
   // Chave já informada não duplica.
   assert.deepEqual((await run(reply(classico, [], ['bronze_classico']))).composed.value.block_keys, ['bronze_classico']);
-  // Cópia parcial (só um trecho) continua na prosa e a duração segue barrada pela auditoria.
-  await assert.rejects(run(reply('O Clássico: • Reserve de 1h30 a 2h30 para curtir esse momento! 🌸')), /AUDIT_TIME_NOT_AUTHORIZED/);
+  // Cópia parcial (só um trecho) continua na prosa, sem anexar o bloco; a duração repete a expressão do bloco autorizado e passa.
+  const partial = await run(reply('O Clássico: • Reserve de 1h30 a 2h30 para curtir esse momento! 🌸'));
+  assert.deepEqual([partial.audit.status, partial.composed.value.block_keys], ['approved', []]);
+  // O mesmo número oferecido como horário continua barrado.
+  await assert.rejects(run(reply('O Clássico tem vaga às 1h30 e às 2h30.')), /AUDIT_TIME_NOT_AUTHORIZED/);
   // Bloco que não foi autorizado nesta decisão não é anexado nem removido.
   await assert.rejects(run(reply('Texto de outro bloco qualquer, longo o bastante para contar. Às 1h30.')), /AUDIT_TIME_NOT_AUTHORIZED/);
 });
@@ -1263,6 +1300,20 @@ test('revisão recebe dados em campo separado das regras', async () => {
   await core.servicesComposeReply({}, { services: [], facts: [], actions: {}, approved_blocks: [] }, { reservation: {} }, [], null, [], revision);
   assert.deepEqual(capture.payload.revision, revision);
   assert.ok(!capture.rules.join(' ').includes(revision.rejected_reply));
+});
+
+// A EXT marca full_name em create_reservation.missing quando o nome tem uma só parte ou foi recusado. Sem regra, o redator só
+// lia "não repita perguntas sobre o que já consta em proven_in_session" e, com customer_name preenchido, não pedia o sobrenome.
+test('compositor: nome completo faltando na reserva é pedido mesmo com customer_name já informado', async () => {
+  let capture;
+  const core = loadCore(['servicesComposeReply', 'servicesPreparationBlockKeys', 'servicesHasRecentBusiness', 'conversationForModel'], { ...COMPOSE_CONSTS,
+    inputJson: { semantic_intent: { slots: { customer_name: 'Ana' } } }, turn: { messages: [] }, buildDateContext: () => ({}), tenantBusinessHoursStatus: () => ({ configured: false }),
+    servicesGeminiJson: async (_c, _n, payload, _s, rules) => { capture = { payload, rules }; return { value: {} }; } });
+  await core.servicesComposeReply({}, { services: [], facts: [], actions: { create_reservation: { allowed: false, reason: 'MISSING_DATA', missing: ['full_name'] } } }, { reservation: {} }, [], null, []);
+  assert.deepEqual(capture.payload.decision.actions.create_reservation.missing, ['full_name']);
+  const rule = capture.rules.find(text => /create_reservation\.missing trouxer full_name/.test(text));
+  assert.match(rule || '', /full_name.*nome e (o )?sobrenome reais.*mesmo.*customer_name.*proven_in_session/);
+  assert.match(capture.rules.find(text => /Nao repita perguntas/.test(text)), /exceto .*missing/, 'as duas instruções não se contradizem');
 });
 
 test('regressão: estado atual de expediente é fato determinístico', () => {

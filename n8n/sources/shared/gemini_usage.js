@@ -1,6 +1,6 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cota diária do Gemini por tenant: limite configurado, portão de uso
-// do turno, os marcadores legados (inertes) e o registro do consumo. Lê do motor: helpers e inputJson; usa settingsFor, env,
+// do turno e o registro do consumo (magia_gemini_reserve conta cada tentativa). Lê do motor: helpers e inputJson; usa settingsFor, env,
 // geminiTenantUsageSnapshot e o módulo supabase_rest.
 function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
@@ -59,16 +59,6 @@ function usageGate(context = {}) {
         || usedToday < dailyLimit
       ),
   };
-}
-
-function markUsage() {
-  // Legacy call sites are intentionally inert. Physical Gemini HTTP attempts,
-  // including retries and truncation retries, are counted centrally by httpJson.
-}
-
-function markGeminiPhysicalUsage() {
-  // Physical attempts are counted durably by magia_gemini_reserve during
-  // acquisition; workflow static data is no longer a budget source.
 }
 
 // Consumo do Gemini nesta execução do nó, para o custo por tenant (ai_usage_by_model). Só números: nenhum texto da conversa.

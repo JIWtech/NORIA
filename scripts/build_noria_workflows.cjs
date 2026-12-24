@@ -53,7 +53,7 @@ const extSourcePath = path.join(root, 'n8n/sources/genesis_extension.js');
 const genesisIdentitySourcePath = path.join(root, 'n8n/sources/genesis_tenant_identity.js');
 // Fontes lidas sempre em LF: no Windows o checkout com core.autocrlf=true traz CRLF, que iria literal para o jsCode do n8n.
 const readSource = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES, projectSharedRegion } = require('./lib/shared_regions.cjs');
+const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES, ROUTER_NODE_SHARED_MODULES, projectSharedRegion, projectMarkedRegions } = require('./lib/shared_regions.cjs');
 // Código idêntico nos dois motores (noria_core.js e salon/salon_engine.js): cada módulo de n8n/sources/shared/ listado em
 // ENGINE_SHARED_MODULES é projetado na região `// >>> shared_<nome>` dos dois.
 const sharedSources = names => names.map(name => [name, readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))]);
@@ -89,7 +89,6 @@ const salonEngineSourcePath = path.join(root, 'n8n/sources/salon/salon_engine.js
 const salonEngineSource = projectSalonRouterShared(projectEngineShared(readSource(salonEngineSourcePath)));
 const extCode = projectSharedRegion(readSource(extSourcePath), 'text_variants', textVariantsSource);
 const genesisIdentityCode = projectTenantIdentity(readSource(genesisIdentitySourcePath));
-const intakeNormalizerCode = readSource(path.join(root, 'n8n/sources/whatsapp_normalize_entry.js')).trimEnd();
 // The Núbia v2 EXT remains an isolated, inactive workflow for future work; it is no longer embedded in the CORE.
 const nubiaExtCode = projectSharedRegion(projectTenantIdentity(readSource(path.join(root, 'n8n/sources/nubia_extension.js'))), 'text_variants', textVariantsSource);
 const noriaExtCode = readSource(path.join(root, 'n8n/sources/noria_extension.js'));
@@ -103,144 +102,31 @@ const servicesDispatchCode = fs.readFileSync(path.join(root, 'n8n/sources/noria_
 // leftovers (expired leases, retries), so a longer interval cuts idle executions without changing the happy path.
 const RECOVERY_TRIGGER_SECONDS = 30;
 const recoveryCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_recover_core.js'), 'utf8').replace(/\r\n/g, '\n');
-// The follow-up dispatcher ("Processar Follow-ups") is projected from its source, so the CORE never drifts from it.
-const followUpDispatchCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_follow_up_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+// Nós de código do Roteador projetados da fonte inteira, para o ar nunca divergir dela. Até 24/12/2026 o "Executar Comando1"
+// recebia só trechos e outros nós vinham do export, e correções da fonte não chegavam ao n8n.
+const routerNodeCode = file => projectMarkedRegions(readSource(path.join(root, file)),
+  name => readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))).trimEnd();
+const ROUTER_NODE_SOURCES = {
+  'Normalizar Entrada WhatsApp': 'n8n/sources/whatsapp_normalize_entry.js',
+  'Executar Comando1': 'n8n/code/command_router.js',
+  'Capturar Resposta Manual WhatsApp': 'n8n/code/whatsapp_capture_manual_reply.js',
+  'Sincronizar Contato WhatsApp': 'n8n/code/whatsapp_sync_contact.js',
+  'Selecionar Motor WhatsApp': 'n8n/code/whatsapp_select_core.js',
+  'Preparar Contexto JIW': 'n8n/code/whatsapp_prepare_context.js',
+  'Preparar Mídia WhatsApp': 'n8n/code/whatsapp_prepare_media_ingestion.js',
+  'Confirmar Mídia WhatsApp': 'n8n/code/whatsapp_finalize_media_ingestion.js',
+  'Validar Sessao Antes do Envio': 'n8n/code/whatsapp_validate_session.js',
+  'Validar Sessao Apos Fotos': 'n8n/code/whatsapp_validate_session.js',
+  'Enviar Fotos do Catalogo': 'n8n/code/whatsapp_send_product_media.js',
+  'Preparar Evento Enviado': 'n8n/code/whatsapp_prepare_sent.js',
+  'Processar Follow-ups': 'n8n/code/whatsapp_follow_up_dispatch.js',
+  'Processar Disparos': 'n8n/code/broadcast_campaign_worker.js',
+  'CORE | Preparar dispatch Genesis': 'n8n/sources/genesis_turn_dispatch.js',
+};
+const intakeNormalizerCode = routerNodeCode(ROUTER_NODE_SOURCES['Normalizar Entrada WhatsApp']);
 // Mensagens automáticas de agendamento (pós-atendimento e lembrete): nó próprio no mesmo gatilho de 1 minuto.
 const APPOINTMENT_MESSAGES_NODE = 'Processar Mensagens de Agendamento';
-const appointmentMessagesCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-const routerCode = projectSalonRouterShared(readSource(path.join(root, 'n8n/code/command_router.js')));
-// Sincronização de contato WhatsApp: a mesma fonte testada é projetada no nó do Roteador.
-const syncContactCode = projectSharedRegion(readSource(path.join(root, 'n8n/code/whatsapp_sync_contact.js')), 'whatsapp_jid', whatsappJidSource).trimEnd();
-// Disparos: fluxo por lease do servidor (broadcast_claim_*), versionado em n8n/code e projetado no nó "Processar Disparos".
-const broadcastWorkerCode = fs.readFileSync(path.join(root, 'n8n/code/broadcast_campaign_worker.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-const manualReplyCaptureCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_capture_manual_reply.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-const routerInsertStart = routerCode.indexOf('  async function insertEvent(event) {');
-const routerInsertEnd = routerCode.indexOf('  async function loadTenantSettings(', routerInsertStart);
-if (routerInsertStart < 0 || routerInsertEnd < 0) throw new Error('CONTROL_ORIGIN_SOURCE_MISSING');
-const routerInsertCode = routerCode.slice(routerInsertStart, routerInsertEnd).trimEnd();
-// Pedido de agendamento (migração 031): o painel chama o roteador embutido na Entrada, então os comandos novos
-// são projetados nele a partir do arquivo, entre marcadores, sem substituir o resto do roteador.
-const APPOINTMENT_REQUEST_BEGIN = '  // >>> appointment_request: projetado de n8n/code/command_router.js pelo build';
-const APPOINTMENT_REQUEST_END = '  // <<< appointment_request';
-const routerSlice = (from, to) => {
-  const start = routerCode.indexOf(from); const end = routerCode.indexOf(to, start);
-  if (start < 0 || end < 0) throw new Error('APPOINTMENT_REQUEST_ROUTER_SOURCE_MISSING');
-  return routerCode.slice(start, end).trimEnd();
-};
-const appointmentRequestHelpers = routerSlice('  function renderAppointmentRequest(', '  async function confirmAppointment(');
-// Inclui o confirm_payment_signal (sinal em 3 etapas e flyer da confirmação, 09/12/2026): até então o bloco vinha só do
-// nó publicado, e uma mudança na fonte não chegava ao n8n.
-const CONFIRM_PAYMENT_SIGNAL_START = "  if (command === 'confirm_payment_signal') {";
-const assignConversationStart = "  if (command === 'assign_conversation') {";
-const appointmentRequestCommands = routerSlice("  if (command === 'notify_appointment_cancellation') {", assignConversationStart);
-// O envio do manual_reply passou a escolher primeiro o anexo (ea8fe36d); o fim do bloco é o início desse envio.
-const assignConversationEnd = '  const sent = attachment';
-const assignConversationCommand = routerSlice(assignConversationStart, assignConversationEnd);
-// Botão "Organizar com IA" do Kanban (01/10/2026): sugerir e aplicar a ordem das colunas. Até 04/12/2026 os comandos
-// não estavam no nó "Executar Comando1" e o painel recebia "command nao suportado". Só dono, administrador ou gestor:
-// a checagem de membro do nó passa a ser a da fonte, que recebe os papéis aceitos (sem papéis, a mesma lista de antes).
-const KANBAN_FLOW_BEGIN = '  // >>> kanban_flow: projetado de n8n/code/command_router.js pelo build';
-const KANBAN_FLOW_END = '  // <<< kanban_flow';
-const kanbanFlowHelpers = routerSlice('  async function loadKanbanColumns(', '  function paymentSignalConfirmationMessage(');
-const kanbanFlowDispatch = routerSlice("  if (command === 'suggest_kanban_flow_order')", "  if (command === 'broadcast_campaign') {");
-const tenantMemberFunction = routerSlice('  async function assertTenantMember(', '  function tokenFor(');
-const routerMemberLine = routerSlice('  const membership = await assertTenantMember(', '\n') + '\n';
-function projectKanbanFlowCommands(code) {
-  const escape = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  let out = code.replace(new RegExp(escape(KANBAN_FLOW_BEGIN) + '[\\s\\S]*?' + escape(KANBAN_FLOW_END) + '\n\n', 'g'), '');
-  const block = text => KANBAN_FLOW_BEGIN + '\n' + text + '\n' + KANBAN_FLOW_END + '\n\n';
-  const once = (anchor, label) => { if (out.split(anchor).length !== 2) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: ' + label); };
-  // Função de checagem de membro da fonte, no lugar da do nó.
-  const memberStart = '  async function assertTenantMember(', memberEnd = '  function tokenFor(';
-  once(memberStart, 'função de membro');
-  once(memberEnd, 'fim da função de membro');
-  const from = out.indexOf(memberStart), to = out.indexOf(memberEnd);
-  if (to < from) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: ordem da função de membro');
-  out = out.slice(0, from) + tenantMemberFunction + '\n\n' + out.slice(to);
-  // Chamada da checagem igual à da fonte (papéis restritos nos comandos do Kanban).
-  if (!out.includes(routerMemberLine)) {
-    const known = ['  const membership = await assertTenantMember(user.id, tenant.id);\n', '  await assertTenantMember(user.id, tenant.id);\n']
-      .filter(line => out.includes(line));
-    if (known.length !== 1) throw new Error('KANBAN_FLOW_ANCHOR_MISSING: checagem de membro');
-    once(known[0], 'checagem de membro');
-    out = out.replace(known[0], routerMemberLine);
-  }
-  once(routerMemberLine, 'checagem de membro');
-  // Lista de comandos aceitos (os do Kanban entram antes dos de conexão do WhatsApp, como na fonte).
-  const list = "].includes(command)) throw new Error('command nao suportado: ' + command);";
-  once(list, 'lista de comandos');
-  const listEnd = out.indexOf(list), listStart = out.lastIndexOf('\n', listEnd) + 1;
-  const listLine = out.slice(listStart, listEnd);
-  if (!listLine.includes("'apply_kanban_flow_order'")) {
-    const kanban = ", 'suggest_kanban_flow_order', 'apply_kanban_flow_order'", spread = ', ...WHATSAPP_CONNECTION_COMMANDS';
-    const updated = listLine.endsWith(spread) ? listLine.slice(0, -spread.length) + kanban + spread : listLine + kanban;
-    out = out.slice(0, listStart) + updated + out.slice(listEnd);
-  }
-  // Funções do quadro, na mesma posição da fonte (dependem de loadTenantSettings, httpJson e env do nó).
-  const helpersAnchor = '  function paymentSignalConfirmationMessage(';
-  once(helpersAnchor, 'funções do quadro');
-  out = out.replace(helpersAnchor, block(kanbanFlowHelpers) + helpersAnchor);
-  // Despacho logo depois da checagem de membro, antes da leitura do canal (os comandos do Kanban não têm canal).
-  return out.replace(routerMemberLine, routerMemberLine + block(kanbanFlowDispatch));
-}
-// Conexão do WhatsApp da empresa (status, QR Code e desconectar, 02/12/2026): o painel chama o nó "Executar Comando1".
-// Em 03/12/2026 o painel foi ao ar sem estes comandos no nó e mostrava "Não foi possível consultar o WhatsApp"
-// ("command nao suportado"). Os comandos são projetados da fonte entre marcadores, sem substituir o resto do roteador.
-const WHATSAPP_CONNECTION_BEGIN = '  // >>> whatsapp_connection: projetado de n8n/code/command_router.js pelo build';
-const WHATSAPP_CONNECTION_END = '  // <<< whatsapp_connection';
-const whatsappConnectionHelpers = routerSlice('  // Aba Integrações do painel: status e QR Code', "  const command = required(input.command, 'command');");
-const whatsappConnectionDispatch = routerSlice('  if (WHATSAPP_CONNECTION_COMMANDS.includes(command)) {', "  if (command === 'suggest_kanban_flow_order')");
-function projectWhatsappConnectionCommands(code) {
-  const escape = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  let out = code.replace(new RegExp(escape(WHATSAPP_CONNECTION_BEGIN) + '[\\s\\S]*?' + escape(WHATSAPP_CONNECTION_END) + '\n\n', 'g'), '');
-  const block = text => WHATSAPP_CONNECTION_BEGIN + '\n' + text + '\n' + WHATSAPP_CONNECTION_END + '\n\n';
-  const once = (anchor, label) => { if (out.split(anchor).length !== 2) throw new Error('WHATSAPP_CONNECTION_ANCHOR_MISSING: ' + label); };
-  // Funções dos comandos, antes da leitura do comando (dependem de evolutionFor e httpJson do próprio roteador).
-  const commandStart = "  const command = required(input.command, 'command');\n";
-  once(commandStart, 'leitura do comando');
-  out = out.replace(commandStart, block(whatsappConnectionHelpers) + commandStart);
-  // Lista de comandos aceitos.
-  const list = "].includes(command)) throw new Error('command nao suportado: ' + command);";
-  once(list, 'lista de comandos');
-  if (!out.includes(', ...WHATSAPP_CONNECTION_COMMANDS' + list)) out = out.replace(list, ', ...WHATSAPP_CONNECTION_COMMANDS' + list);
-  // Despacho logo depois da checagem de membro, que guarda o papel (só dono ou administrador conecta). A projeção do
-  // Kanban, que roda antes, já deixou essa linha igual à da fonte.
-  once(routerMemberLine, 'checagem de membro');
-  return out.replace(routerMemberLine, routerMemberLine + block(whatsappConnectionDispatch));
-}
-function projectAppointmentRequestCommands(code) {
-  const marked = new RegExp(APPOINTMENT_REQUEST_BEGIN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[\\s\\S]*?' + APPOINTMENT_REQUEST_END + '\n\n', 'g');
-  let out = code.replace(marked, '');
-  const block = text => APPOINTMENT_REQUEST_BEGIN + '\n' + text + '\n' + APPOINTMENT_REQUEST_END + '\n\n';
-  const put = (anchor, text) => {
-    if (out.split(anchor).length !== 2) throw new Error('APPOINTMENT_REQUEST_ANCHOR_MISSING: ' + anchor.trim().slice(0, 40));
-    out = out.replace(anchor, block(text) + anchor);
-  };
-  put('  async function confirmAppointment(', appointmentRequestHelpers);
-  // Bloco antigo do nó (fora dos marcadores): sai, e o da fonte entra no mesmo lugar, logo antes do assign_conversation.
-  if (out.split(CONFIRM_PAYMENT_SIGNAL_START).length === 2) {
-    const from = out.indexOf(CONFIRM_PAYMENT_SIGNAL_START), to = out.indexOf(assignConversationStart, from);
-    if (to < from) throw new Error('APPOINTMENT_REQUEST_ANCHOR_MISSING: fim do confirm_payment_signal');
-    out = out.slice(0, from) + out.slice(to);
-  }
-  put(assignConversationStart, appointmentRequestCommands);
-  const list = "'confirm_payment_signal'].includes(command)";
-  if (!out.includes("'confirm_appointment_request', 'reject_appointment_slot'")) {
-    if (out.split(list).length !== 2) throw new Error('APPOINTMENT_REQUEST_COMMAND_LIST_MISSING');
-    out = out.replace(list, "'confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot'].includes(command)");
-  }
-  const text = "      : command === 'confirm_payment_signal'\n        ? String(payload.message_text || '').trim()";
-  if (out.includes(text)) out = out.replace(text, "      : ['confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot'].includes(command)\n        ? String(payload.message_text || '').trim()");
-  else if (!out.includes("['confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot'].includes(command)\n        ? String(payload.message_text")
-    && !/\['confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation'(?:, 'invite_appointment_reschedule')?\]\.includes\(command\)\s+\? String\(payload\.message_text/.test(out)) {
-    throw new Error('APPOINTMENT_REQUEST_MESSAGE_TEXT_MISSING');
-  }
-  out = out.replace(/'confirm_appointment_request', 'reject_appointment_slot'(?!, 'notify_appointment_cancellation')/g,
-    "'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation'");
-  out = out.replace(/, 'notify_appointment_cancellation'(?!, 'invite_appointment_reschedule')/g,
-    ", 'notify_appointment_cancellation', 'invite_appointment_reschedule'");
-  return out;
-}
+const appointmentMessagesCode = routerNodeCode('n8n/code/whatsapp_appointment_messages_dispatch.js');
 
 // 2. Compute SHA-256 hashes and build metadata
 const extSha256 = crypto.createHash('sha256').update(extCode).digest('hex');
@@ -287,9 +173,7 @@ new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', genesisIde
 new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', nubiaExtCode);
 new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', routerSourceCode);
 new AsyncFunction('$env', '$getWorkflowStaticData', recoveryCode);
-new AsyncFunction('$env', followUpDispatchCode);
 new AsyncFunction('$env', appointmentMessagesCode);
-new AsyncFunction('$json', '$env', '$vars', routerCode);
 
 // 4. Update workflow JSON files
 // The conversational engine (~0.9 MB) lives once, in its own sub-workflow. The CORE only calls it for real turns,
@@ -310,73 +194,6 @@ function ensureGenesisTerminalBypass(workflow) {
     .every(name => workflow.nodes.some(node => node.name === name))) {
     throw new Error('MISSING_GENESIS_TERMINAL_ROUTE_NODE');
   }
-  const dispatchPrepareNode = workflow.nodes.find(node => node.name === dispatchPrepareName);
-  const claimCall = "const claimResult=await post('rpc/magia_claim_turn',{p_tenant:input.tenant_id,p_chat:input.remoteJid});";
-  const deploymentPreflight = `// lifecycle-deployment-preflight: read-only and before any claim.
-let readiness;
-if (!String($env['NORIA_INGRESS_FORWARD_TOKEN_'+String(input.tenant_slug||'').toUpperCase().replace(/[^A-Z0-9]/g,'_')]||'')) throw new Error('TURN_INGRESS_CONFIG_REQUIRED');
-try { readiness=await get('rpc/magia_turn_lifecycle_status'); }
-catch (error) { throw new Error('TURN_LIFECYCLE_DEPLOYMENT_REQUIRED:'+String(error?.message||error).slice(0,160)); }
-if (readiness?.ready!==true || readiness.contract!=='noria_turn_lifecycle_v1') throw new Error('TURN_LIFECYCLE_DEPLOYMENT_REQUIRED');
-`;
-  if (!dispatchPrepareNode.parameters.jsCode.includes('// lifecycle-deployment-preflight:')) {
-    if (!dispatchPrepareNode.parameters.jsCode.includes(claimCall)) throw new Error('MISSING_DISPATCH_CLAIM_ANCHOR');
-    dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(claimCall, deploymentPreflight + claimCall);
-  }
-  if (!dispatchPrepareNode.parameters.jsCode.includes('TURN_INGRESS_CONFIG_REQUIRED')) {
-    dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(
-      'let readiness;\ntry {',
-      "let readiness;\nif (!String($env['NORIA_INGRESS_FORWARD_TOKEN_'+String(input.tenant_slug||'').toUpperCase().replace(/[^A-Z0-9]/g,'_')]||'')) throw new Error('TURN_INGRESS_CONFIG_REQUIRED');\ntry {"
-    );
-  }
-  const skippedClaim = "if (!claim?.claimed) return {json:{...input,noria_preclaimed_turn:claim,noria_dispatch_phase:'turn',noria_dispatch_skip:'queue_empty'}};";
-  const terminalClaim = "if (!claim?.claimed) return {json:{...input,ok:true,skipped:true,noria_terminal:true,reason:String(claim?.reason || 'queue_empty'),noria_preclaimed_turn:claim,noria_dispatch_phase:'turn',noria_dispatch_skip:'queue_empty'}};";
-  if (dispatchPrepareNode?.parameters?.jsCode?.includes(skippedClaim)) {
-    dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(skippedClaim, terminalClaim);
-  } else if (!dispatchPrepareNode?.parameters?.jsCode?.includes(terminalClaim)) {
-    throw new Error('MISSING_GENESIS_PRE_DISPATCH_TERMINALIZATION');
-  }
-  const lifecycleGuard = "if (claim.contract !== 'noria_turn_lifecycle_v1') throw new Error('TURN_LIFECYCLE_RPC_MISMATCH');";
-  if (!dispatchPrepareNode.parameters.jsCode.includes(lifecycleGuard)) {
-    const sessionAnchor = "const sessionId=String(claim.boundary_id||'');";
-    if (!dispatchPrepareNode.parameters.jsCode.includes(sessionAnchor)) throw new Error('MISSING_DISPATCH_SESSION_ANCHOR');
-    dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(sessionAnchor, lifecycleGuard + '\n' + sessionAnchor);
-  }
-  const oldDispatchCatch = `} catch (error) {
-  // Return the claim through the existing queue contract. This makes a failed
-  // pre-dispatch retryable instead of leaving a processing lease behind.
-  if (claim?.claimed && String(claim.token||'')) {
-    try { await post('rpc/magia_finish_turn',{p_tenant:input.tenant_id,p_chat:input.remoteJid,p_token:claim.token,p_outcome:'retry'}); } catch (_) {}
-  }
-  return {json:{...input,noria_preclaimed_turn:{claimed:false,reason:'dispatch_preparation_failed'},noria_dispatch_phase:'turn',noria_dispatch_skip:'preparation_failed',noria_dispatch_error:{code:'TURN_DISPATCH_PREPARATION_FAILED',retryable:true}}};
-}`;
-  const safeDispatchCatch = `} catch (error) {
-  // turn-dispatch-lifecycle-v1: no blind retry or swallowed persistence error.
-  const status=Number(error?.statusCode||error?.response?.status||error?.response?.statusCode||0);
-  const retryable=status===429 || (status>=500 && status<=599)
-    || ['ETIMEDOUT','ESOCKETTIMEDOUT','ECONNRESET','ECONNREFUSED','ENOTFOUND','EAI_AGAIN'].includes(String(error?.code||''));
-  let finish={retry_queued:false,finish_persisted:false};
-  if (claim?.claimed && String(claim.token||'')) {
-    try {
-      const result=await post('rpc/magia_fail_turn',{p_tenant:input.tenant_id,p_chat:input.remoteJid,p_token:claim.token,p_error:String(error?.message||'dispatch_preparation_failed').slice(0,300),p_retryable:retryable});
-      if (result?.finished!==true || result.contract!=='noria_turn_lifecycle_v1') throw new Error('TURN_FAILURE_NOT_PERSISTED');
-      finish={...result,finish_persisted:true};
-    } catch (finishError) { finish.finish_error=String(finishError?.message||finishError).slice(0,300); }
-  }
-  return {json:{...input,ok:false,skipped:true,noria_terminal:true,noria_preclaimed_turn:claim||{claimed:false,reason:'dispatch_preparation_failed'},noria_dispatch_phase:'turn',noria_dispatch_skip:'preparation_failed',requires_technical_intervention:finish.retry_queued!==true,noria_dispatch_error:{code:'TURN_DISPATCH_PREPARATION_FAILED',retryable,...finish}}};
-}`;
-  const diagnosedDispatchCatch = safeDispatchCatch.replace(
-    "code:'TURN_DISPATCH_PREPARATION_FAILED',retryable,...finish",
-    "code:'TURN_DISPATCH_PREPARATION_FAILED',retryable,message:String(error?.message||error).slice(0,300),...finish"
-  );
-  if (dispatchPrepareNode.parameters.jsCode.includes(oldDispatchCatch)) {
-    dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(oldDispatchCatch, safeDispatchCatch);
-  } else if (!dispatchPrepareNode.parameters.jsCode.includes(safeDispatchCatch)
-    && !dispatchPrepareNode.parameters.jsCode.includes(diagnosedDispatchCatch)) {
-    throw new Error('MISSING_DISPATCH_FAILURE_LIFECYCLE');
-  }
-  // Preserve the infrastructure diagnosis instead of reporting queue_empty.
-  dispatchPrepareNode.parameters.jsCode = dispatchPrepareNode.parameters.jsCode.replace(safeDispatchCatch, diagnosedDispatchCatch);
   const configureTerminalGate = (name, position) => {
     let gate = workflow.nodes.find(node => node.name === name);
     if (!gate) {
@@ -797,30 +614,21 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
 {
   const workflow = loadWorkflow('router');
   const set = (name, code) => setNodeCode(workflow, name, code);
-  const normalizerNode = workflow.nodes.find(n => n.name === 'Normalizar Entrada WhatsApp');
-  if (!normalizerNode) throw new Error('MISSING_INTAKE_NORMALIZER_NODE');
-  new AsyncFunction('$json', '$env', intakeNormalizerCode);
-  normalizerNode.parameters.jsCode = intakeNormalizerCode;
-  // Preserve the embedded router's independent changes outside the projected blocks.
-  const commandNode = workflow.nodes.find(n => n.name === 'Executar Comando1');
-  const embeddedRouter = commandNode?.parameters?.jsCode?.replace(/\r\n/g, '\n');
-  const insertStart = embeddedRouter?.indexOf('  async function insertEvent(event) {') ?? -1;
-  const insertEnd = embeddedRouter?.indexOf('  async function loadTenantSettings(', insertStart) ?? -1;
-  if (insertStart < 0 || insertEnd < 0) throw new Error('CONTROL_ORIGIN_ROUTER_MISSING');
-  const assignStart = embeddedRouter.indexOf(assignConversationStart, insertEnd);
-  const assignEnd = embeddedRouter.indexOf(assignConversationEnd, assignStart);
-  if (assignStart < 0 || assignEnd < 0) throw new Error('ASSIGN_CONVERSATION_ROUTER_MISSING');
-  commandNode.parameters.jsCode = projectWhatsappConnectionCommands(projectKanbanFlowCommands(projectAppointmentRequestCommands(embeddedRouter.slice(0, insertStart)
-    + routerInsertCode + '\n\n' + embeddedRouter.slice(insertEnd, assignStart) + assignConversationCommand + '\n\n' + embeddedRouter.slice(assignEnd))));
-  new AsyncFunction('$json', '$env', '$vars', commandNode.parameters.jsCode);
-  new AsyncFunction('$json', '$env', manualReplyCaptureCode);
-  set('Capturar Resposta Manual WhatsApp', manualReplyCaptureCode);
+  for (const [name, file] of Object.entries(ROUTER_NODE_SOURCES)) {
+    const code = routerNodeCode(file);
+    new AsyncFunction('$json', '$env', '$vars', code);
+    set(name, code);
+  }
+  // A fila guarda a revisão do motor que vai atender a mensagem.
+  const enqueueCode = routerNodeCode('n8n/code/whatsapp_enqueue_core.js');
+  const stampedEnqueueCode = enqueueCode.replace(/core_revision:\s*'[^']+'/, `core_revision: '${coreRevision}'`);
+  if (stampedEnqueueCode === enqueueCode) throw new Error('ENQUEUE_CORE_REVISION_MISSING');
+  new AsyncFunction('$json', '$env', stampedEnqueueCode);
+  set('Registrar Mensagem na Fila', stampedEnqueueCode);
   const recoveryNode = workflow.nodes.find(n => n.name === 'Ler Fila WhatsApp');
   if (!recoveryNode || recoveryNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_TURN_RECOVERY_NODE');
   recoveryNode.parameters.jsCode = recoveryCode;
   const followUpNode = workflow.nodes.find(n => n.name === 'Processar Follow-ups');
-  if (!followUpNode || followUpNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_FOLLOW_UP_DISPATCH_NODE');
-  followUpNode.parameters.jsCode = followUpDispatchCode;
   // Nó das mensagens de agendamento: criado na primeira projeção (id determinístico, abaixo de "Processar Disparos")
   // e ligado ao gatilho dos follow-ups. Reprojetar só atualiza o código, sem duplicar nó nem ligação.
   const followUpTrigger = workflow.nodes.find(n => n.name === 'Verificar Follow-ups Vencidos');
@@ -839,30 +647,9 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
   if (!tickBranches[0].some(link => link.node === APPOINTMENT_MESSAGES_NODE)) {
     tickBranches[0].push({ node: APPOINTMENT_MESSAGES_NODE, type: 'main', index: 0 });
   }
-  const syncContactNode = workflow.nodes.find(n => n.name === 'Sincronizar Contato WhatsApp');
-  if (!syncContactNode || syncContactNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_SYNC_CONTACT_NODE');
-  new AsyncFunction('$json', '$env', syncContactCode);
-  syncContactNode.parameters.jsCode = syncContactCode;
-  // O contexto também é projetado da fonte testada, para a limpeza da busca de fotos chegar ao export.
-  const prepareContextNode = workflow.nodes.find(n => n.name === 'Preparar Contexto JIW');
-  if (!prepareContextNode || prepareContextNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_PREPARE_CONTEXT_NODE');
-  const prepareContextCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_prepare_context.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-  new AsyncFunction('$json', '$env', prepareContextCode);
-  prepareContextNode.parameters.jsCode = prepareContextCode;
-  const broadcastNode = workflow.nodes.find(n => n.name === 'Processar Disparos');
-  if (!broadcastNode || broadcastNode.type !== 'n8n-nodes-base.code') throw new Error('MISSING_BROADCAST_DISPATCH_NODE');
-  new AsyncFunction('$json', '$env', broadcastWorkerCode);
-  broadcastNode.parameters.jsCode = broadcastWorkerCode;
   const recoveryTrigger = workflow.nodes.find(n => n.name === 'Recuperar Fila WhatsApp');
   if (!recoveryTrigger || recoveryTrigger.type !== 'n8n-nodes-base.scheduleTrigger') throw new Error('MISSING_TURN_RECOVERY_TRIGGER');
   recoveryTrigger.parameters.rule = { interval: [{ field: 'seconds', secondsInterval: RECOVERY_TRIGGER_SECONDS }] };
-  const enqueueNode = workflow.nodes.find(n => n.name === 'Registrar Mensagem na Fila');
-  if (enqueueNode && enqueueNode.parameters?.jsCode) {
-    enqueueNode.parameters.jsCode = enqueueNode.parameters.jsCode.replace(
-      /core_revision:\s*'[^']+'/,
-      `core_revision: '${coreRevision}'`
-    );
-  }
   ensureGenesisTerminalBypass(workflow);
   configureServicesChain(workflow);
   configureRetailChain(workflow);
@@ -917,13 +704,11 @@ const rawDiskSha256 = crypto.createHash('sha256').update(coreCode).digest('hex')
 const sourceFiles = [
   'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
   'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js', 'n8n/sources/shared/tenant_identity.js',
-  ...[...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES].map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
-  'n8n/sources/whatsapp_normalize_entry.js', 'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js',
-  'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
+  ...[...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...Object.keys(ROUTER_NODE_SHARED_MODULES)].map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
+  ...new Set(Object.values(ROUTER_NODE_SOURCES)), 'n8n/code/whatsapp_enqueue_core.js',
+  'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js', 'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
   'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/lib/shared_regions.cjs', 'scripts/turn_queue_operational_bridge.cjs',
-  'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
-  'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
-  'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
+  'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
 ];
 const sourceSha256 = Object.fromEntries(sourceFiles.map(file => [file,
   // Hash do conteúdo em LF: o mesmo arquivo gera o mesmo hash em checkouts com CRLF (Windows) ou LF.
@@ -954,13 +739,11 @@ const manifest = {
   router_sha256: crypto.createHash('sha256').update(routerSourceCode).digest('hex'),
   recovery_sha256: crypto.createHash('sha256').update(recoveryCode).digest('hex'),
   recovery_trigger_seconds: RECOVERY_TRIGGER_SECONDS,
-  control_origin_adapter_sha256: crypto.createHash('sha256').update(routerInsertCode).digest('hex'),
   operations_bridge_sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'scripts/turn_queue_operational_bridge.cjs'))).digest('hex'),
   artifacts: [
     'n8n/sources/noria_core.js',
     'n8n/sources/genesis_extension.js',
     'n8n/sources/genesis_tenant_identity.js',
-    'n8n/sources/whatsapp_normalize_entry.js',
     'n8n/sources/nubia_extension.js',
     'n8n/sources/noria_extension.js',
     'n8n/sources/noria_router.js',
@@ -973,13 +756,11 @@ const manifest = {
     'n8n/sources/salon/salon_engine.js',
     'n8n/code/whatsapp_conversation_core.generated.js',
     'n8n/code/whatsapp_sales.js',
+    ...new Set(Object.values(ROUTER_NODE_SOURCES)),
+    'n8n/code/whatsapp_enqueue_core.js',
     'n8n/code/whatsapp_recover_core.js',
-    'n8n/code/whatsapp_follow_up_dispatch.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js',
-    'n8n/code/broadcast_campaign_worker.js',
-    'n8n/code/whatsapp_sync_contact.js',
     'n8n/code/whatsapp_avatar_refresh.js',
-    'n8n/code/command_router.js',
     'scripts/turn_queue_operational_bridge.cjs',
   ],
 };

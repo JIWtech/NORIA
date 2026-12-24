@@ -143,7 +143,7 @@ test('a única geração primária recebe política, pendências e schema corrig
   c.turn.messages = [{ event_id: 'm1', text: 'Maria de Souza' }];
   Object.assign(c, {
     groundingHistory: () => messages, salesReferralForTurn: () => null, salesRecentCatalogContext: () => ({ products: [] }),
-    salesCatalogChoice: () => ({ product: null }), salesCatalogSelectionProofs: () => new Map(), markUsage: () => {}, env: () => '',
+    salesCatalogChoice: () => ({ product: null }), salesCatalogSelectionProofs: () => new Map(), env: () => '',
     buildDateContext: () => ({ today: '2026-12-03' }), salesWhatsappPriceOnly: () => false,
   });
   const state = { ...c.salesEmptyState(), ...base, customer_name: 'Maria de Souza', name_verified: true, name_evidence: 'm1', product_id: product.id, product_evidence: 'm0', payment_evidence: 'm0' };

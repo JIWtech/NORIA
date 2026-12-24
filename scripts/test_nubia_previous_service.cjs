@@ -21,11 +21,17 @@ test('cliente que declara serviço anterior é encaminhada sem agendamento autom
   assert.equal(out.commercial_decision.actions.check_availability.allowed, false);
   assert.ok(out.commercial_decision.evidence_used.includes('m1'));
 });
-test('serviço anterior exige evidência atual válida', async () => {
-  for (const ids of [[], ['old'], ['m1', 'old'], ['inventado']]) {
+test('serviço anterior: evidência inventada recusa; sem prova na mensagem atual a declaração é descartada; com prova vale', async () => {
+  assert.equal((await run({ declared: true, evidence_ids: ['inventado'] })).commercial_decision_status, 'refused');
+  for (const ids of [[], ['old']]) {
     const out = await run({ declared: true, evidence_ids: ids });
-    assert.equal(out.commercial_decision_status, 'refused');
+    assert.equal(out.commercial_decision_status, 'ok');
+    assert.equal(out.commercial_decision.actions.handoff.required, false);
+    assert.ok(JSON.stringify(out.commercial_decision).includes('PREVIOUS_SERVICE_WITHOUT_CURRENT_EVIDENCE_IGNORED'));
   }
+  const proven = await run({ declared: true, evidence_ids: ['m1', 'old'] });
+  assert.equal(proven.commercial_decision_status, 'ok');
+  assert.equal(proven.commercial_decision.actions.handoff.reason, 'PREVIOUS_SERVICE_CUSTOMER');
 });
 test('pedido de bronze para amigas sem declaração anterior não dispara encaminhamento', async () => {
   for (const previous of [undefined, { declared: false, evidence_ids: [] }]) {

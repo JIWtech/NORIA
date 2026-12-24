@@ -33,6 +33,14 @@ test('sales database activation, isolation, score, manual fencing and document R
     await db.exec(read('supabase/migrations/025_sales_capability.sql'));
     await db.exec(read('clients/wesley_automoveis/04_ativar_sales.sql'));
     await db.exec(read('clients/wesley_automoveis/04_ativar_sales.sql'));
+    // Com revisão mais nova no ar, o arquivo da ativação inicial aborta e não troca nada.
+    const live=JSON.stringify({prompt_revision:'revisao-mais-nova',system_prompt:'prompt no ar'});
+    const initial=(await db.query('select settings from tenant_settings where tenant_id=$1',[tid])).rows[0].settings;
+    await db.query('update tenant_settings set settings=$2 where tenant_id=$1',[tid,live]);
+    await assert.rejects(db.exec(read('clients/wesley_automoveis/04_ativar_sales.sql')),/Configuracao mais nova no ar/);
+    await db.exec('rollback');
+    assert.deepEqual((await db.query('select settings from tenant_settings where tenant_id=$1',[tid])).rows[0].settings,JSON.parse(live));
+    await db.query('update tenant_settings set settings=$2 where tenant_id=$1',[tid,JSON.stringify(initial)]);
     assert.equal((await db.query('select count(*)::int n from kanban_columns')).rows[0].n,8);
     assert.deepEqual((await db.query('select settings from tenant_settings where tenant_id=$1',[other])).rows[0].settings,{unchanged:true});
     await db.exec(`insert into conversation_turn_queue values('${tid}','whatsapp','chat','${token}','sending','initial');`);

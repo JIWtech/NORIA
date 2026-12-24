@@ -93,6 +93,11 @@ if (Array.isArray(existing) && existing.length) {
   }
   return { json: { ...input, tenant_id: tenantId, queued: { event_id: prior.id, duplicate: true, matched_outbound: true } } };
 }
+
+// >>> shared_business_contact_name
+// Nome que é da própria empresa (ou de um papel genérico), e não da pessoa atendida: o WhatsApp do tenant manda o nome da
+// conta como pushName, e gravá-lo trocaria o nome do contato. Projetado pelo build nos nós do Roteador que gravam nome;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
 const KNOWN_TENANT_BUSINESS_PATTERNS = {
   wesley_automoveis: [
     /^(?:g[eê]nesis|wesley)\s*(?:autom[oó]veis|ve[ií]culos|multimarcas|motors|auto)\b/i,
@@ -103,7 +108,7 @@ const KNOWN_TENANT_BUSINESS_PATTERNS = {
     /^(?:g[eê]nesis\s+autom[oó]veis|wesley\s+autom[oó]veis|wesley_automoveis)$/i,
   ],
   clinica_nubia_oficial: [
-    /^(?:cl[ií]nica\s+n[uú]bia(?:\s+oficial)?|n[uú]bia\s+oficial|clinica_nubia_oficial)$/i,
+    /^(?:cl[ií]nica\s+n[uú]bia(?:\s+oficial)?|n[uú]bia\s+oficial|clinica_nubia_oficial|nb\s+bronze(?:\s+n[uú]bia)?)$/i,
   ],
   royal_4x4: [
     /^royal\s+4x4(?:\s+ve[ií]culos)?$/i,
@@ -140,6 +145,7 @@ function isBusinessOrTenantName(candidate, slug = '', inst = '') {
   }
   return false;
 }
+// <<< shared_business_contact_name
 
 const text = String(input.messageText || '').trim();
 if (text && !media && !productSnapshot) {

@@ -181,7 +181,6 @@ async function runCore({ text = 'Oi', response = primaryResponse(), priorLead = 
     conversation_facts: { contract: 'noria_genesis_conversation_facts_v1', selection_status: 'none', selection_source: 'none', selected_product: null },
     operations: {
       'vehicle.trade_in': tradeOperation || { contract: 'noria_business_result_v1', operation: 'vehicle.trade_in', status: 'ok', data: null, handoff: { required: false, reason: null, message: null } },
-      'customer.name_progress': { contract: 'noria_business_result_v1', operation: 'customer.name_progress', status: 'ok', data: { reply: '' }, handoff: { required: false, reason: null, message: null } },
     },
   };
 
@@ -277,14 +276,12 @@ async function runExtTradeIn(text, semantic = null, extraPayload = {}) {
   const input = {
     tenant_slug: 'wesley_automoveis', tenant_id: 'tenant-genesis', noria_extension: 'genesis',
     noria_verified_settings: { tenant_id: 'tenant-genesis', conversation_capability: 'sales_v1', whatsapp_processing_mode: 'conversation_core_v1' },
-    contract: 'noria_business_operation_v1', operation: 'vehicle.trade_in',
-    payload: { messages: [{ id: 'm1', event_id: 'e1', text }], semantic_intent: semantic, ...extraPayload },
   };
-  const output = await new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', extSource).call(
+  const execute = await new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', 'return executeBusinessOperation;\n' + extSource).call(
     { helpers: { httpRequest: async () => { throw new Error('No external request expected'); } } },
     input, { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'fake' }, {}, () => ({}),
   );
-  return output.json;
+  return execute('vehicle.trade_in', { tenant_slug: input.tenant_slug, messages: [{ id: 'm1', event_id: 'e1', text }], semantic_intent: semantic, ...extraPayload });
 }
 
 test('canonical sources, generated JavaScript and both workflow nodes are byte-identical', () => {

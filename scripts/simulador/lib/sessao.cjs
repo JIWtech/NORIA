@@ -128,7 +128,6 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
       queueRpc: async () => ({ committed: true, contract: 'noria_turn_lifecycle_v1' }),
       transcribeTurnAudio: async () => {},
       usageGate: () => ({ allowed: true }),
-      markUsage: () => {},
     };
     if (!turno.messages.some((m) => audios.has(m.id))) return instanciarMotor(motorFonte, globais, exportacoes);
     delete globais.transcribeTurnAudio;

@@ -8,11 +8,11 @@ const workflow = JSON.parse(fs.readFileSync((process.env.NORIA_WORKFLOWS_DIR||'n
 const generated = new AsyncFunction('$json','$env','$vars', workflow.nodes.find(n => n.name === 'Executar Comando1').parameters.jsCode);
 async function execute(options = {}) {
  const row={id:'a',status:'cancelled',channel_type:'whatsapp',external_conversation_id:'chat',updated_at:'2026-01-01',contact_name:'Ana',metadata:{cancel_reason:'Profissional adoeceu', ...options.metadata},...options.row};
- const events=[]; let sent=0; const prompts=[];
- const req=async({method,url,body})=>{const u=new URL(url), t=u.pathname.split('/').at(-1); if(t==='user')return{id:'u'}; if(t==='tenants')return[{id:'tenant',slug:'salon'}]; if(t==='tenant_members')return options.noMember ? [] : [{role:'owner'}]; if(t==='tenant_settings')return[{settings:{tone:'TOM_DO_SALAO_TESTE'}}]; if(t==='appointments'){assert.equal(u.searchParams.get('tenant_id'),'eq.tenant'); if(method==='GET')return [{...row}]; if(options.race && u.searchParams.has('updated_at')) return []; Object.assign(row,body);return [{...row}]} if(u.hostname==='generativelanguage.googleapis.com'){prompts.push(JSON.stringify(body));} if(u.hostname==='generativelanguage.googleapis.com')return options.emptyGeneration ? {} : {candidates:[{content:{parts:[{text:'Olá Ana, houve um imprevisto com a profissional.'}]}}]}; if(u.hostname==='evo.test'){sent++; if(options.failSend) throw Error('timeout'); return {key:{id:'msg'}}} if(t==='channel_events'){if(options.failEvent)throw Error('db down');events.push(body);return[{id:'e'}]} throw Error(url)};
+ const events=[]; let sent=0; const prompts=[], models=[];
+ const req=async({method,url,body})=>{const u=new URL(url), t=u.pathname.split('/').at(-1); if(t==='user')return{id:'u'}; if(t==='tenants')return[{id:'tenant',slug:'salon'}]; if(t==='tenant_members')return options.noMember ? [] : [{role:'owner'}]; if(t==='tenant_settings')return[{settings:{tone:'TOM_DO_SALAO_TESTE',...options.settings}}]; if(t==='appointments'){assert.equal(u.searchParams.get('tenant_id'),'eq.tenant'); if(method==='GET')return [{...row}]; if(options.race && u.searchParams.has('updated_at')) return []; Object.assign(row,body);return [{...row}]} if(u.hostname==='generativelanguage.googleapis.com'){prompts.push(JSON.stringify(body));models.push(t);if(options.parts)return {candidates:[{content:{parts:options.parts}}]};} if(u.hostname==='generativelanguage.googleapis.com')return options.emptyGeneration ? {} : {candidates:[{content:{parts:[{text:'Olá Ana, houve um imprevisto com a profissional.'}]}}]}; if(u.hostname==='evo.test'){sent++; if(options.failSend) throw Error('timeout'); return {key:{id:'msg'}}} if(t==='channel_events'){if(options.failEvent)throw Error('db down');events.push(body);return[{id:'e'}]} throw Error(url)};
  const env={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'x',GEMINI_API_KEY:'x',EVOLUTION_API_URL_SALON:'https://evo.test',EVOLUTION_API_KEY_SALON:'x',EVOLUTION_INSTANCE_SALON:'s'};
  const result=(await (options.generated ? generated : run).call({helpers:{httpRequest:req}},{headers:{authorization:'Bearer x'},body:{command:'notify_appointment_cancellation',tenant_slug:'salon',payload:{appointment_id:'a',channel_type:'whatsapp',external_conversation_id:'chat',cancellation_reason:'Profissional adoeceu',...options.payload}}},env,{})).json;
- return { result, sent, events, row, prompts };
+ return { result, sent, events, row, prompts, models };
 }
 test('cancelamento gera mensagem contextual e registra sem handoff', async () => {
  for (const generated of [false,true]) { const {result,sent,events} = await execute({generated});
@@ -30,6 +30,16 @@ test('repetição e entrega incerta não reenviam', async () => {
 test('cancelamento: o Gemini recebe o motivo, o tom do tenant e a regra de tratamento neutro', async () => {
  const {result,prompts} = await execute(); assert.equal(result.ok,true);
  assert.equal(prompts.length,1); assert.match(prompts[0],/TOM_DO_SALAO_TESTE/); assert.match(prompts[0],/Profissional adoeceu/); assert.match(prompts[0],/forma neutra/);
+ assert.doesNotMatch(prompts[0],/feminino/);
+});
+// 24/12/2026: com o modelo do tenant, que raciocina, 400 tokens cortavam o aviso e o raciocínio não pode ir ao cliente. Não
+// há texto alternativo neste aviso, então ele não passa pela reserva de cota: não pode deixar de sair.
+test('cancelamento: usa o modelo do tenant, com espaço para o raciocínio, que não vai ao cliente', async () => {
+ const {result,events,prompts,models} = await execute({settings:{ai_model:'gemini-3.6-flash'},parts:[{text:'pensando',thought:true},{text:'Ana, tivemos um imprevisto.'}]});
+ assert.equal(result.ok,true,JSON.stringify(result)); assert.deepEqual(models,['gemini-3.6-flash:generateContent']);
+ assert.equal(events[0].message_text,'Ana, tivemos um imprevisto.'); assert.equal(events[0].ai_model,'gemini-3.6-flash');
+ assert.ok(JSON.parse(prompts[0]).generationConfig.maxOutputTokens>=2048);
+ assert.deepEqual((await execute()).models,['gemini-2.5-flash-lite:generateContent']);
 });
 test('conferência do aviso incerto ou preso: registra o resultado sem reenviar e libera nova tentativa', async () => {
  const old = new Date(Date.now() - 5 * 60000).toISOString();

@@ -11,14 +11,21 @@
 // - Destinatário reivindicado com lease (broadcast_claim_batch) e marcado 'sending' antes da chamada externa;
 //   contato na lista de bloqueio do tenant é pulado nesse mesmo passo (broadcast_begin_send).
 // - Falha de transporte ou resposta sem confirmação vira 'unknown' e nunca é reenviada automaticamente.
-// - Horários (início, envio, próximo envio, conclusão) vêm do relógio do banco, nunca deste processo.
+// - Horários (início, envio, próximo envio, conclusão) vêm do relógio do banco, nunca deste processo; só o horário de
+//   silêncio do tenant, o mesmo dos follow-ups, é conferido aqui, antes de reservar cada destinatário.
 // - Toda leitura de tabela filtra por tenant_id; credenciais são as do próprio tenant.
 function env(name, fallback = '') {
   try { const value = $env[name]; return String(value === undefined || value === null ? fallback : value).trim(); } catch (_) { return fallback; }
 }
-function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
-// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
-function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// <<< shared_tenant_credentials
 function newLeaseToken() {
   try { if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID(); } catch (_) {}
   const hex = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
@@ -73,20 +80,25 @@ function pacingDelaySeconds(protection) {
   return min + Math.random() * (max - min);
 }
 
-// Mesma regra do normalizador de entrada e do CORE: external_id ou aliases de config, sem diferenciar caixa.
-function normalizeInstanceKey(value) { return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''); }
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
+function normalizeInstanceKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
 function channelMatchesInstance(channel, instance) {
   const expected = normalizeInstanceKey(instance);
   if (!expected) return false;
-  const config = channel && channel.config && typeof channel.config === 'object' ? channel.config : {};
-  return [channel && channel.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
+  const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
+  return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
     .filter(Boolean).map(normalizeInstanceKey).includes(expected);
 }
+// <<< shared_tenant_identity
 
 // Credenciais do canal do próprio tenant. Sem credencial válida a campanha pausa, sem tentar enviar.
 async function resolveSender(campaign) {
   const channel = String(campaign.channel_type || '').toLowerCase();
-  const tenantSuffix = suffix(campaign.tenant_slug);
+  const tenantSuffix = envSuffix(campaign.tenant_slug);
   if (channel === 'whatsapp') {
     const base = env('EVOLUTION_API_URL_' + tenantSuffix).replace(/\/$/, '');
     const key = env('EVOLUTION_API_KEY_' + tenantSuffix);
@@ -160,6 +172,54 @@ async function deliver(sender, recipient, text) {
   }
 }
 
+// >>> shared_quiet_hours
+// Horário de silêncio das mensagens que a empresa envia por iniciativa própria (follow-ups e disparos), no fuso do tenant:
+// 21:00-06:00 por padrão; settings.follow_up_quiet_hours = { start: 'HH:MM', end: 'HH:MM' } troca a janela, e início igual
+// ao fim a desliga. Projetado pelo build nos dois despachantes; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs). As mensagens de agendamento usam a mesma regra no banco (magia_quiet_hours_active).
+const DEFAULT_FOLLOW_UP_QUIET_HOURS = { start: '21:00', end: '06:00' };
+function clockMinutes(value) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+function localMinutes(now, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  return Number(parts.find(part => part.type === 'hour').value) * 60 + Number(parts.find(part => part.type === 'minute').value);
+}
+// Fim da janela em curso, ou null fora dela.
+function quietWindowEnd(settings, now = new Date()) {
+  const configured = settings.follow_up_quiet_hours;
+  const custom = [clockMinutes(configured?.start), clockMinutes(configured?.end)];
+  const [start, end] = custom.every(value => value !== null) ? custom
+    : [clockMinutes(DEFAULT_FOLLOW_UP_QUIET_HOURS.start), clockMinutes(DEFAULT_FOLLOW_UP_QUIET_HOURS.end)];
+  if (start === end) return null;
+  let current;
+  try { current = localMinutes(now, String(settings.timezone || '').trim() || 'America/Sao_Paulo'); }
+  catch (_) { current = localMinutes(now, 'America/Sao_Paulo'); }
+  const inside = start < end ? current >= start && current < end : current >= start || current < end;
+  if (!inside) return null;
+  const due = new Date(now.getTime() + ((end - current + 1440) % 1440) * 60000);
+  due.setUTCSeconds(0, 0);
+  return due;
+}
+// O fuso do tenant fica na coluna timezone de tenant_settings; sem ela, vale o que estiver em settings.
+function tenantSettingsFromRows(rows) {
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return { ...(row?.settings || {}), ...(row?.timezone ? { timezone: String(row.timezone) } : {}) };
+}
+// <<< shared_quiet_hours
+
+// No horário de silêncio a campanha não pausa: o próximo envio fica para o fim da janela e ela continua sozinha.
+async function deferCampaignForQuietHours(campaign, leaseToken, settings) {
+  const due = quietWindowEnd(settings);
+  if (!due) return null;
+  const rows = await http({ method: 'PATCH', url: supabaseUrl + '/rest/v1/broadcast_campaigns?id=eq.' + q(campaign.id) + '&tenant_id=eq.' + q(campaign.tenant_id)
+    + '&lease_token=eq.' + q(leaseToken), headers: { ...dbHeaders, Prefer: 'return=representation' },
+    body: { next_send_at: due.toISOString(), updated_at: new Date().toISOString() } });
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('BROADCAST_QUIET_HOURS_DEFER_FAILED');
+  return due;
+}
+
 async function processCampaign(campaign, leaseToken) {
   const report = { campaign_id: campaign.id, tenant_slug: campaign.tenant_slug, sent: 0, failed: 0, unknown: 0, requeue: 0 };
   let pauseReason = null;
@@ -171,8 +231,11 @@ async function processCampaign(campaign, leaseToken) {
     if (!text) { pauseReason = 'empty_message'; return report; }
     const protection = await rpc('broadcast_protection_settings', { p_tenant_id: campaign.tenant_id });
     if (!protection || !Number(protection.min_interval_seconds)) throw new Error('Configuracao de protecao indisponivel');
+    const settings = tenantSettingsFromRows(await get('tenant_settings?select=settings,timezone&tenant_id=eq.' + q(campaign.tenant_id) + '&limit=1'));
 
     while (true) {
+      const quietUntil = await deferCampaignForQuietHours(campaign, leaseToken, settings);
+      if (quietUntil) { report.quiet_until = quietUntil.toISOString(); break; }
       const quota = await rpc('broadcast_daily_quota', { p_campaign_id: campaign.id, p_lease_token: leaseToken });
       if (!quota?.ok) break;
       if (Number(quota.remaining) <= 0) { report.daily_limit_reached = true; break; }
@@ -258,37 +321,65 @@ const OPT_OUT_SCHEMA = { type: 'OBJECT', properties: {
   requested: { type: 'BOOLEAN' }, evidence_ids: { type: 'ARRAY', items: { type: 'STRING' } },
 }, required: ['requested', 'evidence_ids'] };
 
-function geminiRateConfig() {
+// >>> shared_gemini_reservation
+// Reserva de cota do Gemini fora dos motores (follow-ups, disparos, mensagens e comandos de agendamento): o mesmo contrato
+// do CORE (magia_gemini_reserve), com o limite diário do tenant e, quando configurado, o controle compartilhado de
+// RPM/TPM/RPD/concorrência. Projetado pelo build; edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+// Não lê nada do nó: env (leitor de variável) e rpc (chamada ao banco) vêm por parâmetro.
+function geminiReservationConfig(env) {
   const scope = env('GEMINI_RATE_SCOPE');
   const maxRpm = Number(env('GEMINI_MAX_RPM', '0')), maxTpm = Number(env('GEMINI_MAX_TPM', '0')), maxRpd = Number(env('GEMINI_MAX_RPD', '0'));
   const required = env('GEMINI_RATE_CONTROL_REQUIRED', 'false').toLowerCase() === 'true';
   const distributed = /^[a-zA-Z0-9._:-]{1,120}$/.test(scope) && [maxRpm, maxTpm, maxRpd].every(value => Number.isFinite(value) && value > 0);
   return { scope, maxRpm, maxTpm, maxRpd, required, distributed };
 }
-
-async function reserveGemini(review, settings, model, payload) {
-  const config = geminiRateConfig();
-  if (config.required && !config.distributed) return { allowed: false, reason: 'controller_not_configured' };
-  const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
-  const leaseId = 'broadcast_opt_out:' + review.event_id + ':' + Date.now();
-  const estimated = Math.max(1, Math.ceil(JSON.stringify(payload).length / 3.5) + 200);
-  const result = await rpc('magia_gemini_reserve', {
-    p_tenant_id: review.tenant_id, p_daily_limit: Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500,
-    p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
-    ...(config.distributed ? {
-      p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
-      p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
-      p_lease_ttl_ms: 30000, p_probe_cooldown_ms: 30000,
-    } : {}),
-  });
-  if (!result || result.allowed !== true) return { allowed: false, reason: String(result?.reason || 'unavailable').slice(0, 60) };
-  return { allowed: true, lease: config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null };
+// Devolve { allowed, reason, lease }: recusa ou controle fora do ar nunca lançam, para cada fluxo decidir o que fazer.
+async function reserveGeminiCall({ env, rpc, tenantId, dailyLimit, model, operation, payload }) {
+  const refused = reason => ({ allowed: false, reason, lease: null });
+  const config = geminiReservationConfig(env);
+  if (config.required && !config.distributed) return refused('controller_not_configured');
+  const configuredLimit = Number(dailyLimit ?? 500);
+  const leaseId = operation + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
+  const leaseTtlMs = Math.max(20000, Math.min(Number(env('GEMINI_LEASE_TTL_MS', '30000')) || 30000, 120000));
+  const cooldownMs = Math.max(1000, Math.min(Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
+  let estimated = 1000;
+  try {
+    estimated = Math.max(1, Math.ceil(JSON.stringify(payload || {}).length / 3.5)
+      + Math.min(Math.max(Number(payload?.generationConfig?.maxOutputTokens || 512), 1), 8192));
+  } catch (_) { }
+  let result;
+  try {
+    result = await rpc('magia_gemini_reserve', {
+      p_tenant_id: tenantId, p_daily_limit: Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500,
+      p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
+      ...(config.distributed ? {
+        p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
+        p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
+        p_lease_ttl_ms: leaseTtlMs, p_probe_cooldown_ms: cooldownMs,
+      } : {}),
+    });
+  } catch (_) { return refused('controller_unavailable'); }
+  if (!result || result.allowed !== true) return refused(String(result?.reason || 'unavailable').slice(0, 60));
+  return { allowed: true, reason: '', lease: config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null };
 }
-
-async function releaseGemini(lease, outcome) {
+async function releaseGeminiCall(rpc, lease, outcome) {
   if (!lease) return;
-  await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 }).catch(() => {});
+  try {
+    await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
+  } catch (_) { }
 }
+function httpErrorStatus(error) {
+  const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
+  return Number.isInteger(status) && status > 0 ? status : null;
+}
+// Mesmas categorias dos motores para o circuito compartilhado.
+function geminiReleaseOutcome(error) {
+  const status = httpErrorStatus(error);
+  if (status === 429) return 'rate_limit';
+  if (status === null) return 'network_or_timeout';
+  return status >= 500 ? 'upstream_server' : 'released';
+}
+// <<< shared_gemini_reservation
 
 async function reviewOptOut(review, leaseToken) {
   const finish = (status, decision) => rpc('broadcast_finish_opt_out_review',
@@ -307,17 +398,18 @@ async function reviewOptOut(review, leaseToken) {
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 200, responseMimeType: 'application/json', responseSchema: OPT_OUT_SCHEMA },
     };
-    const quota = await reserveGemini(review, settings, model, payload);
+    const quota = await reserveGeminiCall({ env, rpc, tenantId: review.tenant_id, dailyLimit: settings.gemini_daily_limit, model,
+      operation: 'broadcast_opt_out:' + review.event_id, payload });
     if (!quota.allowed) { await finish('deferred', { reason: 'gemini_quota_' + quota.reason }); return 'deferred'; }
     let body;
     try {
       body = await http({ method: 'POST', url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKeyFor(review.tenant_slug) }, body: payload, timeout: 20000 });
     } catch (error) {
-      await releaseGemini(quota.lease, 'released');
+      await releaseGeminiCall(rpc, quota.lease, geminiReleaseOutcome(error));
       throw error;
     }
-    await releaseGemini(quota.lease, 'success');
+    await releaseGeminiCall(rpc, quota.lease, 'success');
     // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
     const usage = body?.usageMetadata;
     if (Number(usage?.promptTokenCount) > 0) {

@@ -1,142 +1,161 @@
 'use strict';
-// Proposta do prompt v12 da NB Bronze (clients/clinica_nubia_oficial/08_proposta_prompt_v12_pipeline.sql) e seu rollback, em PGlite.
-// O rollback precisa devolver exatamente o que estava no NORIA-prod em 2026-11-12. Os md5 e o fixture de business_facts abaixo
-// foram lidos de lá por consulta somente leitura (tenant_settings, tenant clinica_nubia_oficial); nada foi escrito em produção.
+// Propostas 08 (prompt v12), 12 (mensagem de nome recusado) e 15 (regra em um lugar só) da NB Bronze e seus rollbacks, em PGlite.
+// O rollback precisa devolver exatamente o que estava no NORIA-prod em 2026-12-24. Os md5 e os valores de business_facts abaixo foram
+// lidos de lá por consulta somente leitura (tenant_settings, tenant clinica_nubia_oficial); nada foi escrito em produção.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
-const dir = path.join(__dirname, '../clients/clinica_nubia_oficial');
+const root = path.join(__dirname, '..');
 // Lido sempre em LF, como no git: com core.autocrlf=true o checkout do Windows traz CRLF e o md5 deixa de bater.
-const readLf = file => fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
-const PROPOSAL = readLf('08_proposta_prompt_v12_pipeline.sql');
-const ROLLBACK = readLf('08_proposta_prompt_v12_pipeline_rollback.sql');
-const V11 = readLf('prompts/system_prompt_diva_v11.txt');
-const V12 = readLf('prompts/system_prompt_diva_v12.txt');
+const readLf = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
+const client = file => readLf('clients/clinica_nubia_oficial/' + file);
+const proposal = name => ({ sql: client(name + '.sql'), rollback: client(name + '_rollback.sql') });
+const PROMPT = proposal('08_proposta_prompt_v12_pipeline');
+const MESSAGES = proposal('12_proposta_mensagens_bloqueio_reserva');
+const SINGLE = proposal('15_proposta_regra_em_um_lugar');
+const V11 = client('prompts/system_prompt_diva_v11.txt');
+const V12 = client('prompts/system_prompt_diva_v12.txt');
 const NB = '563a93cd-a5c1-4412-a65f-be2e2d41bb88';
 const OTHER = '11111111-1111-4111-8111-111111111111';
-const OLD_REV = "nubia-2026-11-11-diva-v11";
-const NEW_REV = 'nubia-2026-11-12-diva-v12-pipeline';
-const PROD_MD5 = { prompt: 'dad05fbaf27e7871f77c24f4b19362a6', facts: '59ec5cb3a960e5d7bc37c30347192162', audience: 'a478a655a8d8da096ce6e9abef39de3a', policies: '1c4b5f15ebe2abb85488ddf6d31d2764' };
-const PROD_FACTS = {"fees":{"after_17h_sundays_holidays":10},"name":"NB Bronze","audience":{"policy":"Nosso espaço e todos os nossos atendimentos são dedicados exclusivamente para mulheres ✨ Se você estiver procurando um cuidado especial para alguma mulher (esposa, namorada, mãe ou amiga), vai ser um prazer te ajudar a escolher tudo pra ela 💖","exclusive_to":"female","allow_proxy_booking_for_female":true},"policies":["Tolerancia de atraso de 5 minutos. Depois disso a vaga pode ser cancelada.","Pagamento em dinheiro deve ser levado trocado, por gentileza.","Agende um horario em que realmente possa comparecer.","Atendimentos apos 17h, domingos e feriados tem acrescimo de R$ 10,00.","Agendamento confirmado mediante pagamento antecipado de 50%, sujeito a verificacao humana do sinal.","Sinal nao reembolsavel em caso de cancelamento.","Remarcacoes com minimo de 24h de antecedencia ou, excepcionalmente, ate 8h antes.","Cancelamentos fora do prazo, faltas ou atraso acima de 5 minutos resultam em perda do sinal.","Atendimento exclusivo para o público feminino (não atendemos homens)."],"fee_rules":{"after_17h_sundays_holidays":{"weekdays":[0],"after_time":"17:00","holiday_dates":[]}},"locations":[{"id":"angra","name":"Nova Angra","address":"Av. Itaguaí, 200 - Nova Angra, Angra dos Reis - RJ, 23933-115, Brasil","verified":true,"verified_source":"Endereco confirmado pelo responsavel no chat em 2026-09-25"}],"policy_source":"questionario-clinica-nubia-beatriz-2026-10-02.pdf prevalece em regras financeiras; operacao confirmada posteriormente pelo responsavel quando aplicavel","service_guidance":{"solar":{"time":"Manhã livre até as 11h, somente em dia de sol","bring":["Canga grande ou lencol de solteiro para forrar a maca","Toalha preferencialmente escura","Sabonete para o banho apos o procedimento","Protetor solar exclusivamente para o rosto","Oculos de sol","Roupa confortavel","Fone sem fio, opcional","Garrafa de agua congelada, opcional"],"before":["Chegue 15 minutos antes; tolerancia de atraso de 5 minutos.","Venha de banho tomado, com a pele limpa e sem oleo, creme, hidratante ou outros produtos corporais.","De preferencia a sabonete neutro ou sabao de coco no banho antes do procedimento.","Nao se depile no dia; depilacao com pelo menos 2 dias de antecedencia. Venha com os cabelos presos."],"booking":"human","services":["bronze_no_sol"],"restrictions":["Nao levar criancas, acompanhantes ou bicicletas.","Apos a tolerancia de atraso, o atendimento podera ser cancelado."],"bring_message":"solar_itens"},"spray":{"after":["Nao molhe a pele, nao tome banho e evite suar durante 8 a 12 horas.","Apos o primeiro banho, evite banhos muito quentes e demorados, que podem reduzir a durabilidade.","Depois desse periodo, mantenha a pele hidratada com creme hidratante para ajudar na durabilidade e uniformidade."],"before":["Nao use oleo, creme ou hidratante na pele no dia.","Tome banho antes com sabonete neutro, sem oleo, e bucha. Pele oleosa pode prejudicar a fixacao.","Use roupas leves e preferencialmente escuras. Segundo as orientacoes da clinica, o produto que encostar no tecido sai na lavagem normal."],"booking":"human","location":"Na clínica e a domicílio","services":["bronze_jato_corpo_todo"],"home_service":{"source":"Confirmado pelo responsável na conversa em 2026-10-07","booking":"human","available":true,"price_status":"confirm_with_team","coverage_status":"confirm_with_team","availability_status":"confirm_with_team"},"stay_minutes":45,"before_message":"jato_preparo","procedure_minutes":20},"source":"questionario-2026-10-02 + NB.docx recebido 2026-10-07","machine":{"bring":["Fone de ouvido sem fio","Toalha preferencialmente escura","Sabonete","Protetor solar para o rosto","Oculos de sol","Roupa confortavel"],"before":["Chegue 15 minutos antes, de banho tomado e sem oleo, creme ou hidratante na pele.","Nao se depile no dia; depilacao com pelo menos 2 dias de antecedencia.","Cabelo preso. Se a fita descolar por preparo inadequado da pele, a responsabilidade e da cliente."],"services":["bronze_classico","bronze_premium","bronze_comfort"],"restrictions":["Proibido levar criancas, acompanhantes ou bicicletas.","Atraso acima de 5 minutos cancela a vaga para nao prejudicar os proximos atendimentos."],"stay_minutes":{"bronze_premium":[90,150],"bronze_classico":[90,150]},"before_message":"informacoes_gerais","booking_block_minutes":90,"procedure_minutes_max":80,"procedure_minutes_min":40},"moon_bath":{"booking":"ai","services":["banho_lua_classico","banho_lua_premium","banho_lua_comfort"],"description":"Três versões: Clássico, Premium e Comfort, com apresentações e preços próprios.","capacity_scope":"total_dos_tres_banhos_de_lua_por_horario","capacity_status":"provisorio_confirmado_pelo_responsavel_2026-10-08","shared_capacity":30,"shared_resource":"banho_lua_shared","procedure_minutes":{"max":80,"min":40,"source":"confirmacao direta 2026-10-08"},"booking_block_minutes":90}}};
-
-// Chaves que a proposta não cita: precisam sair idênticas.
-const UNTOUCHED = {
-  payment: { pix_key: 'fixture', deposit_percentage: 50 },
-  approved_messages: { enabled: true, revision: 'nb-texts-v2', blocks: { catalogo: { text: 'x' } } },
-  appointment_scheduling: { enabled: true, duration_minutes: 90 },
-  noria_turn_pipeline: { enabled: true, rollout: 'all' },
-  tone: 'feminino, acolhedor, charmoso, elegante e direto',
+const OLD_REV = 'nubia-2026-11-11-diva-v11';
+const NEW_REV = 'nubia-2026-12-24-diva-v12-pipeline';
+const PROD_MD5 = { prompt: 'dad05fbaf27e7871f77c24f4b19362a6', audience: 'a478a655a8d8da096ce6e9abef39de3a',
+  policies: '1c4b5f15ebe2abb85488ddf6d31d2764', group_booking: '810c62a857f30b9c4813b57dbfed634c' };
+const POLICIES = ['Tolerancia de atraso de 5 minutos. Depois disso a vaga pode ser cancelada.', 'Pagamento em dinheiro deve ser levado trocado, por gentileza.',
+  'Agende um horario em que realmente possa comparecer.', 'Atendimentos apos 17h, domingos e feriados tem acrescimo de R$ 10,00.',
+  'Agendamento confirmado mediante pagamento antecipado de 50%, sujeito a verificacao humana do sinal.', 'Sinal nao reembolsavel em caso de cancelamento.',
+  'Remarcacoes com minimo de 24h de antecedencia ou, excepcionalmente, ate 8h antes.',
+  'Cancelamentos fora do prazo, faltas ou atraso acima de 5 minutos resultam em perda do sinal.', 'Atendimento exclusivo para o público feminino (não atendemos homens).'];
+const AUDIENCE = { exclusive_to: 'female', allow_proxy_booking_for_female: true,
+  policy: 'Nosso espaço e todos os nossos atendimentos são dedicados exclusivamente para mulheres ✨ Se você estiver procurando um cuidado especial para alguma mulher (esposa, namorada, mãe ou amiga), vai ser um prazer te ajudar a escolher tudo pra ela 💖' };
+const GROUP = { mode: 'one_at_a_time',
+  policy: 'Cliente e amiga podem agendar juntas quando as duas fizerem procedimento: cada uma tem o seu agendamento, o seu horário e o seu sinal de 50%, e o agendamento é feito uma pessoa por vez.' };
+const FACTS = { name: 'NB Bronze', audience: AUDIENCE, policies: POLICIES, group_booking: GROUP, fees: { after_17h_sundays_holidays: 10 } };
+const SEED = {
+  system_prompt: V11, prompt_revision: OLD_REV, business_facts: FACTS, payment: { deposit_percentage: 50 },
+  approved_messages: { enabled: true, blocks: { catalogo: { text: 'x' } } }, noria_turn_pipeline: { enabled: true, rollout: 'all' },
 };
 
-async function database(revision = OLD_REV) {
+async function database(patch = {}) {
   const db = new PGlite();
   await db.exec(`create table public.tenants(id uuid primary key, slug text);
     create table public.tenant_settings(tenant_id uuid primary key, settings jsonb, updated_at timestamptz);
     insert into public.tenants values ('${NB}', 'clinica_nubia_oficial'), ('${OTHER}', 'outro');`);
-  const seed = { ...UNTOUCHED, system_prompt: V11, prompt_revision: revision, business_facts: PROD_FACTS };
-  await db.query('insert into public.tenant_settings values ($1, $2, now()), ($3, $2, now())', [NB, JSON.stringify(seed), OTHER]);
+  const seed = JSON.stringify({ ...SEED, ...patch });
+  await db.query('insert into public.tenant_settings values ($1, $2, null), ($3, $2, null)', [NB, seed, OTHER]);
   return db;
 }
-const state = async (db, id = NB) => (await db.query(`select settings->>'system_prompt' prompt, md5(settings->>'system_prompt') prompt_md5,
-  settings->>'prompt_revision' revision, md5((settings->'business_facts')::text) facts_md5, settings->'business_facts' facts,
-  md5((settings->'business_facts'->'audience')::text) audience_md5, md5((settings->'business_facts'->'policies')::text) policies_md5,
-  settings - 'system_prompt' - 'prompt_revision' - 'business_facts' rest from public.tenant_settings where tenant_id = $1`, [id])).rows[0];
-
-test('ponto de partida é o v11 exato de produção (prompt do repositório e business_facts lidos do NORIA-prod)', async () => {
-  const s = await state(await database());
-  assert.equal(s.prompt_md5, PROD_MD5.prompt);
-  assert.equal(s.facts_md5, PROD_MD5.facts);
-  assert.equal(s.audience_md5, PROD_MD5.audience);
-  assert.equal(s.policies_md5, PROD_MD5.policies);
-});
-
-test('proposta v12: aplica só sobre a revisão atual e altera apenas as chaves citadas', async () => {
+const settingsOf = async (db, id = NB) => (await db.query('select settings from public.tenant_settings where tenant_id = $1', [id])).rows[0].settings;
+const edit = (db, keys, value) => db.query('update public.tenant_settings set settings = jsonb_set(settings, $2::text[], $3::jsonb) where tenant_id = $1', [NB, keys, JSON.stringify(value)]);
+// A proposta que aborta deixa a transação aberta em erro: desfaz antes de conferir o estado.
+async function assertAborts(db, sql, code) {
+  const before = [await settingsOf(db), await settingsOf(db, OTHER)];
+  await assert.rejects(db.exec(sql), code);
+  await db.exec('rollback');
+  assert.deepEqual([await settingsOf(db), await settingsOf(db, OTHER)], before, 'nada foi gravado');
+}
+// Aplica, confere o estado exato, recusa reaplicar, desfaz até o estado de produção e recusa desfazer de novo.
+async function assertRoundTrip({ sql, rollback }, expected, code) {
   const db = await database();
-  await db.exec(PROPOSAL);
-  const v12 = await state(db);
-  assert.equal(v12.revision, NEW_REV);
-  assert.equal(v12.prompt, V12);
-  assert.deepEqual(v12.rest, UNTOUCHED, 'chaves não citadas ficam intactas');
-  const facts = v12.facts;
-  const orig = PROD_FACTS;
-  // Fora de audience e policies, business_facts não muda.
-  for (const key of Object.keys(orig).filter(k => !['audience', 'policies'].includes(k))) assert.deepEqual(facts[key], orig[key], key);
-  assert.equal(facts.audience.exclusive_to, 'female');
-  assert.equal(facts.audience.allow_proxy_booking_for_female, true);
-  assert.equal(facts.audience.ineligible_booking_message, orig.audience.policy, 'mensagem atual de público feminino preservada');
-  assert.match(facts.audience.invalid_name_message, /nome e sobrenome reais/);
-  assert.ok(facts.audience.policy.startsWith(orig.audience.policy));
-  assert.match(facts.audience.policy, /cliente e amiga podem agendar juntas/i);
-  assert.match(facts.audience.policy, /Acompanhante que não fará procedimento não pode ficar/);
-  assert.match(facts.audience.policy, /equipe humana/);
-  assert.equal(facts.policies.length, orig.policies.length + 2);
-  assert.deepEqual(facts.policies.slice(0, 8), orig.policies.slice(0, 8));
-  assert.doesNotMatch(facts.policies[8], /não atendemos homens/);
-  assert.match(facts.policies[9], /por pessoa/);
-  assert.match(facts.policies[10], /Desconto de amiga/);
-  // Reaplicar não muda mais nada (a revisão já não é a v11).
-  await db.exec(PROPOSAL);
-  assert.deepEqual(await state(db), v12);
+  await db.exec(sql);
+  assert.deepEqual(await settingsOf(db), expected);
+  assert.deepEqual(await settingsOf(db, OTHER), SEED, 'outro tenant intacto');
+  await assertAborts(db, sql, new RegExp(code));
+  await db.exec(rollback);
+  assert.deepEqual(await settingsOf(db), SEED);
+  await assertAborts(db, rollback, new RegExp(code + '_ROLLBACK'));
+}
+
+test('ponto de partida é o estado de produção: prompt v11 e business_facts com os md5 lidos no ar', async () => {
+  const { rows } = await (await database()).query(`select md5(settings->>'system_prompt') prompt, md5((settings#>'{business_facts,audience}')::text) audience,
+    md5((settings#>'{business_facts,policies}')::text) policies, md5((settings#>'{business_facts,group_booking}')::text) group_booking
+    from public.tenant_settings where tenant_id = $1`, [NB]);
+  assert.deepEqual(rows[0], PROD_MD5);
 });
 
-test('v12 elimina o contrato antigo e o desconto/percentual inventado', () => {
-  for (const legacy of [/message_keys/, /price_claims/, /action=/, /opening=/, /official_facts/, /time_evidence/, /current_message_ids/, /\[ACAO/, /\[HUMANO/, /state\.unit_id/]) {
-    assert.doesNotMatch(V12, legacy, String(legacy));
+test('08: troca só o prompt e a revisão, só na NB Bronze, e o rollback devolve o estado exato', () =>
+  assertRoundTrip(PROMPT, { ...SEED, system_prompt: V12, prompt_revision: NEW_REV }, 'NB_BRONZE_PROMPT_V12'));
+
+test('08: aborta se o prompt ou a revisão no ar mudaram, ou se o texto do arquivo foi alterado', async () => {
+  await assertAborts(await database({ prompt_revision: 'edicao-manual' }), PROMPT.sql, /não é o v11 esperado/);
+  await assertAborts(await database({ system_prompt: V11 + ' editado' }), PROMPT.sql, /não é o v11 esperado/);
+  await assertAborts(await database(), PROMPT.sql.replace(/\n/g, '\r\n'), /o texto deste arquivo foi alterado/);
+  await assertAborts(await database({ system_prompt: V12 + ' editado', prompt_revision: NEW_REV }), PROMPT.rollback, /não é o v12/);
+});
+
+test('12: cria só a mensagem de nome recusado, sem copiar a política de público, e o rollback devolve o estado exato', () => {
+  const message = /to_jsonb\('([^']+)'::text\)/.exec(MESSAGES.sql)[1];
+  assert.match(message, /nome e sobrenome reais/);
+  return assertRoundTrip(MESSAGES, { ...SEED, business_facts: { ...FACTS, audience: { ...AUDIENCE, invalid_name_message: message } } }, 'NB_BRONZE_MENSAGENS_BLOQUEIO');
+});
+
+test('15: público só em audience e percentual do sinal só em payment, e o rollback devolve o estado exato', async () => {
+  const policies = POLICIES.slice(0, 8);
+  policies[4] = 'Agendamento confirmado mediante pagamento antecipado do sinal, sujeito a verificacao humana.';
+  const group = { ...GROUP, policy: GROUP.policy.replace('sinal de 50%', 'sinal') };
+  await assertRoundTrip(SINGLE, { ...SEED, business_facts: { ...FACTS, policies, group_booking: group } }, 'NB_BRONZE_REGRA_UNICA');
+  const texts = JSON.stringify([policies, group]);
+  assert.doesNotMatch(texts, /50|homens|feminino/);
+});
+
+test('12 e 15: abortam se a configuração mudou antes da proposta ou depois dela', async () => {
+  const cases = [[MESSAGES, ['business_facts', 'audience', 'policy']], [SINGLE, ['business_facts', 'policies', '0']], [SINGLE, ['business_facts', 'group_booking', 'policy']]];
+  for (const [{ sql, rollback }, keys] of cases) {
+    const before = await database();
+    await edit(before, keys, 'outro texto');
+    await assertAborts(before, sql, /nada foi gravado/);
+    const after = await database();
+    await after.exec(sql);
+    await edit(after, keys, 'outro texto');
+    await assertAborts(after, rollback, /ROLLBACK/);
   }
-  assert.doesNotMatch(V12, /\b15 ?%/, 'não informa percentual de desconto de amiga');
-  assert.doesNotMatch(V12, /R\$ ?\d/, 'valores monetários só vêm dos fatos autorizados');
-  assert.match(V12, /Cumprimente somente quando recent_conversation ainda não tiver nenhuma mensagem do negócio/);
-  assert.match(V12, /Desconto de amiga[^\n]*equipe humana/);
-  assert.match(V12, /Acompanhante que não fará procedimento não pode ficar/);
-  assert.match(V12, /Cliente e amiga podem agendar juntas/);
-  assert.match(V12, /hidratação da pele/);
-  assert.match(V12, /máquina dupla/);
+  await assertAborts(await database({ payment: { deposit_percentage: 30 } }), SINGLE.sql, /nada foi gravado/);
 });
 
-test('não aplica sobre outra revisão nem sobre outro tenant', async () => {
-  const edited = await database('nubia-2026-11-12-edicao-manual');
-  await edited.exec(PROPOSAL);
-  const kept = await state(edited);
-  assert.equal(kept.revision, 'nubia-2026-11-12-edicao-manual');
-  assert.equal(kept.prompt_md5, PROD_MD5.prompt);
-  assert.equal(kept.facts_md5, PROD_MD5.facts);
-  // Outro tenant com a mesma revisão nunca é tocado.
-  const db = await database();
-  await db.exec(PROPOSAL);
-  const other = await state(db, OTHER);
-  assert.equal(other.revision, OLD_REV);
-  assert.equal(other.prompt_md5, PROD_MD5.prompt);
-  assert.equal(other.facts_md5, PROD_MD5.facts);
+test('08, 12 e 15 são independentes: aplicam em qualquer ordem e cada rollback desfaz só a sua', async () => {
+  const [a, b] = [await database(), await database()];
+  for (const { sql } of [PROMPT, MESSAGES, SINGLE]) await a.exec(sql);
+  for (const { sql } of [SINGLE, MESSAGES, PROMPT]) await b.exec(sql);
+  assert.deepEqual(await settingsOf(a), await settingsOf(b));
+  for (const { rollback } of [PROMPT, MESSAGES, SINGLE]) await a.exec(rollback);
+  assert.deepEqual(await settingsOf(a), SEED);
 });
 
-test('não aplica se o texto de business_facts divergir do esperado em produção', async () => {
-  const db = await database();
-  await db.query(`update public.tenant_settings set settings = jsonb_set(settings, '{business_facts,audience,policy}', '"outro texto"') where tenant_id = $1`, [NB]);
-  await db.exec(PROPOSAL);
-  assert.equal((await state(db)).revision, OLD_REV);
+test('v12 não descreve mais nada que só a V1 usa', () => {
+  const onlyV1 = ['action=', 'approved_reply', 'message_keys', 'price_claims', 'service_price', 'service_deposit', 'business_fee', 'official_facts', 'approved_messages',
+    'known_customer_name', 'current_message_ids', 'time_evidence', 'unit_evidence', 'state.unit_id', 'supported_services', 'recall_previous', 'create_appointment',
+    'check_availability', 'received_at', 'scheduling.duration_minutes', 'business.fees', '[ACAO', 'Retorne apenas o JSON'];
+  for (const term of onlyV1) {
+    assert.ok(V11.includes(term), term + ' existe no v11 (a lista não envelheceu)');
+    assert.ok(!V12.includes(term), term);
+  }
 });
 
-test('rollback devolve exatamente o estado de produção e só age sobre a v12', async () => {
-  const db = await database();
-  await db.exec(PROPOSAL);
-  await db.exec(ROLLBACK);
-  const back = await state(db);
-  assert.equal(back.revision, OLD_REV);
-  assert.equal(back.prompt_md5, PROD_MD5.prompt);
-  assert.equal(back.facts_md5, PROD_MD5.facts, 'business_facts idêntico ao de produção');
-  assert.equal(back.audience_md5, PROD_MD5.audience);
-  assert.equal(back.policies_md5, PROD_MD5.policies);
-  assert.deepEqual(back.rest, UNTOUCHED);
-  // Rollback sobre o v11 não faz nada; sobre outro tenant, também não.
-  await db.exec(ROLLBACK);
-  assert.equal((await state(db)).facts_md5, PROD_MD5.facts);
-  const other = await database();
-  await other.exec(PROPOSAL);
-  await other.query(`update public.tenant_settings set settings = jsonb_set(settings, '{prompt_revision}', '"nubia-2026-11-12-diva-v12-pipeline"') where tenant_id = $1`, [OTHER]);
-  await other.exec(ROLLBACK);
-  assert.equal((await state(other, OTHER)).prompt_md5, PROD_MD5.prompt, 'outro tenant intacto (fixture igual ao seed)');
-  assert.equal((await state(other, OTHER)).revision, 'nubia-2026-11-12-diva-v12-pipeline', 'rollback não tocou o outro tenant');
+test('v12 não repete fato, número nem decisão que tem outro dono', () => {
+  assert.doesNotMatch(V12.replace(/\d a \d frases|em 1 ou 2|no máximo 1 emoji/g, ''), /\d/, 'número é da configuração');
+  for (const owned of ['reembols', 'remarca', 'tolerância', 'trocado', 'domicílio', 'clínica;', 'acréscimo', 'exclusivamente mulheres', 'nome completo real', 'HH:mm',
+    'opening', 'catálogo aprovado', 'Exigem', 'Ficam com a equipe']) assert.ok(!V12.includes(owned), owned);
+});
+
+test('todo campo técnico citado no v12 existe no motor ou na EXT', () => {
+  const code = readLf('n8n/sources/noria_core.js') + readLf('n8n/sources/nubia_extension.js');
+  const SERVICES = ['bronze_jato_corpo_todo', 'detox_corporal_mousse_clareador', 'potencia_classico_ou_sol_jato', 'potencia_premium_jato', 'potencia_comfort_jato'];
+  const fields = [...new Set(V12.match(/\b[a-z]+(?:[_.][a-z0-9]+)+\b/g))].filter(term => !SERVICES.includes(term));
+  assert.deepEqual(fields, ['decision.reservation_state', 'execution.reservation']);
+  for (const field of fields) for (const part of field.split('.')) assert.ok(new RegExp('\\b' + part + '\\b').test(code), field);
+});
+
+test('v12 mantém a persona do v11, linha a linha', () => {
+  const kept = V11.split('\n').filter(line => V12.split('\n').includes(line));
+  for (const start of ['Atendimento WhatsApp da NB Bronze', '- NUNCA diga que é', '- NUNCA diga "Eu sou a Núbia"', '- NÃO repita']) assert.ok(kept.some(line => line.startsWith(start)), start);
+});
+
+test('o texto das propostas é o dos arquivos em prompts/', () => {
+  const md5 = text => crypto.createHash('md5').update(text).digest('hex');
+  assert.ok(PROMPT.sql.includes('$prompt$' + V12 + '$prompt$') && PROMPT.sql.includes(md5(V12)));
+  assert.ok(PROMPT.rollback.includes('$rollback$' + V11 + '$rollback$') && PROMPT.rollback.includes(md5(V12)));
 });

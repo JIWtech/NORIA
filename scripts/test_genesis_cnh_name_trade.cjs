@@ -65,10 +65,10 @@ test('CNH: pergunta informativa só enquanto desconhecida, nunca bloqueia, e res
 
 test('marcas recusadas valem só para compra direta; Ford/Renault/Peugeot/Citroën na troca não são rejeitados', async () => {
   const ford = { brand: 'Ford', model: 'Ka', year: 2012 };
-  const sale = await decide('quero vender meu Ford Ka 2012', { transaction_mode: 'sell', intent: 'sell' }, { vehicle: { ...ford, purpose: 'independent_sale' } });
+  const sale = await decide('quero vender meu Ford Ka 2012', { transaction_mode: 'sell', intent: 'sell', sell_vehicle: ford }, { vehicle: { purpose: 'independent_sale' } });
   assert.equal(sale.operations.purchase_policy.reason, 'rejected_brand', 'compra direta de marca recusada');
   for (const [brand, model] of [['Ford', 'Ka'], ['Renault', 'Sandero'], ['Peugeot', '206'], ['Citroën', 'C3']]) {
-    const trade = await decide(`posso dar meu ${brand} ${model} 2012 de entrada?`, { transaction_mode: 'buy' }, { vehicle: { brand, model, year: 2012, purpose: 'entry' } });
+    const trade = await decide(`posso dar meu ${brand} ${model} 2012 de entrada?`, { transaction_mode: 'buy', sell_vehicle: { brand, model, year: 2012 } }, { vehicle: { purpose: 'entry' } });
     assert.equal(trade.operations.purchase_policy.reason, null, brand + ' na troca');
     assert.equal(trade.operations.purchase_policy.evaluated, false, 'nenhuma regra de compra direta avaliada na troca');
   }

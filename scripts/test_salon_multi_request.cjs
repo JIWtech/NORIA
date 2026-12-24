@@ -595,6 +595,61 @@ test('regras do motor: primeira vez, profissional e telefone são opcionais e nu
   assert.match(r.prompt, /nunca adiam o registro/);
 });
 
+// 24/12/2026: o motor contrariava os prompts (tom "O serviço custa X", nome e nascimento juntos no Rharo, reclamação comum
+// que o I&C Salon acolhe sem passar). Tom e política são do prompt do salão.
+test('regras do motor: tom, perguntas juntas e reclamação seguem as regras do salão', async () => {
+  const { prompt } = await run({ request: contextual, texts: ['Oi'], response: 'Oi!' });
+  assert.doesNotMatch(prompt, /respostas secas/);
+  assert.match(prompt, /Faca somente UMA pergunta por mensagem[^\\]*salvo quando as instruções do salão pedirem dados juntos/);
+  assert.doesNotMatch(prompt, /Nunca peca nome \+ dia \+ horario juntos/);
+  assert.match(prompt, /Use \[RECLAMACAO\] somente para reclamação real[^\\]*que as instruções do salão mandem passar para a equipe/);
+});
+
+// Arte Bronze responde fora do horário cadastrado e desligou o aviso (22/12): o texto fixo já respeitava, o Gemini não.
+test('expediente fechado: a instrução do aviso ao encaminhar é o padrão e só o false explícito a tira', async () => {
+  const closed = { schedule: Object.fromEntries(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'].map(day => [day, { closed: true }])) };
+  const prompt = async extra => (await run({ request: contextual, texts: ['Oi'], response: 'Oi!', extra: { business_hours: closed, ...extra } })).prompt;
+  for (const extra of [{}, { handoff_closed_hours_notice: true }, { handoff_closed_hours_notice: null }]) {
+    assert.match(await prompt(extra), /Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente\. Nunca sugira que responderá agora/);
+  }
+  assert.doesNotMatch(await prompt({ handoff_closed_hours_notice: false }), /Ao encaminhar para humano com expediente fechado|Nunca sugira que responderá agora/);
+});
+
+// 24/12/2026: horário é fato do cadastro. Sem esta linha o prompt do tenant repetia o horário e divergia dele.
+test('horário de funcionamento e horários extras chegam ao redator pelo cadastro', async () => {
+  const same = { start: '07:00', end: '20:00' };
+  const schedule = { segunda: same, terca: same, quarta: same, quinta: same, sexta: same, sabado: same, domingo: { start: '07:00', end: '12:00' } };
+  const prompt = async business_hours => (await run({ request: contextual, texts: ['Oi'], response: 'Oi!', extra: business_hours ? { business_hours } : {} })).prompt;
+  const open = await prompt({ schedule, holidays: [], extra_hours: { times: ['05:00', '21:00'], surcharge_brl: 10 } });
+  assert.match(open, /- Horário de funcionamento: segunda a sábado, 07:00 às 20:00; domingo, 07:00 às 12:00\./);
+  assert.match(open, /- Horários extras de agendamento, fora do funcionamento e com acréscimo: 05:00, 21:00\./);
+  assert.doesNotMatch(open, /Feriados em que fecha/);
+  const closed = await prompt({ schedule: { ...schedule, segunda: { closed: true }, domingo: { closed: true } }, holidays: ['12-25', '01-01'] });
+  assert.match(closed, /- Horário de funcionamento: segunda, fechado; terça a sábado, 07:00 às 20:00; domingo, fechado\. Feriados em que fecha: 25\/12, 01\/01\./);
+  assert.doesNotMatch(closed, /Horários extras de agendamento/);
+  const expired = await prompt({ schedule, extra_hours: { times: ['05:00'], valid_until: '2020-01-01' } });
+  assert.doesNotMatch(expired, /Horários extras de agendamento/);
+  assert.doesNotMatch(await prompt(null), /Horário de funcionamento:/);
+});
+
+// Regras do motor que contrariavam os prompts do ar ou repetiam outra regra do próprio motor (inventário de 24/12/2026).
+test('regras do motor: não contrariam o prompt do salão nem se repetem', async () => {
+  const { prompt } = await run({ request: contextual, texts: ['Oi'], response: 'Oi!', phoneCandidates: ['5511111111111'],
+    extra: { first_contact_greeting: 'Olá! Eu me chamo Thaís.', flyers: [{ id: 'tabela', active: true, title: 'Tabela', trigger_hint: 'preço',
+      storage_bucket: 'product-catalog', storage_path: 'salon/flyers/tabela.jpg', mime_type: 'image/jpeg' }] } });
+  // Só a montagem do biquíni: dia ou vaga vai para a equipe, sem coletar dados.
+  assert.doesNotMatch(prompt, /sem chamar humano apenas para conferir agenda/);
+  assert.match(prompt, /quer fazer um serviço, siga as instruções do salão para ele; sem instrução própria, conduza ao próximo dado/);
+  // Diferenciais do espaço estão no prompt, não no catálogo.
+  assert.match(prompt, /vantagem que não esteja no catálogo nem nas instruções do salão/);
+  // O flyer de preço pede o valor numa frase do texto.
+  assert.match(prompt, /não repita o que a imagem já mostra, salvo o que a orientação do flyer ou as instruções do salão mandarem escrever/);
+  // O prompt manda a saudação inteira; o motor dizia que era só uma base e repetia quando usá-la.
+  assert.match(prompt, /SAUDACAO DE PRIMEIRA VEZ \(use quando e como as instruções do salão pedem\)/);
+  assert.match(prompt, /Não cite a duração do serviço se a pessoa não perguntou nem pediu explicação dele/);
+  assert.doesNotMatch(prompt, /coé|Se a pessoa informar dados juntos/);
+});
+
 // Sinal em 3 etapas e cliente conhecida (Arte Bronze, 09/12/2026): ligados só pela configuração do tenant.
 const awaitingDeposit = { ...open, id: 'a-sinal', status: 'pending_payment', metadata: { ...open.metadata, deposit_requested_at: '2099-01-01T00:02:00Z' } };
 const depositMode = { ...mode, deposit_after_availability: true, deposit_request_template: 'Vaga disponível. Sinal: R$ 20,00.' };

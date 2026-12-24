@@ -54,7 +54,7 @@ const get = async endpoint => {
 const tenants = await get('tenants?select=id,slug,status&id=eq.'+encodeURIComponent(uuid)+'&slug=eq.'+encodeURIComponent(expectedSlug)+'&limit=1');
 if (!Array.isArray(tenants) || tenants.length!==1 || tenants[0].status!=='active') throw new Error('NORIA_TENANT_INVALIDO');
 // Only the keys this node exposes are read: the settings document also carries large prompt revisions the EXT never uses.
-const identityKeys = ['whatsapp_processing_mode','conversation_capability','whatsapp_audio_enabled','appointment_scheduling','approved_messages','vehicle_sheet_id','sales','sdr_rules','business_facts','sales_follow_up'];
+const identityKeys = ['whatsapp_processing_mode','conversation_capability','whatsapp_audio_enabled','appointment_scheduling','approved_messages','sales','sdr_rules','business_facts','sales_follow_up'];
 const settingsRows = await get('tenant_settings?select='+identityKeys.map(k=>k+':settings->'+k).join(',')+'&tenant_id=eq.'+encodeURIComponent(uuid)+'&limit=1');
 const s = settingsRows?.[0] || {};
 if (s.whatsapp_processing_mode!=='conversation_core_v1') throw new Error('NORIA_MOTOR_INATIVO_TENANT');
@@ -62,7 +62,7 @@ if (s.conversation_capability!=='sales_v1') throw new Error('NORIA_CAPACIDADE_DI
 const channels = await get('channels?select=external_id,config,status&tenant_id=eq.'+encodeURIComponent(uuid)+'&type=eq.whatsapp&status=eq.active&limit=25');
 if (!Array.isArray(channels) || !channels.some(c => channelMatchesInstance(c, instance))) throw new Error('NORIA_INSTANCIA_NAO_PERTENCE_AO_TENANT');
 const sourceSales = s.sales && typeof s.sales==='object' ? s.sales : {}, sales = {};
-for (const field of ['sheet_id','sheet_tab','google_sheets_access_token_env','google_sheets_refresh_token_env','google_sheets_client_id_env','google_sheets_client_secret_env','stages','stage_keys','conversation_contract','ad_campaign_routing','required_financing_documents','whatsapp_catalog_price_mode','catalog','catalog_presentation','inventory_max_age_hours','commercial_rules','hot_lead_rule','collect_documents','financing_require_deposit_for_progress','birth_date_required','document_ocr_enabled','whatsapp_catalog_photo_enabled','vehicle_photos_enabled','whatsapp_catalog_sync_enabled','whatsapp_catalog_fallback_max_age_minutes']) if (Object.prototype.hasOwnProperty.call(sourceSales,field)) sales[field]=sourceSales[field];
+for (const field of ['stages','stage_keys','conversation_contract','ad_campaign_routing','required_financing_documents','whatsapp_catalog_price_mode','catalog','catalog_presentation','inventory_max_age_hours','commercial_rules','hot_lead_rule','collect_documents','financing_require_deposit_for_progress','birth_date_required','document_ocr_enabled','whatsapp_catalog_photo_enabled','vehicle_photos_enabled','whatsapp_catalog_sync_enabled','whatsapp_catalog_fallback_max_age_minutes']) if (Object.prototype.hasOwnProperty.call(sourceSales,field)) sales[field]=sourceSales[field];
 const sourceRules = s.sdr_rules && typeof s.sdr_rules==='object' ? s.sdr_rules : {}, sdr_rules = {};
 for (const field of ['hot_lead_percent','minimum_purchase_year','rejected_purchase_brands','preferred_purchase_models','warranty_response','document_processing']) if (Object.prototype.hasOwnProperty.call(sourceRules,field)) sdr_rules[field]=sourceRules[field];
 const sourceFacts = s.business_facts && typeof s.business_facts==='object' ? s.business_facts : {}, business_facts = {};
@@ -70,7 +70,7 @@ for (const field of ['name','payment_methods','vehicle_appraisal','financing','t
 // Only the disposition actions of the follow-up policy are exposed to the EXT (P1-03); nothing else of sales_follow_up.
 const sourceFollowUp = s.sales_follow_up && typeof s.sales_follow_up==='object' ? s.sales_follow_up : {};
 const sales_follow_up = sourceFollowUp.disposition_actions && typeof sourceFollowUp.disposition_actions==='object' ? {disposition_actions:sourceFollowUp.disposition_actions} : {};
-const verified = {tenant_id:uuid,whatsapp_processing_mode:s.whatsapp_processing_mode,conversation_capability:s.conversation_capability,whatsapp_audio_enabled:s.whatsapp_audio_enabled===true,appointment_scheduling:{enabled:s.appointment_scheduling?.enabled===true},approved_messages:{enabled:s.approved_messages?.enabled===true},vehicle_sheet_id:typeof s.vehicle_sheet_id==='string'?s.vehicle_sheet_id:'',sales,sdr_rules,business_facts,sales_follow_up};
+const verified = {tenant_id:uuid,whatsapp_processing_mode:s.whatsapp_processing_mode,conversation_capability:s.conversation_capability,whatsapp_audio_enabled:s.whatsapp_audio_enabled===true,appointment_scheduling:{enabled:s.appointment_scheduling?.enabled===true},approved_messages:{enabled:s.approved_messages?.enabled===true},sales,sdr_rules,business_facts,sales_follow_up};
 if (memory) {
   const kept = {};
   for (const [k, v] of Object.entries(memory.noria_identity || {})) if (Number(v?.at) > Date.now() - 60000) kept[k] = v;

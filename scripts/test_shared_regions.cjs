@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES } = require('./lib/shared_regions.cjs');
+const { ENGINE_SHARED_MODULES, SALON_ROUTER_SHARED_MODULES, ROUTER_NODE_SHARED_MODULES } = require('./lib/shared_regions.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
@@ -55,13 +55,27 @@ test('cada região compartilhada é igual ao módulo canônico', () => {
   assert.ok(checked >= ENGINE_SHARED_MODULES.length * 2, 'nenhuma região encontrada');
 });
 
+const names = file => regions(read(file)).map(region => region.name).sort();
+
+test('cada módulo dos nós do roteador está nas fontes que o usam, sem outra cópia', () => {
+  const files = [...projectedSources('n8n/sources'), ...projectedSources('n8n/code')];
+  for (const [name, consumers] of Object.entries(ROUTER_NODE_SHARED_MODULES)) {
+    assert.deepEqual(files.filter(file => names(file).includes(name)).sort(), [...consumers].sort(), name);
+    // Uma função do módulo declarada fora da região é cópia: some do build e envelhece.
+    const declared = [...canonical(name).matchAll(/^(?:async )?function (\w+)/gm)].map(match => match[1]);
+    for (const file of consumers) for (const fn of declared) {
+      assert.equal(read(file).split('function ' + fn + '(').length, 2, `${file}: ${fn} declarada mais de uma vez`);
+    }
+  }
+  assert.ok(names('n8n/code/command_router.js').includes('flyers'));
+});
+
 test('os dois motores projetam os mesmos módulos compartilhados', () => {
-  const names = file => regions(read(file)).map(region => region.name).sort();
   assert.deepEqual(names(SALON), [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES].sort());
-  assert.deepEqual(names('n8n/code/command_router.js'), [...SALON_ROUTER_SHARED_MODULES].sort());
   assert.deepEqual(names(CORE), [...ENGINE_SHARED_MODULES, ...CORE_ONLY_REGIONS].sort());
-  const all = [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...CORE_ONLY_REGIONS];
-  for (const name of [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES]) {
+  const routerNodeModules = Object.keys(ROUTER_NODE_SHARED_MODULES);
+  const all = [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...routerNodeModules, ...CORE_ONLY_REGIONS];
+  for (const name of [...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...routerNodeModules]) {
     assert.ok(fs.existsSync(path.join(root, 'n8n/sources/shared', name + '.js')), 'módulo ausente: ' + name);
     for (const other of all) {
       if (other !== name) assert.ok(!other.startsWith(name), `shared_${name} é prefixo de shared_${other}`);

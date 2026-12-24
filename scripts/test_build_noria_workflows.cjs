@@ -28,7 +28,6 @@ try {
   assert.equal(fs.existsSync(path.join(out, 'n8n/sources/noria_core.js')), false, 'O build gravou a fonte do CORE');
   const manifestPath = path.join(out, 'n8n/build_manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  assert.ok(!manifest.artifacts.includes('n8n/sources/noria_router_core.js'));
   const expected = [
     'n8n/sources/noria_core.js', 'n8n/sources/noria_retail.js', 'n8n/sources/noria_router.js',
     'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/genesis_extension.js', 'n8n/sources/genesis_tenant_identity.js',
@@ -46,7 +45,12 @@ try {
     'n8n/sources/shared/appointment_request.js', 'n8n/sources/shared/appointment_booking.js',
     'n8n/sources/shared/catalog.js', 'n8n/sources/shared/gemini_usage.js', 'n8n/sources/shared/channel_events.js',
     'n8n/sources/shared/session_recall.js', 'n8n/sources/shared/turn_audio.js',
-    'n8n/sources/shared/turn_queue.js', 'n8n/sources/shared/flyers.js',
+    'n8n/sources/shared/turn_queue.js', 'n8n/sources/shared/flyers.js', 'n8n/sources/shared/loop_guard.js',
+    'n8n/sources/shared/quiet_hours.js', 'n8n/sources/shared/gemini_reservation.js', 'n8n/sources/shared/business_contact_name.js',
+    'n8n/sources/shared/tenant_credentials.js',
+    'n8n/sources/genesis_turn_dispatch.js', 'n8n/code/whatsapp_enqueue_core.js', 'n8n/code/whatsapp_select_core.js',
+    'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_finalize_media_ingestion.js',
+    'n8n/code/whatsapp_validate_session.js', 'n8n/code/whatsapp_send_product_media.js', 'n8n/code/whatsapp_prepare_sent.js',
     'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_follow_up_dispatch.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_sync_contact.js', 'n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_capture_manual_reply.js',
     'n8n/code/whatsapp_prepare_context.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
@@ -135,6 +139,44 @@ test('sem o export local, o workflow do Rharo sai com os ids de nó do I&C Salon
   assert.deepEqual(nodeIds(rharoWf), nodeIds(salonWf));
   assert.deepEqual(rharoWf.connections, salonWf.connections);
   assert.match(rharoWf.nodes.find(n => n.name === 'CORE | Motor conversacional').parameters.jsCode, /"tenant_slug":"rharo"/);
+});
+
+// Até 24/12/2026 o "Executar Comando1" era montado por pedaços da fonte dentro do nó baixado do n8n, e outros nós vinham só
+// do export: uma correção na fonte podia não chegar ao ar, e um export velho desfazia o que estava no ar.
+const ROUTER_FILE = 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json';
+const ROUTER_NODE_SOURCES = {
+  'Executar Comando1': 'n8n/code/command_router.js',
+  'Normalizar Entrada WhatsApp': 'n8n/sources/whatsapp_normalize_entry.js',
+  'Registrar Mensagem na Fila': 'n8n/code/whatsapp_enqueue_core.js',
+  'Selecionar Motor WhatsApp': 'n8n/code/whatsapp_select_core.js',
+  'Preparar Mídia WhatsApp': 'n8n/code/whatsapp_prepare_media_ingestion.js',
+  'Confirmar Mídia WhatsApp': 'n8n/code/whatsapp_finalize_media_ingestion.js',
+  'Validar Sessao Antes do Envio': 'n8n/code/whatsapp_validate_session.js',
+  'Validar Sessao Apos Fotos': 'n8n/code/whatsapp_validate_session.js',
+  'Enviar Fotos do Catalogo': 'n8n/code/whatsapp_send_product_media.js',
+  'Preparar Evento Enviado': 'n8n/code/whatsapp_prepare_sent.js',
+  'Preparar Contexto JIW': 'n8n/code/whatsapp_prepare_context.js',
+  'Capturar Resposta Manual WhatsApp': 'n8n/code/whatsapp_capture_manual_reply.js',
+  'Sincronizar Contato WhatsApp': 'n8n/code/whatsapp_sync_contact.js',
+  'Ler Fila WhatsApp': 'n8n/code/whatsapp_recover_core.js',
+  'Processar Follow-ups': 'n8n/code/whatsapp_follow_up_dispatch.js',
+  'Processar Disparos': 'n8n/code/broadcast_campaign_worker.js',
+  'Processar Mensagens de Agendamento': 'n8n/code/whatsapp_appointment_messages_dispatch.js',
+  'CORE | Preparar dispatch Genesis': 'n8n/sources/genesis_turn_dispatch.js',
+  'CORE | Serviços | Preparar dispatch': 'n8n/sources/noria_turn_dispatch.js',
+};
+
+test('cada nó de código do Roteador com fonte é a fonte inteira', () => {
+  const routerWf = buildInMemory().read(ROUTER_FILE);
+  // A única diferença admitida é o carimbo da revisão do motor, que o build grava na fila.
+  const unstamped = code => code.trimEnd().replace(/core_revision:\s*'[^']+'/, "core_revision: ''");
+  const different = Object.entries(ROUTER_NODE_SOURCES).filter(([name, file]) => {
+    const nodes = routerWf.nodes.filter(node => node.name === name);
+    assert.equal(nodes.length, 1, name);
+    const source = fs.existsSync(path.join(root, file)) ? fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n') : '';
+    return unstamped(nodes[0].parameters.jsCode) !== unstamped(source);
+  }).map(([name]) => name);
+  assert.deepEqual(different, []);
 });
 
 test('um perfil extra em tenant_profiles gera o workflow e a rota sem nenhuma outra edição no build', () => {

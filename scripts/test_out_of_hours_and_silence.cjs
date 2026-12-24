@@ -30,6 +30,9 @@ function buildIsolatedNoria() {
 
   const fnNames = [
     'resolveTenantDayHours',
+    'tenantBusinessHoursSource',
+    'tenantSpecialDateHours',
+    'businessExtraTimes',
     'tenantBusinessHoursStatus',
     'salesHandoffMessage',
     'salesAmount',

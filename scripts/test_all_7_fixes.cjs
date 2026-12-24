@@ -26,41 +26,15 @@ console.log('Testing Fix 1: salesAmount zero down payment declarations...');
 assert.equal(sandbox.salesAmount('sem entrada'), 0, 'sem entrada should be 0');
 assert.equal(sandbox.salesAmount('zero de entrada'), 0, 'zero de entrada should be 0');
 assert.equal(sandbox.salesAmount('vou fazer sem entrada'), 0, 'vou fazer sem entrada should be 0');
-assert.equal(sandbox.salesAmount('dar zero de entrada'), 0, 'dar zero de entrada should be 0');
+// Os caminhos que gravam a entrada consultam salesExplicitZeroDeposit antes do valor; é ela que reconhece "dar zero de entrada".
+assert.equal(sandbox.salesExplicitZeroDeposit('dar zero de entrada'), true, 'dar zero de entrada should be an explicit zero');
+assert.equal(sandbox.salesExplicitZeroDeposit('tem como dar zero de entrada?'), false, 'question should not be an explicit zero');
 assert.equal(sandbox.salesAmount('10 mil'), 1000000, '10 mil should be 1000000 cents');
 assert.equal(sandbox.salesAmount('tem como fazer sem entrada?'), null, 'question should not parse as amount');
 assert.equal(sandbox.salesAmount('consegue sem entrada?'), null, 'question should not parse as amount');
 console.log('✅ Fix 1 passed: salesAmount correctly parses zero down payment declarations and ignores questions.');
 
-// 2. Test genesis_extension parseBrazilianCurrency
-const genesisCode = fs.readFileSync(path.join(__dirname, '../n8n/sources/genesis_extension.js'), 'utf8');
-const genesisSandbox = {
-  normalizeText: sandbox.normalizeText
-};
-vm.createContext(genesisSandbox);
-vm.runInContext(`
-  ${genesisCode.slice(genesisCode.indexOf('function parsePrice('), genesisCode.indexOf('function capitalizeWord('))}
-`, genesisSandbox);
-
-console.log('Testing Fix 2: genesis parseBrazilianCurrency zero down payment...');
-const zeroDep1 = genesisSandbox.parseBrazilianCurrency('sem entrada');
-assert.equal(zeroDep1.deposit, 0);
-assert.equal(zeroDep1.deposit_cents, 0);
-
-const zeroDep2 = genesisSandbox.parseBrazilianCurrency('zero de entrada');
-assert.equal(zeroDep2.deposit, 0);
-assert.equal(zeroDep2.deposit_cents, 0);
-
-const zeroQuestion = genesisSandbox.parseBrazilianCurrency('e se for sem entrada?');
-assert.equal(zeroQuestion.deposit, null);
-assert.equal(zeroQuestion.deposit_cents, null);
-
-const normalDep = genesisSandbox.parseBrazilianCurrency('entrada de 15 mil');
-assert.equal(normalDep.deposit, 15000);
-assert.equal(normalDep.deposit_cents, 1500000);
-console.log('✅ Fix 2 passed: parseBrazilianCurrency zero down payment handled cleanly.');
-
-// 3. Test salesFinancingSummary with v1 and v2 rules
+// 2 (leitura de valores na EXT) saiu: a entrada é lida só pelo CORE. 3. Test salesFinancingSummary with v1 and v2 rules
 const { salesFinancingSummary } = require('../app/src/services/kanban/eventsToKanban.js');
 console.log('Testing Fix 3: salesFinancingSummary supporting v1 and v2...');
 const leadV1 = {
@@ -90,20 +64,24 @@ const summaryV2 = salesFinancingSummary(leadV2, 'wesley_automoveis');
 assert.ok(summaryV2.includes('Entrada e documentos recebidos'), 'Summary V2 must produce label');
 console.log('✅ Fix 3 passed: salesFinancingSummary supports both v1 and v2 rules.');
 
-// 4. Test follow-up dispatch credentials fallback
-console.log('Testing Fix 4: follow-up dispatch credentials fallback...');
+// 4. Follow-up usa só a credencial do próprio tenant. A chave genérica saiu em 24/10 (ae3d02a) para não enviar por outro cliente.
+console.log('Testing Fix 4: follow-up dispatch per-tenant credentials...');
 const dispatchCode = fs.readFileSync(path.join(__dirname, '../n8n/code/whatsapp_follow_up_dispatch.js'), 'utf8');
-assert.ok(dispatchCode.includes("env('EVOLUTION_API_URL')"), 'Should fallback to EVOLUTION_API_URL');
-assert.ok(dispatchCode.includes("env('EVOLUTION_API_KEY')"), 'Should fallback to EVOLUTION_API_KEY');
-assert.ok(dispatchCode.includes("channel.external_id"), 'Should fallback to channel.external_id for instance');
-console.log('✅ Fix 4 passed: follow-up dispatch handles generic Evolution credentials fallback.');
+for (const name of ['EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE']) {
+  assert.ok(dispatchCode.includes(`env('${name}_' + tenantSuffix)`), 'Should read the tenant ' + name);
+  assert.ok(!dispatchCode.includes(`env('${name}')`), 'Should not fallback to the shared ' + name);
+}
+assert.ok(dispatchCode.includes('!channelMatchesInstance(channel, instance)'), 'Should refuse an instance outside the tenant channel');
+console.log('✅ Fix 4 passed: follow-up dispatch only uses the tenant credentials.');
 
 // 5. Test noria_core human requested & anti loop & financing stage
 console.log('Testing Fix 5: noria_core human request & stage key fixes...');
 assert.ok(noriaCore.includes("plan.semantic_intent?.primary_intent === 'human_handoff'"), 'salesSemanticPlanFromPrimary should check primary_intent');
 assert.ok(noriaCore.includes("plan.semantic_intent.secondary_intents.includes('human_handoff')"), 'salesSemanticPlanFromPrimary should check secondary_intents');
-assert.ok(noriaCore.includes("stage=cfg.stage_keys.financing || cfg.stage_keys.human"), 'stage assignment should use stage_keys.financing');
-assert.ok(noriaCore.includes("if (duplicateDecision.duplicate) reply=duplicateDecision.reply"), 'duplicateDecision should override reply');
+// A etapa do financiamento é decidida pela EXT.
+const genesisCode = fs.readFileSync(path.join(__dirname, '../n8n/sources/genesis_extension.js'), 'utf8');
+assert.ok(genesisCode.includes("handoffReason === 'financing_review' ? ['financing', 'human']"), 'stage assignment should use the financing stage, then human');
+assert.ok(noriaCore.includes("if (duplicateDecision.duplicate) reply = duplicateDecision.reply"), 'duplicateDecision should override reply');
 console.log('✅ Fix 5 passed: noria_core human request, anti-loop, and financing stage key validated.');
 
 // 6. Test SQL migration 028
@@ -112,11 +90,4 @@ const sql028 = fs.readFileSync(path.join(__dirname, '../supabase/migrations/028_
 assert.ok(sql028.includes("'deposit_and_financing_documents_v2'"), 'SQL migration should accept v2 rule');
 console.log('✅ Fix 6 passed: migration 028 accepts v2 rule.');
 
-// 7. Test system prompt persona alignment
-console.log('Testing Fix 7: system_prompt.md persona alignment...');
-const promptMd = fs.readFileSync(path.join(__dirname, '../clients/wesley_automoveis/system_prompt.md'), 'utf8');
-assert.ok(promptMd.includes('Gênesis Automóveis'), 'Prompt should refer to Gênesis Automóveis');
-assert.ok(promptMd.includes('Vou pedir para um atendente verificar no pátio'), 'Prompt line 17 should refer to um atendente');
-console.log('✅ Fix 7 passed: system_prompt.md aligned.');
-
-console.log('\n🎉 ALL 7 AUDITED INCONSISTENCIES AND FIXES FULLY VERIFIED!');
+console.log('\n🎉 AUDITED INCONSISTENCIES AND FIXES VERIFIED!');

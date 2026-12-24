@@ -18,10 +18,6 @@ function paymentSignalSettingsFor(context = {}) {
   };
 }
 
-function paymentSignalTriggerFor(context = {}) {
-  return paymentSignalSettingsFor(context).trigger;
-}
-
 function isPaymentSignalPaidText(value = rawText, context = {}) {
   const config = paymentSignalSettingsFor(context);
   if (!config.enabled) return false;

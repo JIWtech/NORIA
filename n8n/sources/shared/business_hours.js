@@ -1,6 +1,6 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Usa normalizeText; appointmentOutsideBusinessHours usa o
-// tenantBusinessHoursStatus de cada motor, que diverge (o do salão também lê datas especiais e feriados).
+// regiões; ver scripts/lib/shared_regions.cjs. Usa normalizeText, settingsFor e
+// tenantTimeZone. O mesmo horário vale nos dois motores (24/12/2026: antes só o salão lia date_hours e holidays).
 function resolveTenantDayHours(bh = {}, dayKey = '') {
   if (!bh || typeof bh !== 'object') return null;
   if (bh.is_24h === true) return { closed: false, start: '00:00', end: '23:59', is_24h: true };
@@ -67,4 +67,136 @@ function appointmentOutsideBusinessHours(context, startsAt) {
   if (day.closed === true) return true;
   if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
   return status.is_open === false;
+}
+
+// Fonte única do horário de funcionamento: coluna tenant_settings.business_hours, depois settings.business_hours,
+// depois business_facts.opening_hours. Usada para "aberto agora?" e para os fatos citáveis do horário.
+function tenantBusinessHoursSource(context = {}) {
+  const settings = settingsFor(context);
+  const filled = value => value && typeof value === 'object' && Object.keys(value).length ? value : null;
+  return filled(context.settings?.business_hours) || filled(settings.business_hours) || filled(settings.business_facts?.opening_hours);
+}
+
+// Horário próprio de uma data (YYYY-MM-DD) ou null, na ordem em que prevalecem sobre o dia da semana: date_hours (horário
+// especial da data), holiday + holiday_dates (feriado com data completa) e holidays (MM-DD, fechado todo ano).
+function tenantSpecialDateHours(bh, isoDate) {
+  const own = hours => !hours || typeof hours !== 'object' ? null : hours.closed === true ? { closed: true }
+    : hours.start && hours.end ? { closed: false, start: String(hours.start).trim(), end: String(hours.end).trim() } : null;
+  const special = bh.date_hours && typeof bh.date_hours === 'object' && !Array.isArray(bh.date_hours) ? own(bh.date_hours[isoDate]) : null;
+  const holiday = Array.isArray(bh.holiday_dates) && bh.holiday_dates.map(String).includes(isoDate) ? own(bh.holiday) : null;
+  return special || holiday || (Array.isArray(bh.holidays) && bh.holidays.map(String).includes(isoDate.slice(5)) ? { closed: true } : null);
+}
+
+function tenantBusinessHoursStatus(context = {}, referenceDate = new Date()) {
+  const timeZone = tenantTimeZone(context);
+  const rawBh = tenantBusinessHoursSource(context);
+
+  if (!rawBh) {
+    return {
+      configured: false,
+      is_open: true,
+      time_zone: timeZone,
+      next_opening: null,
+      anomaly: 'BUSINESS_HOURS_UNCONFIGURED'
+    };
+  }
+
+  let dayKey = '';
+  let currentTime = '';
+  try {
+    const dayFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long' });
+    const rawDay = dayFormatter.format(referenceDate).toLowerCase();
+    dayKey = normalizeText(rawDay).replace(/-feira/g, '').trim();
+
+    const timeFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
+    currentTime = timeFormatter.format(referenceDate).trim();
+  } catch (err) {
+    return {
+      configured: false,
+      is_open: true,
+      time_zone: timeZone,
+      next_opening: null,
+      anomaly: 'BUSINESS_HOURS_TIMEZONE_ERROR'
+    };
+  }
+
+  const localDate = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(referenceDate);
+  const hoursForDate = (isoDate, dayName) => tenantSpecialDateHours(rawBh, isoDate) || resolveTenantDayHours(rawBh, dayName);
+  const todayHours = hoursForDate(localDate, dayKey);
+  let isOpen = false;
+  if (todayHours?.is_24h) {
+    isOpen = true;
+  } else if (todayHours && !todayHours.closed && todayHours.start && todayHours.end) {
+    isOpen = currentTime >= todayHours.start && currentTime < todayHours.end;
+    if (isOpen && rawBh.lunch_start && rawBh.lunch_end) {
+      if (currentTime >= rawBh.lunch_start && currentTime < rawBh.lunch_end) {
+        isOpen = false;
+      }
+    }
+  }
+
+  let nextOpening = null;
+  if (!isOpen) {
+    const daysOrder = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
+    const dayLabels = {
+      domingo: 'domingo',
+      segunda: 'segunda-feira',
+      terca: 'terça-feira',
+      quarta: 'quarta-feira',
+      quinta: 'quinta-feira',
+      sexta: 'sexta-feira',
+      sabado: 'sábado'
+    };
+    const currentDayIdx = daysOrder.indexOf(dayKey);
+
+    const nextOpenTime = (hours, from) => {
+      if (!hours || hours.closed || !hours.start || !hours.end) return null;
+      let candidate = from && from > hours.start ? from : hours.start;
+      if (!hours.is_24h && rawBh.lunch_start && rawBh.lunch_end
+          && candidate >= rawBh.lunch_start && candidate < rawBh.lunch_end) candidate = rawBh.lunch_end;
+      return candidate < hours.end ? candidate : null;
+    };
+    const todayOpening = nextOpenTime(todayHours, currentTime);
+    if (todayOpening) {
+      nextOpening = {
+        offset_days: 0,
+        day_key: dayKey,
+        day_label: 'hoje',
+        time: todayOpening,
+        formatted: 'hoje às ' + todayOpening
+      };
+    } else {
+      for (let offset = 1; offset <= 7; offset++) {
+        const nextIdx = (currentDayIdx + offset) % 7;
+        const nextDayKey = daysOrder[nextIdx];
+        const nextDate = new Date(localDate + 'T00:00:00Z');
+        nextDate.setUTCDate(nextDate.getUTCDate() + offset);
+        const nextDayH = hoursForDate(nextDate.toISOString().slice(0, 10), nextDayKey);
+        const nextTime = nextOpenTime(nextDayH);
+        if (nextTime) {
+          const label = offset === 1 ? 'amanhã' : dayLabels[nextDayKey];
+          nextOpening = {
+            offset_days: offset,
+            day_key: nextDayKey,
+            day_label: label,
+            time: nextTime,
+            formatted: (offset === 1 ? 'amanhã às ' : label + ' às ') + nextTime
+          };
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    configured: true,
+    is_open: isOpen,
+    current_time: currentTime,
+    current_day: dayKey,
+    time_zone: timeZone,
+    next_opening: nextOpening,
+    day_hours: todayHours || null,
+    extra_times: businessExtraTimes(rawBh, localDate),
+    extra_hours: rawBh.extra_hours || null
+  };
 }

@@ -3,9 +3,15 @@
 function env(name, fallback = '') {
   try { return String($env[name] || fallback).trim(); } catch (_) { return fallback; }
 }
-function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
-// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
-function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// <<< shared_tenant_credentials
 function trimText(value, limit = 900) { return String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit); }
 // The generator may decline (action skip): an empty reply is never sent. The old shape ({reply}) still sends.
 function parseReply(value) {
@@ -32,23 +38,30 @@ const get = path => request.call(this, 'GET', supabaseUrl + '/rest/v1/' + path, 
 const post = (path, body) => request.call(this, 'POST', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
 const patch = (path, body) => request.call(this, 'PATCH', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
 
-// Mesma regra do normalizador de entrada: external_id ou aliases de config, sem diferenciar caixa.
-function normalizeInstanceKey(value) { return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''); }
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
+function normalizeInstanceKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
 function channelMatchesInstance(channel, instance) {
   const expected = normalizeInstanceKey(instance);
   if (!expected) return false;
-  const config = channel && channel.config && typeof channel.config === 'object' ? channel.config : {};
-  return [channel && channel.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
+  const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
+  return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
     .filter(Boolean).map(normalizeInstanceKey).includes(expected);
 }
+// <<< shared_tenant_identity
 
 async function finish(job, status, eventId = null, error = '') {
   return rpc('magia_finish_followup_job', { p_job: job.id, p_lease: job.lease_token, p_status: status, p_event: eventId, p_error: error });
 }
 
-// No follow-up is sent inside the quiet window, in the tenant's time zone: 21:00-06:00 by default,
-// settings.follow_up_quiet_hours = { start: 'HH:MM', end: 'HH:MM' } overrides it. A job claimed inside
-// the window goes back to pending, due when the window ends; nothing is generated or sent.
+// >>> shared_quiet_hours
+// Horário de silêncio das mensagens que a empresa envia por iniciativa própria (follow-ups e disparos), no fuso do tenant:
+// 21:00-06:00 por padrão; settings.follow_up_quiet_hours = { start: 'HH:MM', end: 'HH:MM' } troca a janela, e início igual
+// ao fim a desliga. Projetado pelo build nos dois despachantes; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs). As mensagens de agendamento usam a mesma regra no banco (magia_quiet_hours_active).
 const DEFAULT_FOLLOW_UP_QUIET_HOURS = { start: '21:00', end: '06:00' };
 function clockMinutes(value) {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
@@ -58,6 +71,7 @@ function localMinutes(now, timeZone) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
   return Number(parts.find(part => part.type === 'hour').value) * 60 + Number(parts.find(part => part.type === 'minute').value);
 }
+// Fim da janela em curso, ou null fora dela.
 function quietWindowEnd(settings, now = new Date()) {
   const configured = settings.follow_up_quiet_hours;
   const custom = [clockMinutes(configured?.start), clockMinutes(configured?.end)];
@@ -73,14 +87,40 @@ function quietWindowEnd(settings, now = new Date()) {
   due.setUTCSeconds(0, 0);
   return due;
 }
-async function deferForQuietHours(job, settings) {
-  const due = quietWindowEnd(settings);
-  if (!due) return null;
+// O fuso do tenant fica na coluna timezone de tenant_settings; sem ela, vale o que estiver em settings.
+function tenantSettingsFromRows(rows) {
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return { ...(row?.settings || {}), ...(row?.timezone ? { timezone: String(row.timezone) } : {}) };
+}
+// <<< shared_quiet_hours
+
+// Nada foi gerado nem enviado: o job volta para a fila com novo vencimento, cercado pelo lease da reserva.
+async function returnToQueue(job, due, reason) {
   const rows = await patch('follow_up_jobs?id=eq.' + encodeURIComponent(job.id) + '&lease_token=eq.' + encodeURIComponent(job.lease_token)
     + '&status=eq.processing', { status: 'pending', due_at: due.toISOString(), lease_token: null, locked_until: null,
-      error: 'quiet_hours_deferred', updated_at: new Date().toISOString() });
-  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('FOLLOW_UP_QUIET_HOURS_DEFER_FAILED');
+      error: reason, updated_at: new Date().toISOString() });
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('FOLLOW_UP_RETURN_TO_QUEUE_FAILED');
   return due;
+}
+async function deferForQuietHours(job, settings) {
+  const due = quietWindowEnd(settings);
+  return due ? returnToQueue(job, due, 'quiet_hours_deferred') : null;
+}
+
+// Falha passageira antes do envio: cota recusada, limite, saldo ou queda do Gemini, banco ou rede. attempt_count, que cada
+// reserva soma, limita as tentativas; as conferências (conversa mudou, agendamento, horário de silêncio) se repetem em todas.
+const RETRY_DELAY_MINUTES = [15, 30, 60, 120];
+const TRANSIENT_NETWORK_CODES = ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'];
+function isTransientFailure(error) {
+  const status = httpErrorStatus(error);
+  return String(error?.message || '').startsWith('GEMINI_QUOTA_DEFERRED:') || [402, 408, 429].includes(status) || status >= 500
+    || TRANSIENT_NETWORK_CODES.includes(String(error?.code || ''));
+}
+async function retryLater(job, reason) {
+  const rows = await get('follow_up_jobs?select=attempt_count&id=eq.' + encodeURIComponent(job.id)
+    + '&tenant_id=eq.' + encodeURIComponent(job.tenant_id) + '&limit=1');
+  const delay = RETRY_DELAY_MINUTES[Number(rows?.[0]?.attempt_count) - 1];
+  return delay ? returnToQueue(job, new Date(Date.now() + delay * 60000), ('retry:' + reason).slice(0, 500)) : null;
 }
 
 async function conversationChanged(job) {
@@ -154,24 +194,25 @@ function salesFollowUp(job, settings) {
   return { reply: text.trim(), model: null, usage: {} };
 }
 
-// Same durable reservation contract as the CORE (magia_gemini_reserve): the
-// tenant's daily Gemini budget and, when configured, the shared RPM/TPM/RPD/
-// concurrency controller. No Gemini HTTP call happens without a reservation.
-function geminiFollowUpRateConfig() {
+// >>> shared_gemini_reservation
+// Reserva de cota do Gemini fora dos motores (follow-ups, disparos, mensagens e comandos de agendamento): o mesmo contrato
+// do CORE (magia_gemini_reserve), com o limite diário do tenant e, quando configurado, o controle compartilhado de
+// RPM/TPM/RPD/concorrência. Projetado pelo build; edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+// Não lê nada do nó: env (leitor de variável) e rpc (chamada ao banco) vêm por parâmetro.
+function geminiReservationConfig(env) {
   const scope = env('GEMINI_RATE_SCOPE');
   const maxRpm = Number(env('GEMINI_MAX_RPM', '0')), maxTpm = Number(env('GEMINI_MAX_TPM', '0')), maxRpd = Number(env('GEMINI_MAX_RPD', '0'));
   const required = env('GEMINI_RATE_CONTROL_REQUIRED', 'false').toLowerCase() === 'true';
   const distributed = /^[a-zA-Z0-9._:-]{1,120}$/.test(scope) && [maxRpm, maxTpm, maxRpd].every(value => Number.isFinite(value) && value > 0);
   return { scope, maxRpm, maxTpm, maxRpd, required, distributed };
 }
-async function reserveGeminiFollowUp(job, settings, model, payload) {
-  const config = geminiFollowUpRateConfig();
-  // Every pre-send quota/controller refusal carries the same marker so deferred jobs are queryable
-  // (follow_up_jobs.error like 'GEMINI_QUOTA_DEFERRED:%'). The job is NOT retried or resent automatically.
-  if (config.required && !config.distributed) throw new Error('GEMINI_QUOTA_DEFERRED:controller_not_configured');
-  const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
-  const dailyLimit = Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500;
-  const leaseId = 'followup:' + String(job.id) + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
+// Devolve { allowed, reason, lease }: recusa ou controle fora do ar nunca lançam, para cada fluxo decidir o que fazer.
+async function reserveGeminiCall({ env, rpc, tenantId, dailyLimit, model, operation, payload }) {
+  const refused = reason => ({ allowed: false, reason, lease: null });
+  const config = geminiReservationConfig(env);
+  if (config.required && !config.distributed) return refused('controller_not_configured');
+  const configuredLimit = Number(dailyLimit ?? 500);
+  const leaseId = operation + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
   const leaseTtlMs = Math.max(20000, Math.min(Number(env('GEMINI_LEASE_TTL_MS', '30000')) || 30000, 120000));
   const cooldownMs = Math.max(1000, Math.min(Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
   let estimated = 1000;
@@ -182,23 +223,36 @@ async function reserveGeminiFollowUp(job, settings, model, payload) {
   let result;
   try {
     result = await rpc('magia_gemini_reserve', {
-    p_tenant_id: job.tenant_id, p_daily_limit: dailyLimit, p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
-    ...(config.distributed ? {
-      p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
-      p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
-      p_lease_ttl_ms: leaseTtlMs, p_probe_cooldown_ms: cooldownMs,
-    } : {}),
+      p_tenant_id: tenantId, p_daily_limit: Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500,
+      p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
+      ...(config.distributed ? {
+        p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
+        p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
+        p_lease_ttl_ms: leaseTtlMs, p_probe_cooldown_ms: cooldownMs,
+      } : {}),
     });
-  } catch (_) { throw new Error('GEMINI_QUOTA_DEFERRED:controller_unavailable'); }
-  if (!result || result.allowed !== true) throw new Error('GEMINI_QUOTA_DEFERRED:' + String(result?.reason || 'unavailable').slice(0, 60));
-  return config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null;
+  } catch (_) { return refused('controller_unavailable'); }
+  if (!result || result.allowed !== true) return refused(String(result?.reason || 'unavailable').slice(0, 60));
+  return { allowed: true, reason: '', lease: config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null };
 }
-async function releaseGeminiFollowUp(lease, outcome) {
+async function releaseGeminiCall(rpc, lease, outcome) {
   if (!lease) return;
   try {
     await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
   } catch (_) { }
 }
+function httpErrorStatus(error) {
+  const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
+  return Number.isInteger(status) && status > 0 ? status : null;
+}
+// Mesmas categorias dos motores para o circuito compartilhado.
+function geminiReleaseOutcome(error) {
+  const status = httpErrorStatus(error);
+  if (status === 429) return 'rate_limit';
+  if (status === null) return 'network_or_timeout';
+  return status >= 500 ? 'upstream_server' : 'released';
+}
+// <<< shared_gemini_reservation
 
 async function generate(job, settings, history) {
   const model = String(settings.ai_model || env('GEMINI_MODEL', 'gemini-2.5-flash')).trim();
@@ -228,16 +282,19 @@ async function generate(job, settings, history) {
       generationConfig: { temperature: 0.35, maxOutputTokens: 500, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['send', 'skip'] }, reply: { type: 'STRING' } }, required: ['action', 'reply'] } },
   };
-  const geminiLease = await reserveGeminiFollowUp(job, settings, model, geminiPayload);
+  // Nenhuma chamada sai sem reserva; a recusa leva a mesma marca das mensagens de agendamento e volta para a fila.
+  const quota = await reserveGeminiCall({ env, rpc, tenantId: job.tenant_id, dailyLimit: settings.gemini_daily_limit, model,
+    operation: 'followup:' + job.id, payload: geminiPayload });
+  if (!quota.allowed) throw new Error('GEMINI_QUOTA_DEFERRED:' + quota.reason);
   let body;
   try {
     body = await request.call(this, 'POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
       { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, geminiPayload);
   } catch (error) {
-    await releaseGeminiFollowUp(geminiLease, 'released');
+    await releaseGeminiCall(rpc, quota.lease, geminiReleaseOutcome(error));
     throw error;
   }
-  await releaseGeminiFollowUp(geminiLease, 'success');
+  await releaseGeminiCall(rpc, quota.lease, 'success');
   // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
   if (Number(body?.usageMetadata?.promptTokenCount) > 0) {
     const usage = body.usageMetadata;
@@ -259,9 +316,7 @@ const outcome = [];
 for (const job of Array.isArray(jobs) ? jobs : []) {
   let sendAttempted = false, aiResume = false;
   try {
-    const settingsRows = await get('tenant_settings?select=settings,timezone&tenant_id=eq.' + encodeURIComponent(job.tenant_id) + '&limit=1');
-    // O fuso do tenant fica na coluna timezone; sem ela, vale o que estiver em settings.
-    const settings = { ...(settingsRows?.[0]?.settings || {}), ...(settingsRows?.[0]?.timezone ? { timezone: String(settingsRows[0].timezone) } : {}) };
+    const settings = tenantSettingsFromRows(await get('tenant_settings?select=settings,timezone&tenant_id=eq.' + encodeURIComponent(job.tenant_id) + '&limit=1'));
     const sales = settings.conversation_capability === 'sales_v1';
     const quietUntil = await deferForQuietHours(job, settings);
     if (quietUntil) {
@@ -298,7 +353,7 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
         + '&type=eq.whatsapp&status=eq.active&limit=50'),
     ]);
     // O canal do tenant é o que corresponde à instância configurada (external_id ou alias em config, sem diferenciar caixa).
-    const configuredInstance = env('EVOLUTION_INSTANCE_' + suffix(job.tenant_slug));
+    const configuredInstance = env('EVOLUTION_INSTANCE_' + envSuffix(job.tenant_slug));
     const channel = (Array.isArray(channelRows) ? channelRows : []).find(row => channelMatchesInstance(row, configuredInstance))
       || (Array.isArray(channelRows) ? channelRows[0] : null);
     if (!channel?.external_id) throw new Error('Canal WhatsApp ativo nao encontrado');
@@ -320,7 +375,7 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
       outcome.push({ id: job.id, status: 'cancelled', reason: 'appointment_exists' });
       continue;
     }
-    const tenantSuffix = suffix(job.tenant_slug);
+    const tenantSuffix = envSuffix(job.tenant_slug);
     const base = env('EVOLUTION_API_URL_' + tenantSuffix).replace(/\/$/, '');
     const key = env('EVOLUTION_API_KEY_' + tenantSuffix);
     const instance = env('EVOLUTION_INSTANCE_' + tenantSuffix);
@@ -368,6 +423,11 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     const message = String(error?.message || error).slice(0, 500);
     // Sending can have unknown delivery after a transport failure; do not retry it blindly.
     const status = sendAttempted ? 'uncertain' : 'failed';
+    const retryAt = !sendAttempted && isTransientFailure(error) ? await retryLater(job, message).catch(() => null) : null;
+    if (retryAt) {
+      outcome.push({ id: job.id, status: 'retry', reason: message, due_at: retryAt.toISOString() });
+      continue;
+    }
     await finish(job, status, null, message).catch(() => {});
     if (aiResume && status === 'uncertain') await cancelRemainingSteps(job, 'resume_after_deferral_uncertain');
     outcome.push({ id: job.id, status, error: message });

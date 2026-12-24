@@ -82,7 +82,7 @@ for (const [label, file] of Object.entries(ENGINES)) {
   });
 
   test(`[${label}] pedido fora do horário de funcionamento configurado é barrado`, () => {
-    const names = ['resolveTenantDayHours', 'tenantBusinessHoursStatus', 'appointmentOutsideBusinessHours', 'businessExtraTimes'];
+    const names = ['resolveTenantDayHours', 'tenantBusinessHoursSource', 'tenantSpecialDateHours', 'tenantBusinessHoursStatus','appointmentOutsideBusinessHours', 'businessExtraTimes'];
     const outside = new Function('settingsFor', 'tenantTimeZone', 'normalizeText',
       names.map(name => topFunction(code, name)).join('\n') + ';return appointmentOutsideBusinessHours')(
       context => context.settings || {}, () => 'America/Sao_Paulo',
@@ -107,10 +107,7 @@ for (const [label, file] of Object.entries(ENGINES)) {
       { title: 'Promo', body: '' });
     assert.equal(adContext([{ raw: { referral: { source: 'whatsapp_catalog_product', title: 'x' } } }]), null);
     assert.equal(adContext([{ direction: 'outbound', raw_payload: { referral: { source: 'external_ad_reply', title: 'x' } } }]), null);
-    // O Salon (fonte própria) deixou de gerar o catálogo na prosa: o Gemini sinaliza com a tag e o CORE anexa a lista oficial.
-    assert.match(code, salonRewritten(label, code)
-      ? /const systemText = `\$\{basePrompt\}\$\{adContextInstruction\}/
-      : /const systemText = `\$\{basePrompt\}\$\{fullCatalogInstruction\}\$\{adContextInstruction\}/);
+    assert.match(code, /const systemText = `\$\{basePrompt\}\$\{adContextInstruction\}/);
     // O anúncio chega ao interpretador, direto ou pela variável calculada no prepare a partir das mensagens da cliente.
     if (code.includes('servicesSemanticSchema(')) {
       const intentInput = servicesIntentInput(code);

@@ -23,22 +23,22 @@ const fnsCode = [
   extractFn(extCode, 'filterOfferableCatalog'),
   extractFn(extCode, 'isMotorcycle'),
   extractFn(extCode, 'normalizeVehicleCategory'),
+  extractFn(extCode, 'referenceRoleOf'),
+  extractFn(extCode, 'nonSelectingReference'),
   extractFn(extCode, 'resolveSelection'),
   extractFn(extCode, 'isFinancingQuestion'),
-  extractFn(extCode, 'formatFinancingReply'),
 ].join('\n\n');
 
 const fns = {};
-vm.runInNewContext(fnsCode + '\nthis.fns = { isFinancingQuestion, formatFinancingReply, resolveSelection, normalizeText };', fns);
+vm.runInNewContext(fnsCode + '\nthis.fns = { isFinancingQuestion, resolveSelection, normalizeText };', fns);
 const testedFns = fns.fns;
 Promise.resolve(testedFns).then(async (fns) => {
   const financingSemantic = { valid: true, primary_intent: 'financing', secondary_intents: [] };
   for (const text of ['Financiamento', 'como fica o financiamento?', 'não quero financiamento', 'ele disse "financiamento"']) {
     assert.equal(fns.isFinancingQuestion(text), false, 'Texto bruto não pode ativar financiamento: ' + text);
   }
-  assert.equal(fns.isFinancingQuestion('texto irrelevante', '', financingSemantic), true, 'Intent estruturado válido ativa financiamento');
-  assert.equal(fns.isFinancingQuestion('financiamento', '', { ...financingSemantic, valid: false }), false, 'Intent inválido não ativa financiamento');
-  assert.equal(fns.formatFinancingReply('como funciona o financiamento?'), null, 'EXT não deve escrever resposta comercial fixa');
+  assert.equal(fns.isFinancingQuestion(financingSemantic), true, 'Intent estruturado válido ativa financiamento');
+  assert.equal(fns.isFinancingQuestion({ ...financingSemantic, valid: false }), false, 'Intent inválido não ativa financiamento');
 
   // 2. Test resolveSelection (Category catalog search vs individual product selection)
   const fakeInventory = [
@@ -57,10 +57,12 @@ Promise.resolve(testedFns).then(async (fns) => {
   assert.equal(carCategoryQuery.ambiguous, false, 'Pergunta geral de carros NÃO deve ser ambígua de produto');
 
   // 2.2 Only structured Gemini references may resolve a product.
-  const cbMatch = fns.resolveSelection({ valid: true, references: { evidence_ids: ['e1'], mentioned_product_ids: ['1'], selected_ordinal: null } }, fakeInventory, null);
+  const cbMatch = fns.resolveSelection({ valid: true, references: { evidence_ids: ['e1'], mentioned_product_ids: ['1'], selected_ordinal: null, product_role: 'selected' } }, fakeInventory, null);
   assert.equal(cbMatch.product?.id, '1', 'ID semântico canônico deve selecionar o produto');
+  const mentionOnly = fns.resolveSelection({ valid: true, references: { evidence_ids: ['e1'], mentioned_product_ids: ['1'], selected_ordinal: null } }, fakeInventory, null);
+  assert.equal(mentionOnly.product, null, 'Produto só citado, sem papel de escolha, não pode ser selecionado');
   const ordinalMatch = fns.resolveSelection(
-    { valid: true, references: { evidence_ids: ['e1'], mentioned_product_ids: [], selected_ordinal: 2 } },
+    { valid: true, references: { evidence_ids: ['e1'], mentioned_product_ids: [], selected_ordinal: 2, product_role: 'selected' } },
     fakeInventory,
     { products: [{ id: '1' }, { id: '3' }] },
   );
@@ -85,28 +87,29 @@ Promise.resolve(testedFns).then(async (fns) => {
   // 6. Verify isCommercialContact and shouldIgnoreBecauseOwnerSavedContact in noria_core.js
   assert.match(coreCode, /function isCommercialContact\(/, 'CORE deve implementar isCommercialContact');
   assert.match(coreCode, /isCommercialContact\(contact, turn\)/, 'runSalesTurn deve chamar isCommercialContact');
-  assert.match(coreCode, /inputJson\.isMyContact === true/, 'shouldIgnoreBecauseOwnerSavedContact deve verificar isMyContact');
+  // O motor usa a prova gravada no banco; quem lê o isMyContact da Evolution é o normalizador, testado em 6.1.
+  assert.match(extractFn(coreCode, 'shouldIgnoreBecauseOwnerSavedContact'), /suppression_evidence\?\.owner_saved_contact/, 'shouldIgnoreBecauseOwnerSavedContact deve usar a prova de contato salvo');
   assert.doesNotMatch(coreCode, /inputJson\.contact_category === 'saved'/, 'CORE nao deve suprimir IA pelo rotulo salvo');
   assert.doesNotMatch(coreCode, /inputJson\.isSavedContact/, 'CORE nao deve aceitar um marcador generico de contato salvo');
 
   // 6.1 A contact already present in the CRM is still a customer. Only an
   // explicit Evolution isMyContact flag may classify it as owner-saved.
-  const workflow = JSON.parse(fs.readFileSync(path.join(root, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
-  const normalizer = workflow.nodes.find((node) => node.name === 'Normalizar Entrada WhatsApp');
-  assert.ok(normalizer, 'Workflow deve conter o normalizador WhatsApp');
-  assert.doesNotMatch(normalizer.parameters.jsCode, /\/rest\/v1\/contacts\?phone=/, 'Normalizador nao pode inferir contato pessoal a partir do CRM');
+  const normalizerCode = fs.readFileSync(path.join(root, 'n8n/sources/whatsapp_normalize_entry.js'), 'utf8');
+  assert.doesNotMatch(normalizerCode, /\/rest\/v1\/contacts\?phone=/, 'Normalizador nao pode inferir contato pessoal a partir do CRM');
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  const runNormalizer = new AsyncFunction('$json', '$env', '$vars', normalizer.parameters.jsCode);
+  const channelRows = [{ external_id: 'wesley-carros', status: 'active', config: {}, tenants: { slug: 'wesley_automoveis', status: 'active' } }];
+  const runNormalizer = body => new AsyncFunction('$json', '$env', '$vars', normalizerCode)
+    .call({ helpers: { httpRequest: async () => channelRows } }, body, { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k' }, {});
   const baseInbound = {
     event: 'messages.upsert', instance: 'wesley-carros',
     data: { key: { remoteJid: '5521984375474@s.whatsapp.net', id: 'test-customer', fromMe: false }, message: { conversation: 'Bros 160' } },
   };
-  const ordinaryCustomer = await runNormalizer.call({}, baseInbound, {}, {});
+  const ordinaryCustomer = await runNormalizer(baseInbound);
   assert.equal(ordinaryCustomer.json.contact_category, 'customer', 'Cliente conhecido nao pode ser bloqueado como contato pessoal');
-  const ownerSaved = await runNormalizer.call({}, { ...baseInbound, data: { ...baseInbound.data, isMyContact: true } }, {}, {});
+  const ownerSaved = await runNormalizer({ ...baseInbound, data: { ...baseInbound.data, isMyContact: true } });
   assert.equal(ownerSaved.json.contact_category, 'saved', 'Somente isMyContact explicito pode marcar contato pessoal');
 
-  const nativeFlowInbound = await runNormalizer.call({}, {
+  const nativeFlowInbound = await runNormalizer({
     ...baseInbound,
     data: {
       ...baseInbound.data,
@@ -116,7 +119,7 @@ Promise.resolve(testedFns).then(async (fns) => {
         },
       },
     },
-  }, {}, {});
+  });
   assert.equal(nativeFlowInbound.json.messageText, 'Quero falar sobre financiamento', 'Normalizador deve expor a seleção native flow, nunca um placeholder técnico');
   assert.equal(nativeFlowInbound.json.contentType, 'native_flow_response');
 

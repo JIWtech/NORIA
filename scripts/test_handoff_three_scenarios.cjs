@@ -97,6 +97,9 @@ function createCoreSandbox(overrides = {}) {
     'salesRecoverFailedAssignment',
     'salesAssignConversation',
     'resolveTenantDayHours',
+    'tenantBusinessHoursSource',
+    'tenantSpecialDateHours',
+    'businessExtraTimes',
     'tenantBusinessHoursStatus',
     'salesHandoffMessage'
   ];

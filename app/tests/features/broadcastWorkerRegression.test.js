@@ -4,6 +4,8 @@ import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../../../n8n/code/broadcast_campaign_worker.js', import.meta.url), 'utf8');
 const run = new (Object.getPrototypeOf(async function () {}).constructor)('$json', '$env', source);
+// Sem horário de silêncio (início igual ao fim): o teste não depende da hora em que roda.
+const NO_QUIET = [{ settings: { follow_up_quiet_hours: { start: '00:00', end: '00:00' } }, timezone: 'America/Sao_Paulo' }];
 
 test('falha ao gravar histórico aparece no relatório sem repetir envio confirmado', async () => {
   const calls = [];
@@ -17,6 +19,7 @@ test('falha ao gravar histórico aparece no relatório sem repetir envio confirm
       broadcast_schedule_next: { ok: true, next_send_at: '2026-11-12T13:00:00Z', db_now: '2026-11-12T12:00:00Z' },
       broadcast_release_campaign: { status: 'sent' } })[options.url.split('/rpc/')[1]];
     if (options.url.includes('/channels?')) return [{ external_id: 'nubia', config: {} }];
+    if (options.url.includes('/tenant_settings?')) return NO_QUIET;
     if (options.url.includes('evo.test')) return { statusCode: 201, body: { key: { id: 'MSG1' } } };
     if (options.url.endsWith('/channel_events')) throw new Error('history unavailable');
     return null;
@@ -44,6 +47,7 @@ for (const [code, expected] of [[429, 'broadcast_requeue_recipient_paced'], [400
         broadcast_schedule_next: { ok: true, next_send_at: '2026-11-12T13:00:00Z', db_now: '2026-11-12T12:00:00Z' },
         broadcast_release_campaign: { status: 'paused' } })[options.url.split('/rpc/')[1]];
       if (options.url.includes('/channels?')) return [{ external_id: 'nubia', config: {} }];
+      if (options.url.includes('/tenant_settings?')) return NO_QUIET;
       if (options.url.includes('evo.test')) return { statusCode: code, body: {} };
       return null;
     };

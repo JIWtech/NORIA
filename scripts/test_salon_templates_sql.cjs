@@ -52,3 +52,56 @@ test('recibo sem o aviso de menores, confirmação com aviso leve, pontuação f
   assert.equal(hoursBack.holidays, undefined);
   assert.equal(hoursBack.schedule.segunda.closed, true);
 });
+
+// Propostas de 24/12/2026 (04 do Rharo e 31 do I&C Salon), sobre os valores de produção daquele dia.
+const RHARO = 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3';
+const day = (start, end) => ({ start, end });
+const week = (weekday, saturday) => ({ terca: weekday, quarta: weekday, quinta: weekday, sexta: weekday, sabado: saturday,
+  domingo: { closed: true }, segunda: { closed: true } });
+const SALON_HOURS = { holidays: ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'],
+  schedule: week(day('09:00', '18:00'), day('09:00', '18:00')), holidays_added_by: '22_textos_recibo_confirmacao' };
+const RHARO_HOURS = { holidays: [], schedule: week(day('09:00', '19:00'), day('08:00', '15:00')) };
+const OLD_CLOSED = 'Nesse dia o salão não abre. Qual outro dia fica bom para você?';
+const NEW_CLOSED = 'Nesse dia ou horário o salão não atende. Qual outro dia ou horário fica bom para você?';
+
+for (const { slug, id, folder, name, changesHours } of [
+  { slug: 'rharo', id: RHARO, folder: 'rharo', name: '04_proposta_horario_e_texto_fechado', changesHours: true },
+  { slug: 'ic_salon', id: TENANT, folder: 'ic_saloon', name: '31_proposta_texto_fora_do_horario', changesHours: false },
+]) {
+  test(`${slug}: ${name} aplica, trava se o estado mudou, não toca o outro tenant e volta`, async () => {
+    const read = suffix => fs.readFileSync(path.join(__dirname, '../clients', folder, name + suffix + '.sql'), 'utf8');
+    const pg = new PGlite();
+    await pg.exec(`create table public.tenants (id uuid primary key, slug text);
+      create table public.tenant_settings (tenant_id uuid primary key, business_hours jsonb, settings jsonb, updated_at timestamptz);
+      insert into public.tenants values ('${TENANT}', 'ic_salon'), ('${RHARO}', 'rharo');`);
+    for (const [tenantId, hours] of [[TENANT, SALON_HOURS], [RHARO, RHARO_HOURS]]) {
+      await pg.query('insert into public.tenant_settings values ($1, $2, $3, null)', [tenantId, JSON.stringify(SALON_HOURS),
+        JSON.stringify({ business_hours: hours, appointment_request: { mode: 'operator_confirmation', closed_day_template: OLD_CLOSED } })]);
+    }
+    const rows = async () => Object.fromEntries((await pg.query(`select tenant_id, business_hours, settings,
+      md5(business_hours::text) as hours_md5 from public.tenant_settings`)).rows.map(row => [row.tenant_id, row]));
+    const before = await rows();
+    const other = id === RHARO ? TENANT : RHARO;
+    assert.equal(before[id].hours_md5, '682524bd1b466c0e82d2395519418f0c', 'mesmo valor da produção');
+
+    await pg.exec(read(''));
+    await pg.exec(read(''));
+    const after = await rows();
+    assert.deepEqual(after[id].settings.appointment_request, { mode: 'operator_confirmation', closed_day_template: NEW_CLOSED });
+    assert.deepEqual(after[id].business_hours, changesHours ? RHARO_HOURS : SALON_HOURS);
+    assert.deepEqual(after[id].settings.business_hours, before[id].settings.business_hours);
+    assert.deepEqual(after[other], before[other]);
+
+    await pg.exec(read('_rollback'));
+    assert.deepEqual(await rows(), before);
+
+    const edited = JSON.stringify('Texto editado pela equipe.');
+    await pg.query(`update public.tenant_settings set settings = jsonb_set(settings, '{appointment_request,closed_day_template}', $2::jsonb) where tenant_id = $1`, [id, edited]);
+    const changed = await rows();
+    await assert.rejects(pg.exec(read('')), /PRECONDITION_FAILED/);
+    await pg.exec('rollback');
+    await assert.rejects(pg.exec(read('_rollback')), /ROLLBACK_STATE_CHANGED/);
+    await pg.exec('rollback');
+    assert.deepEqual(await rows(), changed);
+  });
+}

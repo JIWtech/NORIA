@@ -1,20 +1,16 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares mediaError, tenantEnvSuffix e geminiApiKey. Lê do motor: helpers,
-// tenantSlug e markGeminiPhysicalUsage; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
+// descrição segura de falhas; mais os auxiliares mediaError, tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
+// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
   let operation = options.operation || 'gemini_generate';
-  if (instruction.startsWith('NORIA_DIALOGUE_PLAN')) operation = 'dialogue_plan';
-  else if (instruction.startsWith('NORIA_DIALOGUE_WRITE')) operation = 'dialogue_compose';
-  else if (instruction.startsWith('NORIA_DIALOGUE_AUDIT')) operation = 'dialogue_audit';
+  if (instruction.startsWith('NORIA_DIALOGUE_AUDIT')) operation = 'dialogue_audit';
   else if (payload?.contents?.some?.(content => content?.parts?.some?.(part => part?.inlineData))) operation = 'gemini_media';
   return { model: options.model || match?.[1] || null, operation };
 }
 
-// Falha HTTP fora do Gemini descrita sem dados sensíveis: provedor, operação, método, rota normalizada por modelo fixo
-// (nunca o caminho real, filtros, host ou instância), status e código técnico sanitizado.
 // Rejeição explícita do provedor de WhatsApp (4xx num envio) comprova que a mensagem não foi entregue. Timeout, 408, 425, 429,
 // 5xx ou falta de resposta continuam incertos. Qualquer parte já aceita pelo provedor também mantém a reconciliação.
 function turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted, deliveryConfirmed } = {}) {
@@ -25,6 +21,8 @@ function turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted
   return Number.isInteger(status) && status >= 400 && status < 500 && ![408, 425, 429].includes(status);
 }
 
+// Falha HTTP fora do Gemini descrita sem dados sensíveis: provedor, operação, método, rota normalizada por modelo fixo
+// (nunca o caminho real, filtros, host ou instância), status e código técnico sanitizado.
 function httpFailureDescriptor(url, method, error, operation = 'http_request') {
   // Leitura simples da URL: não depende do construtor URL do ambiente do nó.
   const parse = value => { const m = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(String(value || '')); return m ? { host: m[1].toLowerCase(), pathname: m[2] || '/' } : null; };
@@ -83,7 +81,6 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
           requireDistributedRateControl: options.requireDistributedRateControl === true });
         if (metadata.operation === 'dialogue_audit' && options.retry === false
           && Date.now() - startedAt >= totalBudgetMs) throw new Error('GEMINI_RETRY_BUDGET_EXHAUSTED');
-        markGeminiPhysicalUsage();
       }
       const response = await helpers.httpRequest({
         method,

@@ -27,6 +27,22 @@ test('resolve só a instância recebida, sem baixar o cadastro de todos os tenan
   assert.deepEqual(calls[0].body, { p_instance: 'inst-a' });
 });
 
+// 24/12/2026: a conta da NB Bronze manda "NB Bronze Núbia" como nome, e ele virava o nome da cliente.
+test('nome da própria empresa não vira nome do contato', async () => {
+  const contactName = async (slug, pushName) => {
+    const rows = [{ ...channelRows[0], tenants: { slug, status: 'active' } }];
+    const body = { ...base({ remoteJid: '5511999990000@s.whatsapp.net', id: 'N1' }, { message: { conversation: 'oi' } }) };
+    body.data.pushName = pushName;
+    const context = { helpers: { httpRequest: async () => rows } };
+    return (await run.call(context, { body }, { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k' })).json.contactName;
+  };
+  for (const name of ['NB Bronze', 'nb bronze núbia', 'NB Bronze Nubia', 'Clínica Núbia']) {
+    assert.notEqual(await contactName('clinica_nubia_oficial', name), name, name);
+  }
+  assert.equal(await contactName('clinica_nubia_oficial', 'Núbia Souza'), 'Núbia Souza');
+  assert.equal(await contactName('tenant_a', 'NB Bronze'), 'NB Bronze');
+});
+
 test('ACK de messages.update sem mensagem não abre turno', async () => {
   const out = await normalize({ event: 'messages.update', instance: 'inst-a', data: { key: { remoteJid: '5511999990000@s.whatsapp.net', id: 'ABC', fromMe: false }, status: 'READ' } });
   assert.equal(out.shouldProcess, false);

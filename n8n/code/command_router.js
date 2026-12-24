@@ -17,9 +17,15 @@ async function main(helpers) {
     return String(value).trim();
   }
 
-  function envSuffix(tenantSlug) {
-    return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
-  }
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// <<< shared_tenant_credentials
 
   function bearerToken() {
     const header = headers.authorization || headers.Authorization || input.authorization || '';
@@ -149,6 +155,20 @@ async function main(helpers) {
   }
   const eventWarning = saved => (saved ? {} : { event_warning: 'EVENT_NOT_RECORDED' });
 
+  // Resposta manual: a mensagem já saiu, e este evento também pausa a IA na conversa. Repete só a gravação, nunca o envio.
+  // Repetir é seguro: a função de controle e o índice único de command_id não gravam duas vezes, e 409 numa repetição
+  // quer dizer que a tentativa anterior gravou.
+  async function recordManualReply(event, attempts = 3) {
+    for (let attempt = 1; ; attempt++) {
+      try { return { saved: await insertEvent(event) }; } catch (error) {
+        if (attempt > 1 && httpErrorStatus(error) === 409) return { saved: { command_id: event.command_id } };
+        if (attempt >= attempts) return { saved: null, ...eventWarning(null), ai_pause_recorded: false,
+          warning: 'A mensagem foi enviada, mas não apareceu no histórico e a pausa da IA não foi registrada: a IA pode responder nesta conversa. Não envie de novo; assuma a conversa para pausar a IA.' };
+        await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+      }
+    }
+  }
+
   async function loadTenantSettings(tenantId) {
     const { supabaseUrl } = supabaseConfig();
     const rows = await httpJson(
@@ -193,6 +213,19 @@ async function main(helpers) {
     }).catch(() => null);
   }
 
+  // Modelo do tenant (settings.ai_model), o mesmo dos motores e dos follow-ups; sem ele, o padrão do servidor.
+  function geminiModelFor(settings) {
+    const model = String(settings.ai_model || env('GEMINI_MODEL', 'gemini-2.5-flash-lite')).trim();
+    if (!/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Modelo Gemini invalido');
+    return model;
+  }
+  // Modelos com raciocínio gastam parte de maxOutputTokens pensando (600 cortava a resposta) e podem devolver o raciocínio
+  // marcado com thought, que nunca vai para a pessoa.
+  function geminiText(response) {
+    return (response?.candidates?.[0]?.content?.parts || []).filter(part => !part.thought).map(part => part.text || '').join('').trim();
+  }
+  const TONE_INSTRUCTION = 'Escreva em português brasileiro, como atendente da equipe, no tom do estabelecimento descrito em tom. O gênero de quem escreve e o tratamento da pessoa atendida seguem o tom; no que ele não disser, escreva de forma neutra, sem presumir gênero. ';
+
   async function suggestKanbanFlowOrder(tenant, payload) {
     const columns = await loadKanbanColumns(tenant.id, required(payload.boardId, 'payload.boardId'));
     if (!columns.length) throw new Error('Kanban sem colunas configuradas');
@@ -203,15 +236,13 @@ async function main(helpers) {
       kind: ['verificar_sinal', 'agendamentos', 'conversas_abandonadas', 'follow_ups'].includes(column.automation_key) ? 'special_view' : 'stage',
     }));
     const prompt = `Organize somente a ordem visual das colunas do Kanban para o tenant. Nao crie, remova, renomeie nem altere automation_key. Etapas sao operacionais; special_view sao visoes derivadas e podem ficar depois do fluxo principal. Responda APENAS JSON valido: {"orderedAutomationKeys":[...],"reasoning":"..."}. Tenant: ${tenant.name || tenant.slug}. Segmento: ${tenant.industry || settings.business_context || settings.industry || ''}. Colunas: ${JSON.stringify(contextColumns)}`;
-    const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
+    const model = geminiModelFor(settings);
     const body = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       'Content-Type': 'application/json',
-      // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral. Escrita aqui porque o build projeta só
-      // trechos deste arquivo no nó publicado; o envSuffix já existe nele.
-      'x-goog-api-key': env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'),
-    }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 500, responseMimeType: 'application/json' } });
+      'x-goog-api-key': geminiKeyFor(tenant.slug),
+    }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 4096, responseMimeType: 'application/json' } });
     await recordAiUsage(tenant, model, 'kanban_order', body);
-    const text = body?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
+    const text = geminiText(body);
     if (!text) throw new Error('Gemini sem proposta de fluxo');
     let proposal;
     try { proposal = JSON.parse(text); } catch (error) { throw new Error('Gemini retornou proposta invalida'); }
@@ -341,6 +372,66 @@ function flyerDelivery(flyer, supabaseUrl) {
 }
 // <<< shared_flyers
 
+// >>> shared_gemini_reservation
+// Reserva de cota do Gemini fora dos motores (follow-ups, disparos, mensagens e comandos de agendamento): o mesmo contrato
+// do CORE (magia_gemini_reserve), com o limite diário do tenant e, quando configurado, o controle compartilhado de
+// RPM/TPM/RPD/concorrência. Projetado pelo build; edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+// Não lê nada do nó: env (leitor de variável) e rpc (chamada ao banco) vêm por parâmetro.
+function geminiReservationConfig(env) {
+  const scope = env('GEMINI_RATE_SCOPE');
+  const maxRpm = Number(env('GEMINI_MAX_RPM', '0')), maxTpm = Number(env('GEMINI_MAX_TPM', '0')), maxRpd = Number(env('GEMINI_MAX_RPD', '0'));
+  const required = env('GEMINI_RATE_CONTROL_REQUIRED', 'false').toLowerCase() === 'true';
+  const distributed = /^[a-zA-Z0-9._:-]{1,120}$/.test(scope) && [maxRpm, maxTpm, maxRpd].every(value => Number.isFinite(value) && value > 0);
+  return { scope, maxRpm, maxTpm, maxRpd, required, distributed };
+}
+// Devolve { allowed, reason, lease }: recusa ou controle fora do ar nunca lançam, para cada fluxo decidir o que fazer.
+async function reserveGeminiCall({ env, rpc, tenantId, dailyLimit, model, operation, payload }) {
+  const refused = reason => ({ allowed: false, reason, lease: null });
+  const config = geminiReservationConfig(env);
+  if (config.required && !config.distributed) return refused('controller_not_configured');
+  const configuredLimit = Number(dailyLimit ?? 500);
+  const leaseId = operation + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
+  const leaseTtlMs = Math.max(20000, Math.min(Number(env('GEMINI_LEASE_TTL_MS', '30000')) || 30000, 120000));
+  const cooldownMs = Math.max(1000, Math.min(Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
+  let estimated = 1000;
+  try {
+    estimated = Math.max(1, Math.ceil(JSON.stringify(payload || {}).length / 3.5)
+      + Math.min(Math.max(Number(payload?.generationConfig?.maxOutputTokens || 512), 1), 8192));
+  } catch (_) { }
+  let result;
+  try {
+    result = await rpc('magia_gemini_reserve', {
+      p_tenant_id: tenantId, p_daily_limit: Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500,
+      p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
+      ...(config.distributed ? {
+        p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
+        p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
+        p_lease_ttl_ms: leaseTtlMs, p_probe_cooldown_ms: cooldownMs,
+      } : {}),
+    });
+  } catch (_) { return refused('controller_unavailable'); }
+  if (!result || result.allowed !== true) return refused(String(result?.reason || 'unavailable').slice(0, 60));
+  return { allowed: true, reason: '', lease: config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null };
+}
+async function releaseGeminiCall(rpc, lease, outcome) {
+  if (!lease) return;
+  try {
+    await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
+  } catch (_) { }
+}
+function httpErrorStatus(error) {
+  const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
+  return Number.isInteger(status) && status > 0 ? status : null;
+}
+// Mesmas categorias dos motores para o circuito compartilhado.
+function geminiReleaseOutcome(error) {
+  const status = httpErrorStatus(error);
+  if (status === 429) return 'rate_limit';
+  if (status === null) return 'network_or_timeout';
+  return status >= 500 ? 'upstream_server' : 'released';
+}
+// <<< shared_gemini_reservation
+
   // Flyers de uma etapa do agendamento (sinal pedido ou confirmado), enviados depois do texto. A configuração aceita um id
   // ou uma lista, e a lista sai na ordem em que está. A etapa já foi gravada: uma falha aqui não desfaz nada, não segura os
   // flyers seguintes e volta em flyer_delivery. O evento nunca leva handoff: quem muda o controle da conversa é o evento da
@@ -411,10 +502,8 @@ function flyerDelivery(flyer, supabaseUrl) {
   // O Gemini redige; o código só confere os dados estruturados que ele declara ter usado.
   // expected: { date: 'AAAA-MM-DD', time: 'HH:MM', services?: [], template?: string }. Devolve o texto ou lança.
   async function composeWithGemini(settings, tenant, row, purpose, expected, extraFacts = {}) {
-    const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
-    // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral.
-    const key = required(env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
-    if (!/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Modelo Gemini invalido');
+    const model = geminiModelFor(settings);
+    const key = required(geminiKeyFor(tenant.slug), 'GEMINI_API_KEY');
     // Data por extenso para o texto à cliente ("terça-feira, 29 de setembro"); o campo estruturado conferido segue DD/MM/AAAA.
     const [isoYear, isoMonth, isoDay] = expected.date.split('-').map(Number);
     const displayDate = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
@@ -422,19 +511,29 @@ function flyerDelivery(flyer, supabaseUrl) {
     const facts = { empresa: tenant.name || tenant.slug, tom: String(settings.tone || '').slice(0, 400), cliente: row.contact_name || '',
       servicos: expected.services || row.metadata?.services || [], data: displayDate, hora: expected.time, ...extraFacts,
       ...(expected.template ? { modelo_do_estabelecimento: expected.template } : {}) };
-    const prompt = purpose + ' Escreva em português brasileiro, no tom do estabelecimento descrito em tom, como atendente da equipe (no feminino); trate a pessoa atendida de forma neutra, sem presumir gênero. Use somente os dados fornecidos, sem inventar fatos, disponibilidade ou promessas. '
+    const prompt = purpose + ' ' + TONE_INSTRUCTION + 'Use somente os dados fornecidos, sem inventar fatos, disponibilidade ou promessas. '
       + (expected.template ? 'O modelo_do_estabelecimento traz informações e avisos obrigatórios do estabelecimento: reescreva com naturalidade, mas preserve todas elas (sem copiar a forma); marque avisos_do_modelo_mantidos como verdadeiro somente se nenhuma foi omitida. ' : '')
       + 'Informe também, nos campos estruturados, a data no formato DD/MM (sem ano), a hora no formato HH:MM e os serviços exatamente como aparecem na mensagem. Não inclua instruções internas nem aspas. Dados: ' + JSON.stringify(facts);
     const schema = { type: 'OBJECT', properties: { text: { type: 'STRING' }, date: { type: 'STRING' }, time: { type: 'STRING' },
       services: { type: 'ARRAY', items: { type: 'STRING' } }, avisos_do_modelo_mantidos: { type: 'BOOLEAN' } }, required: ['text', 'date', 'time'] };
-    const generated = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      // Modelos com raciocínio gastam parte do limite pensando: 600 cortava a resposta (MAX_TOKENS) e a mensagem caía no modelo fixo.
-      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json', responseSchema: schema } });
+    const request = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json', responseSchema: schema } };
+    // A cota só pode recusar quando há o modelo do estabelecimento para enviar no lugar; sem ele, o aviso não pode deixar de sair.
+    const rpc = (name, body) => httpJson('POST', supabaseConfig().supabaseUrl + '/rest/v1/rpc/' + name, serviceHeaders(), body);
+    const quota = expected.template ? await reserveGeminiCall({ env, rpc, tenantId: tenant.id, dailyLimit: settings.gemini_daily_limit, model,
+      operation: 'appointment_command:' + row.id, payload: request }) : { allowed: true, lease: null };
+    if (!quota.allowed) throw new Error('GEMINI_QUOTA_DEFERRED:' + quota.reason);
+    let generated;
+    try {
+      generated = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        { 'Content-Type': 'application/json', 'x-goog-api-key': key }, request);
+    } catch (error) {
+      await releaseGeminiCall(rpc, quota.lease, geminiReleaseOutcome(error));
+      throw error;
+    }
+    await releaseGeminiCall(rpc, quota.lease, 'success');
     await recordAiUsage(tenant, model, 'appointment_message', generated);
-    const raw = generated?.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('').trim();
     let value;
-    try { value = JSON.parse(raw || ''); } catch (error) { throw new Error('Gemini nao devolveu mensagem estruturada'); }
+    try { value = JSON.parse(geminiText(generated)); } catch (error) { throw new Error('Gemini nao devolveu mensagem estruturada'); }
     const text = String(value?.text || '').trim();
     if (!text) throw new Error('Gemini nao gerou mensagem');
     if (!sameDateField(value.date, expected.date) || normalizeTimeField(value.time) !== expected.time) throw new Error('Gemini nao gerou mensagem com data e horario exatos');
@@ -623,7 +722,7 @@ function flyerDelivery(flyer, supabaseUrl) {
   const command = required(input.command, 'command');
   const tenantSlug = required(input.tenant_slug, 'tenant_slug').toLowerCase();
   const payload = input.payload || {};
-  if (!['manual_reply', 'broadcast_send', 'broadcast_campaign', 'close_conversation', 'assign_conversation', 'confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation', 'invite_appointment_reschedule', 'suggest_kanban_flow_order', 'apply_kanban_flow_order', ...WHATSAPP_CONNECTION_COMMANDS].includes(command)) throw new Error('command nao suportado: ' + command);
+  if (!['manual_reply', 'close_conversation', 'assign_conversation', 'confirm_payment_signal', 'confirm_appointment_request', 'reject_appointment_slot', 'notify_appointment_cancellation', 'invite_appointment_reschedule', 'suggest_kanban_flow_order', 'apply_kanban_flow_order', ...WHATSAPP_CONNECTION_COMMANDS].includes(command)) throw new Error('command nao suportado: ' + command);
 
   const user = await validateUserSession();
   const tenant = await loadTenant(tenantSlug);
@@ -636,25 +735,6 @@ function flyerDelivery(flyer, supabaseUrl) {
 
   if (command === 'suggest_kanban_flow_order') return await suggestKanbanFlowOrder(tenant, payload);
   if (command === 'apply_kanban_flow_order') return await applyKanbanFlowOrder(tenant, payload);
-
-  if (command === 'broadcast_campaign') {
-    const campaignId = required(payload.campaign_id, 'payload.campaign_id');
-    const { supabaseUrl } = supabaseConfig();
-    const campaignPath = supabaseUrl + '/rest/v1/broadcast_campaigns?tenant_id=eq.' + encodeURIComponent(tenant.id)
-      + '&id=eq.' + encodeURIComponent(campaignId);
-    const candidates = await httpJson('GET', campaignPath + '&select=*', serviceHeaders());
-    const candidate = Array.isArray(candidates) ? candidates[0] : null;
-    if (!candidate) throw new Error('Campanha nao encontrada nesta empresa');
-    if (!candidate.consent_confirmed_at) throw new Error('Campanha sem confirmacao de autorizacao dos contatos');
-    if (!['queued', 'scheduled'].includes(candidate.status)) throw new Error('Campanha nao esta aguardando envio');
-
-    const claimedRows = await httpJson('PATCH', campaignPath + '&status=in.(queued,scheduled)',
-      serviceHeaders('return=representation'), { status: 'sending', started_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-    const campaign = Array.isArray(claimedRows) ? claimedRows[0] : null;
-    if (!campaign) throw new Error('Campanha ja foi iniciada ou alterada');
-    return { ok: true, command, campaign_id: campaign.id, tenant_id: tenant.id, tenant_slug: tenantSlug,
-      status: 'sending', queued: true, sent_by_user: user.email || payload.sent_by_user || 'NORIA' };
-  }
 
   const channelType = required(payload.channel_type, 'payload.channel_type').toLowerCase();
   const externalConversationId = required(payload.external_conversation_id, 'payload.external_conversation_id');
@@ -753,19 +833,18 @@ function flyerDelivery(flyer, supabaseUrl) {
     if (metadata.cancellation_notice_state) throw new Error('Envio em andamento ou entrega incerta. Verifique no WhatsApp antes de tentar novamente.');
     if (!row.updated_at) throw new Error('Agendamento sem versao para controle de envio');
     const settings = await loadTenantSettings(tenant.id);
-    const model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
-    // Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral.
-    const key = required(env('GEMINI_API_KEY_' + envSuffix(tenant.slug)) || env('GEMINI_API_KEY'), 'GEMINI_API_KEY');
-    if (!/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Modelo Gemini invalido');
+    const model = geminiModelFor(settings);
+    const key = required(geminiKeyFor(tenant.slug), 'GEMINI_API_KEY');
     const context = { empresa: tenant.name || tenant.slug, segmento: tenant.industry || settings.industry || '',
       tom: String(settings.tone || '').slice(0, 400),
       cliente: row.contact_name || '', servico: row.title || row.metadata?.services || '', horario: row.starts_at || '', motivo: reason };
-    const prompt = 'Escreva uma mensagem curta e acolhedora em português brasileiro para informar à pessoa atendida o cancelamento do agendamento, no tom do estabelecimento descrito em tom e como atendente da equipe (no feminino); trate a pessoa de forma neutra, sem presumir gênero. Use somente os dados fornecidos, sem inventar fatos ou promessas. Não inclua instruções internas, aspas ou explicações. Dados: ' + JSON.stringify(context);
+    // Sem reserva de cota: não há texto alternativo, e este aviso não pode deixar de sair.
+    const prompt = 'Informe à pessoa atendida o cancelamento do agendamento em uma mensagem curta e acolhedora. ' + TONE_INSTRUCTION + 'Use somente os dados fornecidos, sem inventar fatos ou promessas. Não inclua instruções internas, aspas ou explicações. Dados: ' + JSON.stringify(context);
     const generated = await httpJson('POST', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 400 } });
+      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096 } });
     await recordAiUsage(tenant, model, 'cancellation_notice', generated);
-    const text = generated?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
+    const text = geminiText(generated);
     if (!text) throw new Error('Gemini nao gerou mensagem de cancelamento');
     const claim = { ...metadata, cancellation_notice_state: 'sending', cancellation_notice_command: commandId, cancellation_notice_echo_text: text,
       cancellation_notice_at: new Date().toISOString() };
@@ -1235,12 +1314,12 @@ function flyerDelivery(flyer, supabaseUrl) {
     external_message_id: sent.messageId || commandId,
     direction: 'outbound',
     // A resposta manual passa por magia_record_turn_control_event, que aceita só 'human' ou 'system'.
-    sender_type: command === 'manual_reply' ? 'human' : 'agent',
+    sender_type: 'human',
     contact_name: payload.contact_name || 'Contato',
     message_text: attachment ? (messageText || '[' + attachment.category + ']') : messageText,
-    service: payload.service || (command === 'broadcast_send' ? 'broadcast' : 'manual_reply'),
-    stage: payload.stage || (command === 'broadcast_send' ? 'Disparo' : 'Atendimento humano'),
-    handoff: command === 'manual_reply',
+    service: payload.service || 'manual_reply',
+    stage: payload.stage || 'Atendimento humano',
+    handoff: true,
     response_text: null,
     sent_by_user: payload.sent_by_user || user.email || 'Operador Mag.IA',
     delivery_status: 'sent',
@@ -1255,8 +1334,8 @@ function flyerDelivery(flyer, supabaseUrl) {
     },
   };
 
-  const saved = await insertEvent(event);
-  return { ok: true, command, tenant_slug: tenantSlug, channel_type: normalizedChannel, command_id: commandId, external_message_id: event.external_message_id, saved };
+  return { ok: true, command, tenant_slug: tenantSlug, channel_type: normalizedChannel, command_id: commandId, external_message_id: event.external_message_id,
+    ...await recordManualReply(event) };
 }
 
 try {

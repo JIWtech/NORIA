@@ -15,7 +15,7 @@ const inventory = [
 ];
 function harness() { const c = {}; vm.createContext(c); vm.runInContext(code, c); return c; }
 const semantic = intent => ({ valid: true, auction: { intent, evidence_ids: ['inbound-1'], product_id: 'ninja' } });
-const operation = (op, payload = {}) => harness().executeBusinessOperation(op, { tenant_slug: 'wesley_automoveis', inventory, ...payload });
+const auction = (intent, { text = '', product = null } = {}) => harness().evaluateAuctionHandoff(text, {}, inventory, product, intent);
 test('metadata oficial classifica moto nova e desconhecida não é carro', () => {
   const c = harness(); assert.equal(c.isMotorcycle(inventory[0]), true); assert.equal(c.isMotorcycle(inventory[2]), null);
   assert.deepEqual(Array.from(c.filterOfferableCatalog(inventory, 'cars'), x => x.id), ['versa']);
@@ -25,58 +25,40 @@ test('snapshot preserva categoria oficial e desconhecida sem adivinhar pelo mode
   const rows = harness().parseSupabaseInventoryRows(inventory.map((p, i) => ({...p, vehicle_id:p.id, brand:p.brand || 'Marca', model_year:2024, price_cents:100000})));
   assert.deepEqual(Array.from(rows, p => p.category), ['motorcycle', 'car', 'unknown']);
 });
-test('consulta com negação usa categoria semântica e não palavra motos', async () => {
-  const result = await operation('inventory.filter_catalog', { query: 'Não quero motos, só carros', semantic_catalog: { category:'cars' } });
-  assert.deepEqual(Array.from(result.data.items, p => p.id), ['versa']);
-  const missing = await operation('inventory.filter_catalog', { query: 'Não quero motos, só carros' });
-  assert.equal(missing.data.requires_clarification, true); assert.equal(missing.data.count, 0);
+test('política de leilão não vira oferta nem encaminhamento', () => {
+  const result = auction(semantic('policy_inquiry'), { text: 'Vocês compram carro de leilão?' });
+  assert.equal(result.required, false); assert.equal(result.intent, 'policy_inquiry'); assert.equal(result.message, null);
 });
-test('política de leilão não vira oferta nem encaminhamento', async () => {
-  const result = await operation('auction.evaluate_handoff', {text:'Vocês compram carro de leilão?', semantic_intent:semantic('policy_inquiry')});
-  assert.equal(result.handoff.required, false); assert.equal(result.data.intent, 'policy_inquiry'); assert.equal(result.handoff.message, null);
+test('oferta concreta validada segue regra de negócio sem mensagem fixa', () => {
+  const result = auction(semantic('customer_vehicle_offer'), { text: 'Quero vender meu carro de leilão' });
+  assert.equal(result.required, true); assert.equal(result.reason, 'auction_vehicle_purchase'); assert.equal(result.message, null);
 });
-test('oferta concreta validada segue regra de negócio sem mensagem fixa', async () => {
-  const result = await operation('auction.evaluate_handoff', {text:'Quero vender meu carro de leilão', semantic_intent:semantic('customer_vehicle_offer')});
-  assert.equal(result.handoff.required, true); assert.equal(result.handoff.reason, 'auction_vehicle_purchase'); assert.equal(result.handoff.message, null);
+test('palavras leilão e sinistro sem semântica não decidem transferência', () => {
+  for (const text of ['leilão', 'sinistro', 'meu carro de leilão']) assert.equal(auction(null, { text }).required, false);
 });
-test('palavras leilão e sinistro sem semântica não decidem transferência', async () => {
-  for (const text of ['leilão', 'sinistro', 'meu carro de leilão']) {
-    const result = await operation('auction.evaluate_handoff', {text}); assert.equal(result.handoff.required, false);
-  }
+test('observação negativa permanece literal e nunca confirma leilão positivo', () => {
+  const result = auction(semantic('inventory_history'));
+  assert.equal(result.required, false); assert.equal(result.message, null);
+  assert.equal(result.inventory_history.documented, false); assert.equal(result.inventory_history.auction_history, null);
+  assert.equal(result.inventory_history.observation, 'Sem histórico de leilão');
 });
-test('observação negativa permanece literal e nunca confirma leilão positivo', async () => {
-  const result = await operation('auction.evaluate_handoff', {semantic_intent:semantic('inventory_history')});
-  assert.equal(result.handoff.required, false); assert.equal(result.handoff.message, null);
-  assert.equal(result.data.inventory_history.documented, false); assert.equal(result.data.inventory_history.auction_history, null);
-  assert.equal(result.data.inventory_history.observation, 'Sem histórico de leilão');
+test('interesse em produto removido não transfere nem usa cópia obsoleta', () => {
+  const result = auction({ valid: true, auction: { intent: 'inventory_interest', product_id: 'removed', evidence_ids: ['inbound-1'] } }, { product: { id: 'removed', auction_history: true } });
+  assert.equal(result.required, false); assert.equal(result.vehicle, null);
 });
-test('interesse em produto removido não transfere nem usa cópia obsoleta', async () => {
-  const result = await operation('auction.evaluate_handoff', { product:{id:'removed', auction_history:true}, semantic_intent:{...semantic('inventory_interest'), auction:{intent:'inventory_interest',product_id:'removed',evidence_ids:['inbound-1']}} });
-  assert.equal(result.handoff.required, false); assert.equal(result.data.vehicle, null);
-});
-test('intenção inválida ou sem evidência não habilita handoff', async () => {
+test('intenção inválida ou sem evidência não habilita handoff', () => {
   for (const s of [{...semantic('customer_vehicle_offer'),valid:false},{valid:true,auction:{intent:'customer_vehicle_offer',evidence_ids:[]}}]) {
-    assert.equal((await operation('auction.evaluate_handoff', {semantic_intent:s})).handoff.required,false);
+    assert.equal(auction(s).required, false);
   }
 });
-test('build_context e financing.evaluate propagam semântica de financiamento', async () => {
-  const s = {valid:true,primary_intent:'financing',secondary_intents:[]};
-  assert.equal((await operation('commercial.build_context', {semantic_intent:s})).data.financing.active,true);
-  assert.equal((await operation('financing.evaluate', {semantic_intent:s})).data.is_financing_question,true);
-  for (const text of [
-    'Quero saber sobre financiamento.',
-    'Não quero financiamento.',
-    'Ele escreveu "financiamento" no anúncio.',
-    'E se um dia eu fizesse financiamento?',
-    'Agora quero falar de troca, não de financiamento.',
-  ]) {
-    const result = await operation('commercial.build_context', {text});
-    assert.equal(result.data.financing.active,false, 'texto bruto não pode decidir intenção: ' + text);
-  }
-  assert.equal((await operation('financing.evaluate', {text:'financiamento',semantic_intent:{...s,valid:false}})).data.is_financing_question,false);
+test('financiamento é ativado só pela semântica validada', () => {
+  const c = harness(), s = {valid:true,primary_intent:'financing',secondary_intents:[]};
+  assert.equal(c.isFinancingQuestion(s), true);
+  assert.equal(c.isFinancingQuestion({...s,primary_intent:'purchase',secondary_intents:['financing']}), true);
+  for (const invalid of [null, 'Quero saber sobre financiamento.', {...s,valid:false}, {...s,primary_intent:'trade_in'}]) assert.equal(c.isFinancingQuestion(invalid), false);
 });
 test('operação permanece isolada ao tenant Gênesis', async () => {
-  const result = await operation('auction.evaluate_handoff', {tenant_slug:'royal_4x4',semantic_intent:semantic('customer_vehicle_offer')});
+  const result = await harness().executeBusinessOperation('vehicle.trade_in', { tenant_slug: 'royal_4x4', semantic_intent: semantic('customer_vehicle_offer') });
   assert.equal(result.status,'error'); assert.equal(result.error,'CROSS_TENANT_OPERATION_DISALLOWED');
 });
 test('fonte completa continua sintaticamente válida no runtime n8n', () => {

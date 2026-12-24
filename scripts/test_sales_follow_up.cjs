@@ -11,7 +11,7 @@ function withClock(iso,fn){
   globalThis.Date=Fixed;
   return fn().finally(()=>{globalThis.Date=Real;});
 }
-async function run({sales=true,blocked=false,race=false,guardError=false,sendError=false,saveError=false,changed=false,now='2026-10-24T18:00:00Z',extra={},deferRows=1}={}){
+async function run({sales=true,blocked=false,race=false,guardError=false,sendError=false,saveError=false,changed=false,now='2026-10-24T18:00:00Z',extra={},deferRows=1,reserve={allowed:true},geminiError=null,attempts=1}={}){
   const calls=[],finishes=[],patches=[];let checks=0,sends=0,models=0;
   const job={id:'job',lease_token:'lease',tenant_id:'tenant',tenant_slug:'client',channel_type:'whatsapp',
     external_conversation_id:'5521988887777@s.whatsapp.net',anchor_created_at:'2026-10-01T12:00:00Z',anchor_event_id:'anchor',step_key:'3h'};
@@ -26,7 +26,8 @@ async function run({sales=true,blocked=false,race=false,guardError=false,sendErr
       if(guardError)throw Error('Guard unavailable');return {allowed:!blocked&&!(race&&checks>1)};
     }
     if(table==='magia_finish_followup_job'){finishes.push(body);return true;}
-    if(table==='magia_gemini_reserve')return {allowed:true};
+    if(table==='magia_gemini_reserve'){if(reserve instanceof Error)throw reserve;return reserve;}
+    if(table==='follow_up_jobs'&&method==='GET'){assert.match(u.search,/id=eq\.job/);assert.match(u.search,/tenant_id=eq\.tenant/);return [{attempt_count:attempts}];}
     if(table==='magia_gemini_release')return true;
     if(table==='follow_up_jobs'&&method==='PATCH'){patches.push({query:u.search,body});return Array.from({length:deferRows},()=>({id:job.id}));}
     if(table==='appointments'){assert.equal(sales,false);return [];}
@@ -36,7 +37,7 @@ async function run({sales=true,blocked=false,race=false,guardError=false,sendErr
     }
     if(table==='channels')return [{external_id:'client'}];
     if(u.hostname==='evo.test'){sends++;if(sendError)throw Error('ETIMEDOUT');return {key:{id:'msg'}};}
-    if(u.hostname==='generativelanguage.googleapis.com'){models++;return {candidates:[{finishReason:'STOP',content:{parts:[{text:'{"reply":"Podemos continuar?"}'}]}}]};}
+    if(u.hostname==='generativelanguage.googleapis.com'){models++;if(geminiError)throw geminiError;return {candidates:[{finishReason:'STOP',content:{parts:[{text:'{"reply":"Podemos continuar?"}'}]}}]};}
     throw Error('Unexpected '+url);
   };
   const result=await withClock(now,()=>new AsyncFunction('$env',code).call({helpers:{httpRequest:request}},
@@ -107,6 +108,31 @@ test('configuração inválida usa a janela padrão 21:00-06:00',async()=>{
 test('se o adiamento não for gravado, falha fechado: não envia',async()=>{
   const r=await run({now:'2026-10-25T01:30:00Z',deferRows:0});
   assert.equal(r.sends,0);assert.equal(r.finishes[0].p_status,'failed');
+});
+
+// 24/12/2026: cota recusada ou queda do Gemini antes do envio perdia a retomada (6 da NB Bronze em 18/12, HTTP 402). Nada
+// saiu, então o job volta para a fila com espera crescente, até o limite de tentativas.
+const httpError=status=>Object.assign(Error('Request failed with status code '+status),{response:{status}});
+test('falha passageira antes do envio volta para a fila com espera crescente',async()=>{
+  const failures=[{reserve:{allowed:false,reason:'rpm_exceeded'}},{reserve:Error('fora do ar')},...[402,429,503].map(status=>({geminiError:httpError(status)})),
+    {geminiError:Object.assign(Error('timeout'),{code:'ETIMEDOUT'})}];
+  for(const failure of failures){
+    const r=await run({sales:false,...failure});
+    assert.equal(r.sends,0);assert.equal(r.finishes.length,0,JSON.stringify(r.result));
+    assert.equal(deferredTo(r),'2026-10-24T18:15:00.000Z');assert.equal(r.result[0].json.status,'retry');
+    assert.match(r.patches[0].body.error,/^retry:/);
+  }
+  assert.equal(deferredTo(await run({sales:false,geminiError:httpError(402),attempts:3})),'2026-10-24T19:00:00.000Z');
+});
+test('esgotadas as tentativas, ou com erro que não passa sozinho, o job falha e não volta',async()=>{
+  for(const failure of [{geminiError:httpError(402),attempts:5},{geminiError:httpError(400)},{geminiError:httpError(402),deferRows:0}]){
+    const r=await run({sales:false,...failure});
+    assert.equal(r.sends,0);assert.equal(r.finishes[0].p_status,'failed');
+  }
+});
+test('depois de tentar o envio, nem falha de rede volta para a fila',async()=>{
+  const r=await run({sendError:true});
+  assert.equal(r.patches.length,0);assert.equal(r.finishes[0].p_status,'uncertain');
 });
 
 // IA-20: falha ao gravar o evento depois do envio preserva o id do provedor; canal por alias e fuso do tenant.

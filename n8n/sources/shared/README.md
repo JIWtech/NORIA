@@ -4,6 +4,7 @@ Cada `<nome>.js` desta pasta é a fonte única de um trecho usado por mais de um
 
 - **Motores conversacionais.** Os módulos usados por `noria_core.js` e `salon/salon_engine.js` estão em `ENGINE_SHARED_MODULES`, em [scripts/lib/shared_regions.cjs](../../../scripts/lib/shared_regions.cjs). A cópia do CORE também aparece em `n8n/code/whatsapp_conversation_core.generated.js`.
 - **Motor de salão e roteador de comandos.** `flyers.js` (flyers do tenant, em `settings.flyers`) está em `SALON_ROUTER_SHARED_MODULES`. O build o projeta em `salon/salon_engine.js` e em `n8n/code/command_router.js`.
+- **Nós de código do roteador.** `ROUTER_NODE_SHARED_MODULES` lista cada módulo e as fontes de `n8n/code/` que o usam. O teste falha se uma delas declarar a função outra vez fora da região.
 - **Outros módulos.** `tenant_identity.js` e `whatsapp_jid.js` são projetados pelo build em outras fontes. Veja os usos com `git grep "shared_<nome>"`.
 
 ## Para mudar um módulo

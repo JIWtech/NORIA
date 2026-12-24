@@ -92,12 +92,12 @@ test('proposta enviada vencida não dispara o Gemini; dentro do prazo (padrão 4
   assert.equal((await run(47)).geminiCalls, 1);
   assert.equal((await run(3, 2)).geminiCalls, 0); assert.equal((await run(1, 2)).geminiCalls, 1);
 });
-test('segunda geração depois da resolução não herda literalidade nem revisão e não cria pedido', () => {
+test('segunda geração depois da resolução não herda a revisão e não cria pedido', () => {
   const ctx = {}; vm.runInNewContext(fn('salonRevisedTurnState'), ctx);
-  const state = ctx.salonRevisedTurnState({ preserveLiteral: false, needsTeamReview: false }, false);
-  assert.equal(state.preserveLiteralReply, false); assert.equal(state.needsTeamReview, false); assert.equal(state.requestActionAllowed, false);
-  const handoff = ctx.salonRevisedTurnState({ preserveLiteral: true, needsTeamReview: true }, true);
-  assert.equal(handoff.preserveLiteralReply, true); assert.equal(handoff.needsTeamReview, false);
+  const state = ctx.salonRevisedTurnState({ needsTeamReview: false }, false);
+  assert.equal(state.needsTeamReview, false); assert.equal(state.requestActionAllowed, false);
+  assert.equal(ctx.salonRevisedTurnState({ needsTeamReview: true }, false).needsTeamReview, true);
+  assert.equal(ctx.salonRevisedTurnState({ needsTeamReview: true }, true).needsTeamReview, false);
   assert.match(source, /const requestAction = requestConfig && !slotResolutionTurn \? parseAppointmentRequestAction/, 'tag de agendamento ignorada no turno de resolução');
   assert.match(source, /salonRevisedTurnState\(revised, event\.handoff\)/);
 });

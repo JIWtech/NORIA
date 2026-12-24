@@ -249,17 +249,13 @@ test('split seller details are accepted and excluded brands are not registered',
   const r=await run({texts:['Peugeot','208','2020'],response:{action:'register_interest',reason:'none',reply:'',state}});
   assert.equal(r.saved[0].p_register,false);assert.match(r.sent[0],/nao se enquadra/);
 });
-test('inventory typed numbers are preserved, duplicate identities fail closed',()=>{
+test('declared amounts are parsed only when the customer states them',()=>{
   const context=vm.createContext({tenantSlug:'sales',tenantBusinessRules:{modules:{}},normalizeText:v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()});
   vm.runInContext(fs.readFileSync(path.join(root,'n8n/code/whatsapp_sales.js'),'utf8'),context);
-  const rows=context.salesParseInventory(stock);assert.equal(rows.length,6);assert.equal(rows[4].price_cents,4298000);
   assert.equal(context.salesAmount('Entrada de R$ 12.894,00'),1289400);
   assert.equal(context.salesAmount('Tenho 15 mil'),1500000);
   assert.equal(context.salesAmount('Nao tenho 15 mil'),null);
   assert.equal(context.salesAmount('entrada 30%'),null);
-  const data=JSON.parse(stock.slice(stock.indexOf('(')+1,-2));
-  data.table.rows.push(data.table.rows[0]);
-  assert.throws(()=>context.salesParseInventory('google.visualization.Query.setResponse('+JSON.stringify(data)+');'),/AMBIGUOUS_INVENTORY_ID/);
 });
 test('pending onboarded channel cannot enter legacy fallback; existing legacy tenant still can',async()=>{
   const selector=new AsyncFunction('$json','$env',fs.readFileSync(path.join(root,'n8n/code/whatsapp_select_core.js'),'utf8'));
@@ -277,14 +273,18 @@ test('pending onboarded channel cannot enter legacy fallback; existing legacy te
   assert.equal(commercial.json.core_sales,true);
 });
 
+// A lista de contatos bloqueados consulta o telefone da conversa: é o normalizador que troca o @lid pelo número real.
 test('queue preserves transport-provided phone for LID without using contact name as identity',async()=>{
-  const enqueue=new AsyncFunction('$json','$env',fs.readFileSync(path.join(root,'n8n/code/whatsapp_enqueue_core.js'),'utf8'));
+  const env={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake'};
+  const node=file=>new AsyncFunction('$json','$env',fs.readFileSync(path.join(root,file),'utf8'));
+  const channels=[{external_id:'inst-a',status:'active',config:{},tenants:{slug:'tenant_a',status:'active'}}];
+  const {json}=await node('n8n/sources/whatsapp_normalize_entry.js').call({helpers:{httpRequest:async()=>channels}},
+    {body:{event:'messages.upsert',instance:'inst-a',data:{pushName:'5521999998888',message:{conversation:'Oi'},
+      key:{id:'L1',remoteJid:'123456789012345@lid',remoteJidAlt:'5521988887777@s.whatsapp.net'}}}},env);
   let queued;
-  await enqueue.call({helpers:{httpRequest:async r=>{queued=r.body;return {};}}},
-    {core_sales:true,core_quiet_ms:8000,core_fragment_ms:12000,messageText:'Oi',remoteJid:'123456789012345@lid',
-      contactName:'5521999998888',raw_payload:{data:{key:{remoteJid:'123456789012345@lid',remoteJidAlt:'5521988887777@s.whatsapp.net'}}}},
-    {SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake'});
-  assert.equal(queued.p_message.raw.exclusion_phone,'5521988887777@s.whatsapp.net');
+  await node('n8n/code/whatsapp_enqueue_core.js').call({helpers:{httpRequest:async r=>{queued=r.body;return {};}}},
+    {...json,core_sales:true,core_quiet_ms:8000,core_fragment_ms:12000},env);
+  assert.equal(queued.p_chat,'5521988887777@s.whatsapp.net');
 });
 test('media queue markers change only for sales capability',async()=>{
   const enqueue=new AsyncFunction('$json','$env',fs.readFileSync(path.join(root,'n8n/code/whatsapp_enqueue_core.js'),'utf8'));

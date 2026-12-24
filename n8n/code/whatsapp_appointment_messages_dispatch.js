@@ -10,9 +10,15 @@
 function env(name, fallback = '') {
   try { return String($env[name] || fallback).trim(); } catch (_) { return fallback; }
 }
-function suffix(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
-// Chave do Gemini do cliente (GEMINI_API_KEY_<CLIENTE>), senão a geral; mesmo padrão dos motores.
-function geminiKeyFor(tenantSlug) { return (suffix(tenantSlug) && env('GEMINI_API_KEY_' + suffix(tenantSlug))) || env('GEMINI_API_KEY'); }
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// <<< shared_tenant_credentials
 async function request(method, url, headers = {}, body = undefined) {
   return this.helpers.httpRequest({ method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
 }
@@ -35,15 +41,20 @@ const MAX_MAX_CHARS = 900;
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
 const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
-// Mesma regra do despachante de follow-ups: external_id ou aliases de config, sem diferenciar caixa.
-function normalizeInstanceKey(value) { return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''); }
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
+function normalizeInstanceKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
 function channelMatchesInstance(channel, instance) {
   const expected = normalizeInstanceKey(instance);
   if (!expected) return false;
-  const config = channel && channel.config && typeof channel.config === 'object' ? channel.config : {};
-  return [channel && channel.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
+  const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
+  return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
     .filter(Boolean).map(normalizeInstanceKey).includes(expected);
 }
+// <<< shared_tenant_identity
 
 // Configuração do tenant inválida: falha na hora, sem chamar o Gemini.
 class ConfigError extends Error {}
@@ -158,21 +169,25 @@ function geminiModel(context) {
   return /^gemini-[a-z0-9.-]+$/i.test(model) ? model : '';
 }
 
-// Mesmo contrato de reserva do CORE e dos follow-ups (magia_gemini_reserve): o limite diário do tenant e, quando
-// configurado, o controle compartilhado de RPM/TPM/RPD/concorrência. Nenhuma chamada ao Gemini sai sem reserva.
-function geminiRateConfig() {
+// >>> shared_gemini_reservation
+// Reserva de cota do Gemini fora dos motores (follow-ups, disparos, mensagens e comandos de agendamento): o mesmo contrato
+// do CORE (magia_gemini_reserve), com o limite diário do tenant e, quando configurado, o controle compartilhado de
+// RPM/TPM/RPD/concorrência. Projetado pelo build; edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+// Não lê nada do nó: env (leitor de variável) e rpc (chamada ao banco) vêm por parâmetro.
+function geminiReservationConfig(env) {
   const scope = env('GEMINI_RATE_SCOPE');
   const maxRpm = Number(env('GEMINI_MAX_RPM', '0')), maxTpm = Number(env('GEMINI_MAX_TPM', '0')), maxRpd = Number(env('GEMINI_MAX_RPD', '0'));
   const required = env('GEMINI_RATE_CONTROL_REQUIRED', 'false').toLowerCase() === 'true';
   const distributed = /^[a-zA-Z0-9._:-]{1,120}$/.test(scope) && [maxRpm, maxTpm, maxRpd].every(value => Number.isFinite(value) && value > 0);
   return { scope, maxRpm, maxTpm, maxRpd, required, distributed };
 }
-async function reserveGemini(job, context, model, payload) {
-  const config = geminiRateConfig();
-  if (config.required && !config.distributed) throw new GenerationError('GEMINI_QUOTA_DEFERRED:controller_not_configured');
-  const configuredLimit = Number(context.gemini_daily_limit ?? 500);
-  const dailyLimit = Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500;
-  const leaseId = 'appointment_message:' + String(job.job_id) + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
+// Devolve { allowed, reason, lease }: recusa ou controle fora do ar nunca lançam, para cada fluxo decidir o que fazer.
+async function reserveGeminiCall({ env, rpc, tenantId, dailyLimit, model, operation, payload }) {
+  const refused = reason => ({ allowed: false, reason, lease: null });
+  const config = geminiReservationConfig(env);
+  if (config.required && !config.distributed) return refused('controller_not_configured');
+  const configuredLimit = Number(dailyLimit ?? 500);
+  const leaseId = operation + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
   const leaseTtlMs = Math.max(20000, Math.min(Number(env('GEMINI_LEASE_TTL_MS', '30000')) || 30000, 120000));
   const cooldownMs = Math.max(1000, Math.min(Number(env('GEMINI_CIRCUIT_COOLDOWN_MS', '30000')) || 30000, 300000));
   let estimated = 1000;
@@ -183,33 +198,36 @@ async function reserveGemini(job, context, model, payload) {
   let result;
   try {
     result = await rpc('magia_gemini_reserve', {
-      p_tenant_id: job.tenant_id, p_daily_limit: dailyLimit, p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
+      p_tenant_id: tenantId, p_daily_limit: Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500,
+      p_model: model, p_lease_id: leaseId, p_estimated_tokens: estimated,
       ...(config.distributed ? {
         p_scope: config.scope, p_max_concurrent: Math.max(1, Math.min(Number(env('GEMINI_MAX_CONCURRENT_CALLS', '2')) || 2, 20)),
         p_max_rpm: config.maxRpm, p_max_tpm: config.maxTpm, p_max_rpd: config.maxRpd,
         p_lease_ttl_ms: leaseTtlMs, p_probe_cooldown_ms: cooldownMs,
       } : {}),
     });
-  } catch (_) { throw new GenerationError('GEMINI_QUOTA_DEFERRED:controller_unavailable'); }
-  if (!result || result.allowed !== true) throw new GenerationError('GEMINI_QUOTA_DEFERRED:' + String(result?.reason || 'unavailable').slice(0, 60));
-  return config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null;
+  } catch (_) { return refused('controller_unavailable'); }
+  if (!result || result.allowed !== true) return refused(String(result?.reason || 'unavailable').slice(0, 60));
+  return { allowed: true, reason: '', lease: config.distributed ? { scope: config.scope, model, lease_id: leaseId } : null };
 }
-async function releaseGemini(lease, outcome) {
+async function releaseGeminiCall(rpc, lease, outcome) {
   if (!lease) return;
   try {
     await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
   } catch (_) { }
 }
-function httpStatus(error) {
+function httpErrorStatus(error) {
   const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
   return Number.isInteger(status) && status > 0 ? status : null;
 }
-// Mesmas categorias do motor do salão para o circuito compartilhado.
-function releaseOutcome(status) {
+// Mesmas categorias dos motores para o circuito compartilhado.
+function geminiReleaseOutcome(error) {
+  const status = httpErrorStatus(error);
   if (status === 429) return 'rate_limit';
   if (status === null) return 'network_or_timeout';
   return status >= 500 ? 'upstream_server' : 'released';
 }
+// <<< shared_gemini_reservation
 
 function tidy(value) {
   return String(value ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -287,17 +305,19 @@ async function writeMessage(job, input) {
       responseMimeType: 'application/json',
       responseSchema: { type: 'OBJECT', properties: { message: { type: 'STRING' } }, required: ['message'] } },
   };
-  const lease = await reserveGemini(job, context, model, payload);
+  const quota = await reserveGeminiCall({ env, rpc, tenantId: job.tenant_id, dailyLimit: context.gemini_daily_limit, model,
+    operation: 'appointment_message:' + job.job_id, payload });
+  if (!quota.allowed) throw new GenerationError('GEMINI_QUOTA_DEFERRED:' + quota.reason);
   let body;
   try {
     body = await httpPost('https://generativelanguage.googleapis.com/v1beta/models/' + enc(model) + ':generateContent',
       { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, payload);
   } catch (error) {
-    const status = httpStatus(error);
-    await releaseGemini(lease, releaseOutcome(status));
+    const status = httpErrorStatus(error);
+    await releaseGeminiCall(rpc, quota.lease, geminiReleaseOutcome(error));
     throw new GenerationError('gemini:' + (status ? 'http_' + status : 'request_failed'));
   }
-  await releaseGemini(lease, 'success');
+  await releaseGeminiCall(rpc, quota.lease, 'success');
   // Custo por tenant (ai_usage_by_model): só números. A falha é ignorada, porque é só medição.
   if (Number(body?.usageMetadata?.promptTokenCount) > 0) {
     const usage = body.usageMetadata;
@@ -353,7 +373,7 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     const service = SERVICE_BY_KIND[job.kind];
 
     // Credenciais e canal do próprio tenant, como nos follow-ups. Conferidos antes do Gemini, para não gastar chamada.
-    const tenantSuffix = suffix(job.tenant_slug);
+    const tenantSuffix = envSuffix(job.tenant_slug);
     const base = env('EVOLUTION_API_URL_' + tenantSuffix).replace(/\/$/, '');
     const key = env('EVOLUTION_API_KEY_' + tenantSuffix);
     const instance = env('EVOLUTION_INSTANCE_' + tenantSuffix);

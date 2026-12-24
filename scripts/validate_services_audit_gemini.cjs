@@ -18,8 +18,8 @@ const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, tru
 const consts = ['SERVICES_ASSERTION_CATEGORIES', 'SERVICES_SUPPORT_KINDS', 'SERVICES_SUPPORT_RULES'];
 const constSource = ast.statements.filter(ts.isVariableStatement)
   .filter(n => n.declarationList.declarations.some(d => consts.includes(d.name.getText(ast)))).map(n => n.getText(ast)).join('\n');
-const fnNames = ['servicesSemanticAudit', 'servicesVerifySemanticReport', 'servicesGeminiJson', 'servicesAssertionSharesAuthorityTerms',
-  'tenantBusinessHoursSource', 'tenantBusinessHoursFacts', 'tenantBusinessHoursStatus', 'tenantTimeZone', 'resolveTenantDayHours', 'normalizeText'];
+const fnNames = ['servicesSemanticAudit', 'servicesVerifySemanticReport', 'servicesGeminiJson', 'servicesAssertionSharesAuthorityTerms', 'servicesTimeMentions', 'servicesFactMinutes',
+  'tenantBusinessHoursSource', 'tenantBusinessHoursFacts', 'tenantSpecialDateHours', 'businessExtraTimes', 'tenantBusinessHoursStatus','tenantTimeZone', 'resolveTenantDayHours', 'normalizeText'];
 const fnSource = ast.statements.filter(ts.isFunctionDeclaration).filter(n => fnNames.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
 let calls = 0, lastReport = null;
 const globals = {

@@ -10,8 +10,7 @@ function harness() {
   vm.createContext(c); vm.runInContext(functions, c);
   c.settingsFor = () => ({ sales: { document_ocr_enabled: true }, business_facts: { name: 'Empresa própria' } });
   c.salesLastPendingRequirement = () => ''; c.salesModeFor = () => 'sell';
-  c.usageGate = () => ({ allowed: true }); c.markUsage = () => {};
-  return c;
+  c.usageGate = () => ({ allowed: true });  return c;
 }
 const body = value => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
 

@@ -147,10 +147,9 @@ test('product_snapshot uses compare-and-set: stale work cannot overwrite newer d
 
 test('all current raw_payload writers use scoped atomic merge when mutating an existing event', () => {
   const source = fs.readFileSync(path.join(root, 'n8n/sources/noria_core.js'), 'utf8');
-  const audio = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_audio.js'), 'utf8');
-  for (const code of [source, audio]) assert.ok(code.includes('/rpc/magia_merge_channel_event_raw'));
+  assert.ok(source.includes('/rpc/magia_merge_channel_event_raw'));
   assert.ok(!source.includes('raw_payload: {\n        ...existing'));
-  assert.ok(!audio.includes('supabasePatch(path,{raw_payload:'));
+  assert.ok(!source.includes('supabasePatch(path,{raw_payload:'));
 });
 
 test('confirmation node never reports persisted for missing identity, transport errors, empty replies or mismatched already_stored', async () => {
@@ -190,36 +189,4 @@ test('confirmation node never reports persisted for missing identity, transport 
     stored_media: { ...oggInput.media_ingestion.media, mimeType: 'audio/ogg', status: 'stored', verified: true },
   }]);
   assert.equal(alreadyStoredEquivalentOgg.json.media_ingestion.persisted, true);
-});
-
-test('patching and canonical generation are idempotent and preserve workflow topology', () => {
-  const workflowPath = path.join(root, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json');
-  const before = JSON.parse(fs.readFileSync(workflowPath, 'utf8'));
-  const beforeTopology = JSON.stringify({ connections: before.connections, nodes: before.nodes.map(({ id, name, type }) => ({ id, name, type })) });
-  const { execFileSync } = require('node:child_process');
-  execFileSync(process.execPath, ['scripts/patch_confirmar_midia.cjs'], { cwd: root, stdio: 'pipe' });
-  const after = JSON.parse(fs.readFileSync(workflowPath, 'utf8'));
-  const afterTopology = JSON.stringify({ connections: after.connections, nodes: after.nodes.map(({ id, name, type }) => ({ id, name, type })) });
-  assert.equal(afterTopology, beforeTopology);
-  assert.equal(codeNode(after, 'Confirmar Mídia WhatsApp').parameters.jsCode, codeNode(before, 'Confirmar Mídia WhatsApp').parameters.jsCode);
-  assert.equal(codeNode(after, 'Capturar Resposta Manual WhatsApp').parameters.jsCode, codeNode(before, 'Capturar Resposta Manual WhatsApp').parameters.jsCode);
-});
-
-test('patch accepts CRLF code anchors and changes only the intended Code node', () => {
-  const os = require('node:os');
-  const { execFileSync } = require('node:child_process');
-  const sourcePath = path.join(root, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json');
-  const tempPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'noria-media-patch-')), 'workflow.json');
-  const before = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
-  const target = JSON.parse(JSON.stringify(before));
-  const confirmation = codeNode(target, 'Confirmar Mídia WhatsApp');
-  confirmation.parameters.jsCode = confirmation.parameters.jsCode.split('\n').join('\r\n').replace('media_identity_missing', 'legacy_identity_anchor');
-  const manual = codeNode(target, 'Capturar Resposta Manual WhatsApp');
-  fs.writeFileSync(tempPath, `${JSON.stringify(target, null, 2)}\n`);
-  execFileSync(process.execPath, ['scripts/patch_confirmar_midia.cjs'], { cwd: root, env: { ...process.env, NORIA_WORKFLOW_FILE: tempPath }, stdio: 'pipe' });
-  const after = JSON.parse(fs.readFileSync(tempPath, 'utf8'));
-  const changed = after.nodes.filter((node, index) => JSON.stringify(node) !== JSON.stringify(target.nodes[index])).map((node) => node.name);
-  assert.deepEqual(changed, ['Confirmar Mídia WhatsApp']);
-  assert.ok(codeNode(after, 'Confirmar Mídia WhatsApp').parameters.jsCode.includes('media_identity_missing'));
-  assert.ok(codeNode(after, 'Capturar Resposta Manual WhatsApp').parameters.jsCode.includes('/rpc/magia_merge_channel_event_raw'));
 });

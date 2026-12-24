@@ -20,7 +20,7 @@ function httpClient({ tenantSlug, variables }) {
     tenantSlug, env: (name, fallback = '') => variables[name] || fallback,
     helpers: { httpRequest: async options => { requests.push(options); return { ok: true }; } },
     checkGeminiCircuitBreaker: () => null, estimateGeminiTokens: () => 1, acquireGeminiConcurrencySlot: async () => ({}),
-    releaseGeminiConcurrencySlot: async () => {}, markGeminiPhysicalUsage() {}, recordGeminiSuccess() {}, recordGeminiUsage() {},
+    releaseGeminiConcurrencySlot: async () => {}, recordGeminiSuccess() {}, recordGeminiUsage() {},
     recordGeminiCircuitFailure() {}, httpSafeDiagnostic: error => ({ category: 'other', message: String(error) }), supabaseRaisedToken: () => '',
   };
   const api = new Function(...Object.keys(deps), read('n8n/sources/shared/http_client.js') + '\nreturn { httpJson };')(...Object.values(deps));

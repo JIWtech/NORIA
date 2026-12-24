@@ -1249,8 +1249,8 @@ test('preço citado sem a pessoa pedir volta para o reparo sem valor; preço ped
   assert.equal(unrequested.diagnostics.adapter_trail[0], 'price_unrequested');
   assert.equal(unrequested.text, repairText);
   const guidance = unrequested.generations[1].map(part => part.text).join(' ');
-  assert.match(guidance, /Não cite preço, valor nem duração/);
-  assert.match(guidance, /no máximo três frases curtas/);
+  assert.match(guidance, /Não cite preço nem valor/);
+  assert.doesNotMatch(guidance, /nem duração|três frases/, 'duração e tamanho da resposta são do motor e do prompt');
   const asked = await run({ ...priceQuestion, draft: priceText, verdict: { ...okVerdict, price_unrequested: false }, priceReport: [priceSegment] });
   assert.equal(asked.text, priceText);
   assert.equal(asked.diagnostics.adapter_outcome, 'passed');
@@ -1448,6 +1448,47 @@ test('chave Pix, CNPJ ou contato nunca saem da IA (regressão Gemini real: CNPJ 
   assert.notEqual(stubborn.text, invented);
 });
 
+// Gemini real 24/12, Arte Bronze: depois de "Quanto tá a 360?", "E a express?" teve três rascunhos certos reprovados e foi para a equipe.
+test('trocar só o serviço logo depois de perguntar preço ("E a express?") é pedido de preço, para o revisor e para o auditor', async () => {
+  const { auditPrompt } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  assert.match(auditPrompt, /troca só o serviço/);
+  const result = await run({ draft: 'Como posso ajudar?', verdict: okVerdict });
+  const rules = result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))
+    .body.system_instruction.parts[0].text;
+  assert.match(rules.slice(rules.indexOf('Em price_request_quote')), /troca só o serviço/);
+});
+
+// Gemini real 24/12, I&C: "Me explica como funciona a progressiva?" citava o valor nas três reescritas, porque a orientação
+// deixava "ficar" o preço do serviço que a pessoa pediu.
+test('ninguém perguntou preço: a reescrita manda tirar todo valor, sem exceção para o serviço citado', async () => {
+  const draft = 'O corte leva uma hora e custa R$ 140,00.';
+  const segment = { kind: 'catalog_price', text: draft, service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false };
+  const result = await run({ draft, currentText: 'Me explica como é o corte?', verdict: okVerdict,
+    priceReport: message => (message === draft ? [segment] : undefined) });
+  assert.equal(result.diagnostics.adapter_trail[0], 'price_unrequested');
+  const guidance = result.generations[1].map(part => part.text).join(' ');
+  assert.match(guidance, /não perguntou preço nesta mensagem/);
+  assert.doesNotMatch(guidance, /que ela pediu na mensagem atual pode ficar/);
+});
+
+// Gemini real 24/12, I&C, mesma pergunta: o rascunho caiu por estilo, a reescrita citou o valor e a tentativa seguinte, sem saber
+// do preço, repetiu o valor. A pessoa foi para a equipe.
+test('reescrita reprovada por preço não pedido: a tentativa seguinte sabe que precisa tirar o valor', async () => {
+  const draft = 'Bem-vinda! O corte leva uma hora.';
+  const priced = 'O corte leva uma hora e custa R$ 140,00.';
+  const clean = 'O corte leva uma hora. Quer que eu explique mais?';
+  const segment = { kind: 'catalog_price', text: priced, service_id: 'corte', amount_cents: 14000, price_type: 'fixed', contextual_match: false };
+  const repairs = parts => (/não perguntou preço nesta mensagem/.test(parts.at(-1).text) ? clean : priced);
+  const priceReport = message => (message === priced ? [segment] : undefined);
+  const byAuditor = await run({ draft, currentText: 'Me explica como é o corte?', repairs, priceReport,
+    verdict: body => ({ ...okVerdict, style_violation: body.draft === draft }) });
+  assert.equal(byAuditor.text, clean);
+  assert.deepEqual(byAuditor.diagnostics.adapter_trail.slice(0, 2), ['style_violation', 'repair_price_unrequested']);
+  const byReviewer = await run({ draft, currentText: 'Me explica como é o corte?', repairs, priceReport,
+    verdict: body => ({ ...okVerdict, style_violation: body.draft === draft, price_unrequested: body.draft === priced }) });
+  assert.equal(byReviewer.text, clean);
+});
+
 test('auditor de preço: pergunta curta ("Quanto custa?") vale como pedido do serviço em discussão (regressão Gemini real)', () => {
   const { auditPrompt } = require('./price_guard.cjs').createPriceGuard('tenant-x');
   assert.match(auditPrompt, /pergunta curta de preço sem nome de serviço/);
@@ -1636,7 +1677,7 @@ test('resposta com a tag de cancelar: "retirei" passa mesmo com o revisor reprov
 test('revisor de estilo: profissional não pedido e data em formato técnico também são reescritos', async () => {
   const result = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
   const system = JSON.stringify(result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão'))?.body?.system_instruction || '');
-  assert.match(system, /cita um profissional pelo nome sem a pessoa ter perguntado nem escolhido/);
+  assert.match(system, /citar um profissional pelo nome/);
   // Gemini real 06/12 (Arte Bronze): "Eu sou a Thaís" (persona do prompt) virou "Sou a nova assistente" na correção.
   assert.match(system, /apresentar-se com o nome que salon_rules dá à própria atendente não é citar profissional/);
   assert.match(system, /data em formato técnico/);
@@ -1983,6 +2024,46 @@ test('revisor de estilo com addressing feminine: a reescrita pede tratamento no 
   const guidance = result.generations.at(-1).map(p => p.text).join(' ');
   assert.ok(guidance.includes('tratando a pessoa no feminino'));
   assert.ok(!guidance.includes('sem flexão de gênero'));
+});
+
+// 24/12/2026: o prompt do Rharo manda apresentar-se "do Studio Rharo" e indicar a profissional; Arte Bronze e Rharo proíbem
+// apelidos que o código dava como corretos. A regra é só do prompt: o código manda conferir o rascunho contra ele.
+test('revisor de estilo: boas-vindas, nome do negócio, profissional e apelidos seguem só as regras do salão', async () => {
+  const welcome = 'Oi, seja bem-vinda! Como posso te ajudar?';
+  const verdict = body => ({ ...okVerdict, style_violation: body.draft === welcome });
+  for (const feminine of [false, true]) {
+    const result = await run({ draft: welcome, verdict, repairs: ['Oi! Como posso te ajudar?'], feminine });
+    const system = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;
+    const rule = system.slice(system.indexOf('Em style_violation'), system.indexOf('Em shares_payment_or_contact'));
+    assert.match(rule, /contraria salon_rules ao dar boas-vindas, citar o nome do negócio \(business_name\), citar um profissional pelo nome ou usar apelido ou palavra; o que salon_rules não proíbem nessa resposta não é desvio/);
+    assert.doesNotMatch(rule, /querida|linda|maravilhosa/, 'a lista de apelidos é do prompt do salão');
+    const guidance = result.generations.at(-1).map(part => part.text).join(' ');
+    assert.match(guidance, /Reescreva seguindo as regras do salão sobre boas-vindas, nome do negócio, nome de profissional e palavras proibidas/);
+    assert.doesNotMatch(guidance, /nenhuma forma de “bem-vindo”/);
+  }
+});
+
+// Inventário de 24/12/2026: instruções do adaptador que contrariavam os prompts do ar.
+test('contexto e reescritas do adaptador não contrariam o prompt do salão', async () => {
+  const passed = await run({ draft: 'Posso ajudar?', verdict: okVerdict });
+  const context = passed.generations[0].map(part => part.text).join('\n');
+  // Arte Bronze: pergunta geral de preço tem resposta própria, e preço cadastrado nunca fica para a equipe.
+  assert.match(context, /Em pergunta de preço que combina com mais de um serviço do catálogo, siga as instruções do salão; se elas não tratarem disso, pergunte qual deles/);
+  assert.doesNotMatch(context, /diga que a equipe confirma o valor/);
+  const guidanceFor = async field => {
+    const bad = 'Rascunho reprovado.';
+    const result = await run({ draft: bad, verdict: body => ({ ...okVerdict, [field]: body.draft === bad }) });
+    return result.generations.at(-1).at(-1).text;
+  };
+  // Os prompts só deixam falar da confirmação logo depois do dia e da hora.
+  const availability = await guidanceFor('claims_availability');
+  assert.match(availability, /não diga que há vaga/);
+  assert.doesNotMatch(availability, /diga que a equipe confirma o encaixe/);
+  // Arte Bronze e Rharo cobram sinal: "não há nada a pagar" era falso ali.
+  const payment = await guidanceFor('shares_payment_or_contact');
+  assert.match(payment, /Não informe nenhum desses dados/);
+  assert.match(payment, /responda o que as regras do salão dizem sobre pagamento e sinal/);
+  assert.doesNotMatch(payment, /nada a pagar/);
 });
 
 test('perfil: addressing aceita só feminine e só é embutido quando presente', () => {
@@ -2545,7 +2626,7 @@ test('sem falta registrada, o redator sabe disso e o revisor recebe a lista de f
 test('preço de outro serviço no lugar do que a pessoa pediu conta como preço não pedido no redator, no revisor e no reparo', async () => {
   const swapped = 'O realinhamento capilar custa a partir de R$ 140,00.';
   const result = await run({ currentText: 'Quanto custa o botox capilar?', priceRequestQuote: 'Quanto custa o botox capilar?', draft: swapped,
-    verdict: body => ({ ...okVerdict, price_unrequested: body.draft === swapped }) });
+    verdict: body => ({ ...okVerdict, price_unrequested: body.draft === swapped, price_request_quote: 'Quanto custa o botox capilar?' }) });
   assert.equal(result.diagnostics.adapter_trail[0], 'price_unrequested');
   // No rascunho, a regra é do prompt do salão ("para serviço fora do catálogo, nunca cite o preço de outro").
   const reviewSystem = result.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body.system_instruction.parts[0].text;

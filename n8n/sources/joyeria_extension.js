@@ -1,5 +1,5 @@
 // NORIA EXT JOYERÍA — decisão comercial da venda consultiva (capability retail_v1).
-// Fonte canônica ISOLADA: ainda não é gerada nem publicada por scripts/build_noria_workflows.cjs.
+// Fonte canônica: scripts/build_noria_workflows.cjs projeta este arquivo no workflow da EXT.
 // Contrato: docs/operations/retail_pipeline_v1.md
 //
 // Papel: AUTORIZAR ou RECUSAR ações comerciais do turno. Só lê (GET) tenants, channels, tenant_settings,

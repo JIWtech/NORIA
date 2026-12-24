@@ -5,7 +5,7 @@
 // appointmentTagDetails, env e os auxiliares REST do Supabase.
 function parseAppointmentCreationTag(text) {
   const source = String(text || '').replace(/\[A[C\u00c7][A\u00c3]O\s*:/gi, '[ACAO:');
-  const match = source.match(new RegExp(String.raw`\[(?:A??O|ACAO)\s*:\s*(?:CRIAR_AGENDAMENTO|AGENDAMENTO_CONFIRMADO)([^\]]*)\]`, 'i'));
+  const match = source.match(new RegExp(String.raw`\[ACAO\s*:\s*(?:CRIAR_AGENDAMENTO|AGENDAMENTO_CONFIRMADO)([^\]]*)\]`, 'i'));
   if (!match) return null;
 
   const details = appointmentTagDetails(match[1]);

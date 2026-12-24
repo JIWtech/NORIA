@@ -100,7 +100,6 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
     if (Buffer.from(base64, 'base64').length > 5 * 1024 * 1024) throw new Error('audio_too_large');
     // Storage ownership belongs to the ingestion nodes. Audio processing never
     // uploads or rewrites its descriptor, so it cannot regress a stored file.
-    const payloadWithMedia = rawPayload;
     if (cached?.version === 'whatsapp_audio_v1' && cached.status === 'transcribed'
       && typeof cached.text === 'string' && cached.text.trim() && cached.text.length <= 6000) {
       turn.audio_transcriptions[item.event_id] = cached;

@@ -70,6 +70,11 @@ const ownership = [
     { adapter: /recibo|Quem confirma o registro/, prompt: /sem resumo|registre imediatamente|nunca atrasam o registro/ }],
   ['expediente no aviso de passagem', 'motor', /Ao encaminhar para humano com expediente fechado/,
     { prompt: /considerando o expediente/ }],
+  // 24/12/2026: o horário vem do cadastro. Os prompts só deixam de repeti-lo com as propostas 26 (Arte Bronze) e 34 (I&C Salon).
+  ['horário de funcionamento vem do cadastro', 'motor', /\$\{salonWeeklyHoursLines\(context\)\}/,
+    { adapter: /às 20h|9h–18h/ }],
+  ['boas-vindas e nome do salão', 'prompt', /não cite o nome do salão, “bem-vinda”, “bem-vindo”/,
+    { motor: /bem-vind|boas-vindas/, adapter: /bem-vind|boas-vindas/ }],
   ['tratamento neutro com exemplos', 'prompt', /Trate a pessoa de forma neutra até ela indicar o gênero: sem “querida”, “linda”, “tranquila”/,
     { adapter: /flexão de gênero|homem ou mulher/, motor: /\|\|\s*settings\.tone|\$\{settings\.tone/ }],
   ['dúvida avulsa encerra; coleta só a pedido', 'prompt', /Dúvida avulsa de serviço, preço ou endereço: responda e encerre\. Só colete dados ao pedirem para marcar/,

@@ -191,7 +191,8 @@ const SERVICES = [
   { external_id: 'escova', name: 'Escova', category: 'Cabelo', description: 'Escova', price: 40, billing_unit: 'sessao', estimated_hours: 0.5 },
 ];
 
-async function runTurn(file, { text, responses, history = [], settingsExtra = {} }) {
+// outbound: envios da IA nos últimos 30 minutos, com o raw_payload que cada caminho grava (resposta de turno, flyer, follow-up).
+async function runTurn(file, { text, responses, history = [], settingsExtra = {}, outbound = [] }) {
   const code = read(file);
   const execute = new AsyncFunction('$json', '$env', '$vars', '$getWorkflowStaticData', "const NORIA_NODE_PHASE = 'single';\n" + code);
   const calls = [], events = [];
@@ -233,6 +234,10 @@ async function runTurn(file, { text, responses, history = [], settingsExtra = {}
     if (table === 'channel_events') {
       if (method === 'PATCH' || method === 'POST') { events.push(body); return [{ id: 'out' }]; }
       if (u.searchParams.get('or') === '(ai_provider.is.null,ai_provider.neq.buffer)') return [...history];
+      if (u.searchParams.get('sender_type') === 'eq.assistant') {
+        const onlyReplies = u.searchParams.get('raw_payload->>grouped_message_ids') === 'not.is.null';
+        return outbound.filter(row => !onlyReplies || row.raw_payload.grouped_message_ids).slice(0, Number(u.searchParams.get('limit')));
+      }
       return [];
     }
     if (table === 'appointments') return [];
@@ -266,7 +271,8 @@ for (const [label, file] of Object.entries(SOURCES)) {
 // Salon: callGemini sem regras por palavra (saudação, catálogo, dicas de público/idade/frustração, classificação)
 // ======================================================================================================================
 test('[salon] saudação no meio da conversa: o motor entrega o texto do Gemini; a exigência está na instrução', async () => {
-  const history = [{ direction: 'outbound', sender_type: 'assistant', message_text: 'Oi! Como posso ajudar?', created_at: '2026-11-01T10:00:00Z' }];
+  // Data relativa: com data fixa a conversa envelhece, vira retomada e a saudação volta a ser permitida.
+  const history = [{ direction: 'outbound', sender_type: 'assistant', message_text: 'Oi! Como posso ajudar?', created_at: new Date(Date.now() - 6e5).toISOString() }];
   const run = await runTurn(SOURCES.salon, { text: 'quanto custa o corte?', history, responses: 'Oi, meu bem! O corte custa R$ 50.' });
   assert.equal(run.sentText, 'Oi, meu bem! O corte custa R$ 50.', 'sem corte por lista de saudações');
   assert.match(run.prompt, /não abra a resposta com saudação|nao abra a resposta com saudacao/i);
@@ -298,10 +304,112 @@ test('[salon] catálogo completo: a tag [CATALOGO_COMPLETO] do Gemini aciona a l
   assert.doesNotMatch(withPrices.sentText, /CATALOGO_COMPLETO_COM_PRECOS/);
 });
 
-test('[salon] código vivo sem as listas de palavras removidas', () => {
-  const code = read(SOURCES.salon);
-  for (const name of ['removeMidConversationGreeting', 'isBotFrustrationText', 'isRealServiceComplaintText', 'audienceSignals', 'explicitAgeFromText',
-    'wantsFullCatalogRequest', 'divaCatalogIntro', 'classify', 'sessionReferenceIntent']) {
-    assert.doesNotMatch(code, new RegExp('function ' + name + '\\('), name);
+test('código vivo sem as listas de palavras removidas', () => {
+  const words = ['isBotFrustrationText', 'isRealServiceComplaintText', 'audienceSignals', 'explicitAgeFromText',
+    'wantsFullCatalogRequest', 'divaCatalogIntro', 'classify', 'sessionReferenceIntent'];
+  for (const [label, names] of [['core', words], ['salon', ['removeMidConversationGreeting', ...words]]]) {
+    const code = read(SOURCES[label]);
+    for (const name of names) assert.doesNotMatch(code, new RegExp('function ' + name + '\\('), label + ': ' + name);
+  }
+});
+
+test('[salon] datas especiais entram em DATA/HORA OFICIAL; sem nenhuma na janela, o prompt é idêntico', async () => {
+  const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + offset * 864e5));
+  const schedule = { is_24h: true };
+  const prompt = async business_hours => (await runTurn(SOURCES.salon, { text: 'abre no feriado?', responses: 'Oi!', settingsExtra: { business_hours } }))
+    .prompt.replace(/Horario atual: \d\d:\d\d/, '');
+  const special = await prompt({ ...schedule, date_hours: { [day(3)]: { start: '09:00', end: '13:00' } }, holidays: [day(5).slice(5)] });
+  assert.match(special, new RegExp('prevalecem sobre o dia da semana\\): ' + day(3) + ' \\([^)]+\\): 09:00 às 13:00; ' + day(5) + ' \\([^)]+\\): fechado\\.'));
+  const plain = await prompt(schedule);
+  assert.doesNotMatch(plain, /prevalecem sobre o dia da semana/);
+  assert.equal(await prompt({ ...schedule, date_hours: { [day(40)]: { closed: true } } }), plain);
+});
+
+// ======================================================================================================================
+// Trava de laço nos dois motores (24/12/2026): o salão não tinha nenhuma; só respostas de turno contam
+// ======================================================================================================================
+const replies = count => Array.from({ length: count }, (_, i) => ({ id: 'r' + i, raw_payload: { grouped_message_ids: ['w' + i] } }));
+const flyers = count => Array.from({ length: count }, (_, i) => ({ id: 'f' + i, raw_payload: { flyer_id: 'tabela' } }));
+const followUps = count => Array.from({ length: count }, (_, i) => ({ id: 'u' + i, raw_payload: { follow_up: { job_id: 'j' + i } } }));
+const stopped = run => run.result.reason === 'conversation_loop_guard';
+
+test('[salon] trava de laço: 30 respostas em 30 minutos param a IA, avisam a equipe e nada vai para a pessoa', async () => {
+  const run = await runTurn(SOURCES.salon, { text: 'e agora?', responses: 'Oi!', outbound: replies(30) });
+  assert.equal(run.result.ok, true, JSON.stringify(run.result));
+  assert.ok(stopped(run));
+  assert.equal(run.generations, 0, 'nenhum token gasto');
+  assert.equal(run.sentText, '');
+  assert.ok(!run.calls.some(c => /evo\.test|magia_begin_turn_delivery/.test(c.url)), 'nenhuma tentativa de envio');
+  assert.ok(run.events.some(e => e.handoff === true && e.stage === 'Atendimento humano' && e.service === 'atendimento_humano'
+    && e.ai_provider === 'conversation_loop_guard'));
+  // Sem envio não há prova para encerrar como 'done' (magia_turn_terminal_evidence): o turno fica retido para a equipe.
+  assert.deepEqual(run.calls.filter(c => c.url.includes('magia_finish_turn')).map(c => c.body.p_outcome), ['review']);
+});
+
+for (const [label, file] of Object.entries(SOURCES)) {
+  test(`[${label}] trava de laço: 22 respostas seguem; flyers e mensagens automáticas não contam`, async () => {
+    for (const outbound of [replies(22), [...replies(22), ...flyers(20), ...followUps(5)]]) {
+      const run = await runTurn(file, { text: 'e o horário?', responses: 'Pode ser sim!', outbound });
+      assert.ok(!stopped(run));
+      assert.equal(run.sentText, 'Pode ser sim!');
+    }
+  });
+
+  test(`[${label}] trava de laço: contato que repete o mesmo texto para em 10 respostas; sem repetição, segue`, async () => {
+    const menu = 'Escolha uma opção: 1- Segunda via 2- Falar com atendente';
+    const at = i => new Date(Date.now() - (20 - i) * 60000).toISOString();
+    const bot = Array.from({ length: 7 }, (_, i) => ({ id: 'h' + i, direction: 'inbound', sender_type: 'contact', message_text: menu, created_at: at(i) }));
+    const person = bot.map((row, i) => ({ ...row, message_text: 'Pergunta diferente sobre o atendimento número ' + i }));
+    assert.ok(stopped(await runTurn(file, { text: menu, responses: 'Oi!', history: bot, outbound: replies(10) })));
+    assert.ok(!stopped(await runTurn(file, { text: menu, responses: 'Oi!', history: person, outbound: replies(10) })));
+  });
+}
+
+// ======================================================================================================================
+// CORE, caminho em texto livre (tenant noria): o motor não acrescenta política que o tenant não tem (auditoria de 24/12/2026)
+// ======================================================================================================================
+const REQUEST = { mode: 'operator_confirmation', received_template: 'Anotei, {nome}: {servicos}, {data}, às {hora}.', confirmation_template: 'Confirmado.', slot_rejected_template: 'Indisponível.' };
+
+test('[core] tenant sem agendamento: o prompt não traz agendamento, sinal, público, idade nem ordem para não chamar a equipe', async () => {
+  const run = await runTurn(SOURCES.core, { text: 'sou homem, tenho 15 anos e quero marcar uma reunião', responses: 'Vou passar para a equipe. [HUMANO_SOLICITADO]' });
+  assert.equal(run.result.ok, true, JSON.stringify(run.result));
+  assert.doesNotMatch(run.prompt, /CRIAR_AGENDAMENTO|pending_payment|SINAL PAGO|sinal\/pagamento/i);
+  assert.doesNotMatch(run.prompt, /Homem querendo|Menor explicitamente|Idade explicita|para outra pessoa\/mulher|Frustracao apenas|Classificacao atual|Etapa sugerida/i);
+  assert.doesNotMatch(run.prompt, /sem chamar humano|não diga que precisa confirmar com a equipe|Use humano apenas/i);
+  assert.match(run.prompt, /não registra agendamento/i);
+  assert.ok(run.events.some(e => e.handoff === true), 'o pedido da pessoa segue para a equipe pela tag do Gemini');
+});
+
+test('[core] tom e condução vêm só do prompt do tenant; o motor fica com interpretação e fatos', async () => {
+  const run = await runTurn(SOURCES.core, { text: 'fala tu', responses: 'Olá! Como posso ajudar?' });
+  assert.doesNotMatch(run.prompt, /coé|qual a boa|respostas secas|com personalidade|UMA pergunta por mensagem/i);
+  assert.match(run.prompt, /INTERPRETAÇÃO SEMÂNTICA/);
+  assert.match(run.prompt, /Nunca invente benefício/);
+  assert.match(run.prompt, /não repita informações já fornecidas/);
+});
+
+test('[core] tenant com pedido confirmado pela equipe: o protocolo do pedido continua no prompt, sem sinal', async () => {
+  const run = await runTurn(SOURCES.core, { text: 'quero marcar corte', responses: 'Qual dia?', settingsExtra: { appointment_request: REQUEST } });
+  assert.match(run.prompt, /CRIAR_AGENDAMENTO\|nome=NOME\|servicos=SERVICO 1;SERVICO 2/);
+  assert.match(run.prompt, /use somente nomes exatos desta lista do catálogo[^\n]*Corte; Escova/);
+  assert.doesNotMatch(run.prompt, /pending_payment|SINAL PAGO|\ba cliente\b/i);
+});
+
+test('[core] tag de criação sem agendamento ligado: nada é gravado nem prometido, e a equipe assume', async () => {
+  const date = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+  const run = await runTurn(SOURCES.core, { text: 'quero marcar corte, Ana Souza', history: [],
+    responses: `Prontinho, marcado! [ACAO: CRIAR_AGENDAMENTO|nome=Ana Souza|servico=Corte|data=${date}|hora=10:00|duracao=120|status=pending_payment]` });
+  assert.equal(run.result.ok, true, JSON.stringify(run.result));
+  assert.ok(!run.calls.some(c => c.method === 'POST' && /\/appointments$/.test(new URL(c.url).pathname)), 'nenhum agendamento gravado');
+  assert.doesNotMatch(run.sentText, /sinal|marcado|agendamento/i);
+  assert.ok(run.sentText.trim());
+  assert.ok(run.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'));
+});
+
+test('[core] palavra solta não dispara catálogo pronto: quem responde é o Gemini', async () => {
+  for (const text of ['Trabalho com serviços de limpeza, somos 12 no comercial', 'Sou da Regatas Sul, o que vocês fazem?', 'obrigada, amiga']) {
+    const run = await runTurn(SOURCES.core, { text, responses: 'Entendi! Qual é o seu cargo?' });
+    assert.equal(run.generations, 1, text);
+    assert.equal(run.sentText, 'Entendi! Qual é o seu cargo?', text);
   }
 });

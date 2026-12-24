@@ -3,7 +3,6 @@ function env(name, fallback = '') {
 }
 function normalize(value) { return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 function hasAny(value, values) { return values.some((item) => value.includes(item)); }
-function todayKey() { return new Date().toISOString().slice(0, 10); }
 function settingsObject(row) { return row?.settings && typeof row.settings === 'object' ? row.settings : {}; }
 function objectValue(value) {
   if (!value) return {};

@@ -394,14 +394,17 @@ test('modelo com variável desconhecida não sai para a cliente', async () => {
   assert.doesNotMatch(r.sentText, /\{apelido\}/);
 });
 
-test('modo desligado: as tags novas não têm efeito e a criação segue como antes', async () => {
+// 24/12/2026: antes, a tag gravava um agendamento pending_payment mesmo no tenant que não agenda. Agora nada é gravado e
+// a equipe assume, porque o texto da IA pode ter prometido um horário.
+test('modo desligado: nenhuma tag de agendamento tem efeito e a equipe assume a criação', async () => {
   const update = await run({ request: null, response: 'Ok [ACAO: CANCELAR_PEDIDO]' });
   assert.equal(update.rpc.length, 0);
   assert.doesNotMatch(update.sentText, /\[ACAO/);
   const created = await run({ request: null, response: 'Ok [ACAO: CRIAR_AGENDAMENTO|nome=Maria Silva|servico=Corte|data=2099-09-29|hora=10:00]' });
   assert.equal(created.rpc.length, 0);
-  assert.equal(created.posted.length, 1);
-  assert.equal(created.posted[0].status, 'pending_payment');
+  assert.equal(created.posted.length, 0);
+  assert.ok(created.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'));
+  assert.doesNotMatch(created.sentText, /^Ok/);
   assert.doesNotMatch(created.prompt, /pedido_pendente/);
 });
 
@@ -437,11 +440,10 @@ test('no modo de pedido, o Gemini aprende o formato do pré-agendamento, sem sin
   assert.doesNotMatch(r.prompt, /status=pending_payment/);
 });
 
-test('sem o modo de pedido, a instrução de agendamento continua a de antes', async () => {
+test('sem o modo de pedido, o Gemini não aprende tag de agendamento nem sinal', async () => {
   const r = await run({ request: null, response: 'Qual horário você prefere?' });
-  assert.match(r.prompt, /pendente do sinal/);
-  assert.match(r.prompt, /status=pending_payment/);
-  assert.doesNotMatch(r.prompt, /status=pending_confirmation/);
+  assert.match(r.prompt, /não registra agendamento nesta conversa/);
+  assert.doesNotMatch(r.prompt, /CRIAR_AGENDAMENTO|pendente do sinal|status=pending_payment|status=pending_confirmation/);
 });
 
 // 09/11/2026 (I&C): a IA marcou o serviço com outro nome ("Corte cabelo" em vez de "Corte"); o pedido só aceita o nome

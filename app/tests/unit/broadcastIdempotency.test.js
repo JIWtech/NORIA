@@ -11,7 +11,6 @@ import {
 } from '../../src/services/broadcasts/broadcastStateMachine.js';
 
 import { createBroadcastOperations as createScopedBroadcastOperations } from '../../src/services/broadcasts/broadcastOperations.js';
-import { executeBroadcastCampaign } from '../../src/services/broadcasts/broadcastWorker.js';
 
 const createBroadcastOperations = (options) => createScopedBroadcastOperations({ ...options, getTenantSlug: () => 'nubia' });
 
@@ -149,36 +148,19 @@ test('1. Evolution aceita mensagem, mas conexão/resposta cai -> marcado como un
     currentUserId: async () => 'user-1',
   });
 
-  // Simula timeout ou perda de socket APÓS envio ao provedor
-  const mockSendCommand = async () => {
-    throw new Error('fetch failed: Gateway Timeout (504)');
-  };
-
-  await executeBroadcastCampaign({
-    campaignId: 'camp-1',
-    tenantSlug: 'nubia',
-    messageText: 'Olá',
-    sendCommand: mockSendCommand,
-    operations: ops,
-    delayMs: 0,
-  });
+  // Timeout ou perda de socket APÓS envio ao provedor
+  const [claimed] = await ops.claimBroadcastBatch('camp-1', 'lease-1', 10, 60);
+  await ops.markRecipientSending(claimed.id, 'lease-1');
+  const outcome = classifySendOutcome(new Error('fetch failed: Gateway Timeout (504)'), null);
+  await ops.recordRecipientResult(claimed.id, 'lease-1', outcome);
 
   const rec = db.store.broadcast_campaign_recipients[0];
   assert.equal(rec.status, RECIPIENT_STATUS.UNKNOWN, 'Status DEVE ser unknown quando o resultado externo é incerto');
   assert.match(rec.error, /Gateway Timeout/, 'Erro deve refletir timeout');
 
   // Tentativa de retomada posterior:
-  let secondDispatchAttempted = false;
-  await executeBroadcastCampaign({
-    campaignId: 'camp-1',
-    tenantSlug: 'nubia',
-    messageText: 'Olá',
-    sendCommand: async () => { secondDispatchAttempted = true; },
-    operations: ops,
-    delayMs: 0,
-  });
-
-  assert.equal(secondDispatchAttempted, false, 'Destinatário em estado unknown JAMAIS é reenviado automaticamente na retomada');
+  await ops.recoverStaleLeases('camp-1');
+  assert.deepEqual(await ops.claimBroadcastBatch('camp-1', 'lease-2', 10, 60), [], 'Destinatário em estado unknown JAMAIS é reenviado automaticamente na retomada');
 });
 
 test('2. n8n recebe solicitação, mas resposta cai -> classificação unknown impede reenvio cego', () => {
@@ -234,7 +216,7 @@ test('4. Duas abas/workers tentam retomar a mesma campanha -> aquisição atômi
   assert.equal(overlap, false, 'Não pode haver destinatário reservado simultaneamente por dois workers');
 });
 
-test('5. Dois operadores disparam concorrentemente -> cada destinatário é processado exatamente uma vez', async () => {
+test('5. Dois operadores reservam ao mesmo tempo -> cada destinatário é reservado exatamente uma vez', async () => {
   const db = createMockSupabase({
     broadcast_campaigns: [{ id: 'camp-duo', status: 'sending', total_recipients: 3 }],
     broadcast_campaign_recipients: [
@@ -250,21 +232,13 @@ test('5. Dois operadores disparam concorrentemente -> cada destinatário é proc
     currentUserId: async () => 'user-1',
   });
 
-  const dispatched = [];
-  const sendFn = async (cmd, payload) => {
-    dispatched.push(payload.external_conversation_id);
-    return { ok: true, external_message_id: `msg-${payload.external_conversation_id}` };
-  };
-
-  // Ambos os operadores executam simultaneamente
-  await Promise.all([
-    executeBroadcastCampaign({ campaignId: 'camp-duo', tenantSlug: 'nubia', sendCommand: sendFn, operations: ops, delayMs: 0, batchSize: 2 }),
-    executeBroadcastCampaign({ campaignId: 'camp-duo', tenantSlug: 'nubia', sendCommand: sendFn, operations: ops, delayMs: 0, batchSize: 2 }),
+  const batches = await Promise.all([
+    ops.claimBroadcastBatch('camp-duo', 'lease-a', 3, 60),
+    ops.claimBroadcastBatch('camp-duo', 'lease-b', 3, 60),
   ]);
 
-  // Contagem estrita de envios
-  assert.equal(dispatched.length, 3, 'Total de disparos deve ser estritamente igual ao número de destinatários');
-  assert.deepEqual(dispatched.sort(), ['55111', '55112', '55113'], 'Nenhum contato deve ser duplicado');
+  const reserved = batches.flat().map((r) => r.external_conversation_id);
+  assert.deepEqual(reserved.sort(), ['55111', '55112', '55113'], 'Nenhum contato deve ser reservado duas vezes');
 });
 
 test('6. Worker sofre timeout durante o envio -> lease expirada na fase sending vira unknown, NUNCA queued', async () => {
@@ -322,19 +296,11 @@ test('7. Worker reinicia no meio da campanha -> preserva sent e unknown, process
     currentUserId: async () => 'user-1',
   });
 
-  const dispatches = [];
-  await executeBroadcastCampaign({
-    campaignId: 'camp-restart',
-    tenantSlug: 'nubia',
-    sendCommand: async (cmd, p) => {
-      dispatches.push(p.external_conversation_id);
-      return { ok: true, external_message_id: 'new-msg' };
-    },
-    operations: ops,
-    delayMs: 0,
-  });
+  await ops.recoverStaleLeases('camp-restart');
+  const batch = await ops.claimBroadcastBatch('camp-restart', 'lease-novo', 10, 60);
+  assert.deepEqual(batch.map((r) => r.external_conversation_id), ['333'], 'Apenas o destinatário queued deve ser reservado');
+  await ops.recordRecipientResult('r-pending', 'lease-novo', { status: RECIPIENT_STATUS.SENT, externalMessageId: 'new-msg' });
 
-  assert.deepEqual(dispatches, ['333'], 'Apenas o destinatário queued deve ser disparado');
   assert.equal(db.store.broadcast_campaign_recipients.find(r => r.id === 'r-sent').status, 'sent');
   assert.equal(db.store.broadcast_campaign_recipients.find(r => r.id === 'r-unk').status, 'unknown');
   assert.equal(db.store.broadcast_campaign_recipients.find(r => r.id === 'r-pending').status, 'sent');

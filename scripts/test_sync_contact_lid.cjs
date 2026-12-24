@@ -27,6 +27,13 @@ test('@lid sem telefone não grava o identificador como phone', async () => {
   for (const write of contactWrites) assert.ok(!write.body || !write.body.phone, JSON.stringify(write.body));
 });
 
+test('nome da própria empresa não é gravado no contato', async () => {
+  const jid = { remoteJid: '5511999990000@s.whatsapp.net' };
+  const names = async contactName => JSON.stringify(await sync({ ...base, ...jid, tenant_slug: 'clinica_nubia_oficial', contactName }));
+  for (const name of ['NB Bronze', 'NB Bronze Núbia']) assert.ok(!(await names(name)).includes(name), name);
+  assert.ok((await names('Núbia Souza')).includes('Núbia Souza'));
+});
+
 test('JID normal continua gravando o telefone', async () => {
   const writes = await sync({ ...base, remoteJid: '5511999990000@s.whatsapp.net' });
   assert.ok(writes.some(w => w.table === 'contacts' && w.body && w.body.phone === '5511999990000'), JSON.stringify(writes));

@@ -328,7 +328,6 @@ test('pipeline 28: preparation uses n8n prepareBinaryData and never Storage fetc
 test('pipeline 29: core no longer owns a Storage uploader or global fetch', () => {
   const core = fs.readFileSync(corePath, 'utf8');
   assert.doesNotMatch(core, /globalThis\.fetch|uploadSupabaseBinary|persistTurnWhatsAppMedia/);
-  assert.doesNotMatch(fs.readFileSync(path.join(root, 'n8n/code/whatsapp_core_runtime.js'), 'utf8'), /persistTurnWhatsAppMedia/);
 });
 
 test('pipeline 30: finalizer verifies storage only after the binary HTTP response', () => {

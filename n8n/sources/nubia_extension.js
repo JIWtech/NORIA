@@ -1,6 +1,6 @@
 // NORIA EXT Núbia (NB Bronze) — decisão comercial v2.
-// Fonte canônica ISOLADA: ainda não é gerada nem publicada por scripts/build_noria_workflows.cjs
-// e não substitui a EXT v1 (nb_bronze_v1, contrato 1.0). Contrato: docs/architecture/nubia_ext_v2_contract.md
+// Fonte canônica da EXT em uso, gerada por scripts/build_noria_workflows.cjs. A EXT v1 (nb_bronze_v1, contrato 1.0) fica só para a
+// reversão por settings.noria_turn_pipeline. Contrato: docs/architecture/nubia_ext_v2_contract.md
 //
 // Papel: AUTORIZAR ou RECUSAR decisões comerciais. Só lê (GET) tenants, tenant_settings, channels,
 // tenant_service_catalog e follow_up_policies. Não escreve no Supabase, não envia mensagens, não reserva,
@@ -313,15 +313,19 @@ function validateSemantic(raw) {
   const humanRaw = isObj(raw.human) ? raw.human : {};
   const humanRequested = humanRaw.requested === true;
   const humanEvidence = humanRequested ? evidence(humanRaw.evidence_ids, 'HUMAN', { current: true }) : [];
-  const previousRaw = raw.previous_service;
-  if (previousRaw !== undefined && (!isObj(previousRaw) || typeof previousRaw.declared !== 'boolean')) errors.push('INVALID_PREVIOUS_SERVICE');
-  const previousDeclared = isObj(previousRaw) && previousRaw.declared === true;
-  const previousEvidence = previousDeclared ? evidence(previousRaw.evidence_ids, 'PREVIOUS_SERVICE', { current: true }) : [];
-  if (previousEvidence.some(id => !currentIds.has(id))) errors.push('EVIDENCE_NOT_CURRENT_PREVIOUS_SERVICE');
-  const groupRaw = raw.group_booking;
-  if (groupRaw !== undefined && (!isObj(groupRaw) || typeof groupRaw.declared !== 'boolean')) errors.push('INVALID_GROUP_BOOKING');
-  const groupDeclared = isObj(groupRaw) && groupRaw.declared === true;
-  const groupEvidence = groupDeclared ? evidence(groupRaw.evidence_ids, 'GROUP_BOOKING', { current: true }) : [];
+  // Declaração opcional sem prova na mensagem atual (o modelo repete o que leu antes na sessão) é descartada, sem recusar o resto do
+  // turno. Evidência inventada continua recusando o contrato.
+  const ignoredDeclarations = [];
+  const currentDeclaration = (declaration, label) => {
+    if (declaration !== undefined && (!isObj(declaration) || typeof declaration.declared !== 'boolean')) errors.push('INVALID_' + label);
+    if (!isObj(declaration) || declaration.declared !== true) return { declared: false, evidence_ids: [] };
+    const ids = evidence(declaration.evidence_ids, label, { required: false });
+    if (ids.some(id => currentIds.has(id))) return { declared: true, evidence_ids: ids };
+    ignoredDeclarations.push(label + '_WITHOUT_CURRENT_EVIDENCE_IGNORED');
+    return { declared: false, evidence_ids: [] };
+  };
+  const previousService = currentDeclaration(raw.previous_service, 'PREVIOUS_SERVICE');
+  const groupBooking = currentDeclaration(raw.group_booking, 'GROUP_BOOKING');
   const convRaw = isObj(raw.conversation) ? raw.conversation : null;
   if (!convRaw || typeof convRaw.topic_change !== 'boolean' || typeof convRaw.requires_clarification !== 'boolean') errors.push('INVALID_CONVERSATION');
   const correctionRaw = isObj(convRaw?.intent_correction) ? convRaw.intent_correction : { corrects_previous: false };
@@ -343,8 +347,8 @@ function validateSemantic(raw) {
   return { valid: !uniqueErrors.length, errors: uniqueErrors, v: uniqueErrors.length ? null : {
     primary_intent: primary, intents, confidence, evidence_ids: intentEvidence, services: refs, info_requests: infoRequests, slots,
     payment_declared: paymentDeclared, payment_evidence_ids: paymentEvidence, human_requested: humanRequested, human_evidence_ids: humanEvidence,
-    previous_service_declared: previousDeclared, previous_service_evidence_ids: previousEvidence,
-    group_booking_declared: groupDeclared, group_booking_evidence_ids: groupEvidence,
+    previous_service_declared: previousService.declared, previous_service_evidence_ids: previousService.evidence_ids,
+    group_booking_declared: groupBooking.declared, group_booking_evidence_ids: groupBooking.evidence_ids, ignored_declarations: ignoredDeclarations,
     topic_change: convRaw.topic_change, requires_clarification: convRaw.requires_clarification, intent_correction: correction,
     disposition, disposition_evidence_ids: dispositionEvidence, ambiguities, unproven_service_refs: unprovenServiceRefs,
   } };
@@ -376,6 +380,7 @@ function fullCatalogBlocks() {
   const offerable = [...services.values()].filter(s => s.active && s.price !== null).map(s => s.id);
   return offerable.length ? minimalBlocks(offerable) : [];
 }
+const fullCatalogKey = () => { const blocks = fullCatalogBlocks(); return blocks.length === 1 ? blocks[0].key : null; };
 function resolveBlocks(topic, serviceIds) {
   const picked = [], notes = [];
   // applies_to_service_ids: the services this block was authorised FOR in this decision (lets the auditor tie preparation to the procedure).
@@ -389,14 +394,16 @@ function resolveBlocks(topic, serviceIds) {
   if (topic === 'presentation' || topic === 'price' || (topic === 'general_info' && !serviceIds.length)) {
     const wanted = serviceIds.length ? serviceIds : [...services.values()].filter(s => s.active && s.price !== null).map(s => s.id);
     const candidates = wanted.length ? minimalBlocks(wanted) : [];
-    if (candidates.length === 1) add(candidates[0], topic, serviceIds);
-    else if (candidates.length > 1) notes.push('AMBIGUOUS_APPROVED_BLOCK');
-    else if (serviceIds.length > 1) {
-      const individual = serviceIds.map(id => minimalBlocks([id]));
-      const uniqueKeys = uniq(individual.filter(blocks => blocks.length === 1).map(blocks => blocks[0].key));
-      if (individual.every(blocks => blocks.length === 1) && uniqueKeys.length <= 3) individual.forEach((blocks, index) => add(blocks[0], topic, [serviceIds[index]]));
-      else notes.push(individual.some(blocks => blocks.length > 1) ? 'AMBIGUOUS_APPROVED_BLOCK' : 'NO_APPROVED_BLOCK_FOR_SERVICES');
-    } else notes.push(serviceIds.length ? 'NO_APPROVED_BLOCK_FOR_SERVICES' : 'SERVICE_REQUIRED');
+    const individual = serviceIds.length > 1 ? serviceIds.map(id => minimalBlocks([id])) : [];
+    const individualKeys = uniq(individual.flatMap(blocks => blocks.map(block => block.key)));
+    const individualFits = individual.length > 0 && individual.every(blocks => blocks.length === 1) && individualKeys.length <= 3;
+    // Menu completo para poucos serviços citados traz o que a cliente não pediu: as fichas de cada um respondem melhor.
+    const menuKey = fullCatalogKey();
+    const menuExceedsRequest = candidates.length === 1 && candidates[0].key === menuKey && candidates[0].service_ids.length > wanted.length;
+    if (individualFits && (!candidates.length || (menuExceedsRequest && !individualKeys.includes(menuKey)))) individual.forEach(([block], index) => add(block, topic, [serviceIds[index]]));
+    else if (candidates.length === 1) add(candidates[0], topic, serviceIds);
+    else if (candidates.length > 1 || individual.some(blocks => blocks.length > 1)) notes.push('AMBIGUOUS_APPROVED_BLOCK');
+    else notes.push(serviceIds.length ? 'NO_APPROVED_BLOCK_FOR_SERVICES' : 'SERVICE_REQUIRED');
   } else if (topic === 'catalog') {
     const candidates = fullCatalogBlocks();
     if (candidates.length === 1) add(candidates[0], 'catalog'); else notes.push(candidates.length ? 'AMBIGUOUS_APPROVED_BLOCK' : 'NO_CURRENT_CATALOG_BLOCK');
@@ -446,7 +453,7 @@ if (!semantic.valid && commandMessages.length) {
   const ids = commandMessages.map(m => m.id);
   semantic = { valid: true, errors: [], via_configured_command: true, v: { primary_intent: 'payment_report', intents: ['payment_report'], confidence: 'high', evidence_ids: ids, services: [], info_requests: [],
     slots: { unit_id: '', date: '', time: '', customer_name: '', evidence_ids: [], name_evidence_ids: [] }, payment_declared: true, payment_evidence_ids: ids, human_requested: false, human_evidence_ids: [],
-    topic_change: false, requires_clarification: false, intent_correction: { corrects_previous: false, evidence_ids: [] }, disposition: 'active', disposition_evidence_ids: [], ambiguities: [] } };
+    ignored_declarations: [], topic_change: false, requires_clarification: false, intent_correction: { corrects_previous: false, evidence_ids: [] }, disposition: 'active', disposition_evidence_ids: [], ambiguities: [] } };
 }
 const decision = {
   contract: DECISION_CONTRACT, status: 'ok', provenance: PROVENANCE, noria_contract_version: CONTRACT_VERSION,
@@ -469,12 +476,15 @@ const decision = {
     policy: { enabled: Boolean(followUpPolicy), step_keys: followUpPolicy ? asStrings((followUpPolicy.steps || []).map(s => s?.key)) : [], source: 'follow_up_policies' } },
 };
 const A = decision.actions;
-A.create_reservation.audience_policy = audiencePolicy;
 const addFact = (fact_id, value, source) => { if (!decision.facts.some(f => f.fact_id === fact_id)) decision.facts.push({ fact_id, value: String(value), source }); };
+// Estados técnicos que viram fato: a redação cita o fato e a auditoria compara o valor com o texto em português. Rótulo de estado,
+// não frase para a cliente; valor desconhecido passa como o tenant escreveu. Services e actions continuam com o valor técnico.
+const STATE_LABELS = { ai: 'agendamento por este atendimento', human: 'agendamento com a equipe', none: 'sem agendamento', confirm_with_team: 'a confirmar com a equipe', female: 'público feminino' };
+const stateLabel = value => Object.prototype.hasOwnProperty.call(STATE_LABELS, value) ? STATE_LABELS[value] : value;
 // Fatos de público (política do tenant): emitidos apenas quando o turno trata de elegibilidade/público ou quando há bloqueio de público.
 const addAudienceFacts = () => {
   if (!audiencePolicy) return;
-  addFact('audience.exclusive_to', audiencePolicy.exclusive_to, 'business_facts.audience');
+  addFact('audience.exclusive_to', stateLabel(audiencePolicy.exclusive_to), 'business_facts.audience');
   if (audiencePolicy.policy.trim()) addFact('audience.policy', audiencePolicy.policy.trim(), 'business_facts.audience');
 };
 const finish = status => {
@@ -491,6 +501,7 @@ if (!semantic.valid) {
 }
 const v = semantic.v;
 if (v.unproven_service_refs) decision.reason_codes.push('SERVICE_WITHOUT_EVIDENCE_IGNORED');
+decision.reason_codes.push(...v.ignored_declarations);
 decision.evidence_used.push(...v.evidence_ids);
 if (v.previous_service_declared) {
   A.handoff = { required: true, reason: 'PREVIOUS_SERVICE_CUSTOMER', auto_assign: true };
@@ -533,14 +544,15 @@ function addGuidanceHomeService(id) {
   for (const { group } of guidanceGroupsFor(id)) {
     if (!isObj(group.home_service)) continue;
     for (const [field, value] of Object.entries(group.home_service)) {
-      if (['boolean', 'string'].includes(typeof value) && String(value).trim() && field !== 'source') addFact('service.' + id + '.home_service.' + field, value, 'business_facts.service_guidance');
+      if (['boolean', 'string'].includes(typeof value) && String(value).trim() && field !== 'source') addFact('service.' + id + '.home_service.' + field, stateLabel(value), 'business_facts.service_guidance');
     }
   }
 }
-// Orientações por modalidade vindas de business_facts.service_guidance + catálogo ativo (usado quando não há bloco único aprovado).
-function addGuidanceFactsForGroups(topic, targetServiceIds = []) {
-  if (!['what_to_bring', 'preparation'].includes(topic)) return;
-  const listField = topic === 'what_to_bring' ? 'bring' : 'before';
+// Orientações por modalidade vindas de business_facts.service_guidance + catálogo ativo. O que levar e o preparo entram quando não há
+// bloco único aprovado; as respostas do tenant (answers), em toda pergunta sobre o serviço, porque o bloco pode não tratar do ponto.
+const GUIDANCE_LIST_FIELD = { what_to_bring: 'bring', preparation: 'before' };
+const GUIDANCE_ANSWER_TOPICS = ['presentation', 'general_info', 'preparation', 'what_to_bring'];
+function addGuidanceFactsForGroups(listField, targetServiceIds = []) {
   for (const [groupId, group] of Object.entries(guidance)) {
     if (!isObj(group) || !Array.isArray(group.services)) continue;
     if (targetServiceIds.length && !group.services.some(id => targetServiceIds.includes(id))) continue;
@@ -571,7 +583,7 @@ for (const id of refIds) {
     else addGuidanceDurations(id);
   } else decision.reason_codes.push(service.active ? 'SERVICE_WITHOUT_AUTHORIZED_PRICE' : 'SERVICE_INACTIVE');
   addGuidanceHomeService(id);
-  addFact('service.' + id + '.schedulable_by', policy.schedulable_by, 'settings.appointment_scheduling+business_facts.service_guidance');
+  addFact('service.' + id + '.schedulable_by', stateLabel(policy.schedulable_by), 'settings.appointment_scheduling+business_facts.service_guidance');
 }
 for (const item of v.ambiguities) {
   const candidates = item.candidate_service_ids.filter(id => services.get(id)?.active).map(id => ({ service_id: id, name: services.get(id).name }));
@@ -584,7 +596,6 @@ const informational = v.intents.some(i => ['info_inquiry', 'comparison'].include
 // Resumo de preço: os serviços entram como fatos (nome e preço do catálogo vivo) e o menu completo fica como oferta. Só é aplicado
 // depois de todos os pedidos do turno: se o menu completo já vai na resposta (pedido da lista ou de informações), ele basta.
 const priceOverviewRequests = [];
-const fullCatalogKey = () => { const blocks = approvedUsable ? fullCatalogBlocks() : []; return blocks.length === 1 ? blocks[0].key : null; };
 function queuePriceOverview(request, serviceIds) {
   priceOverviewRequests.push(...serviceIds);
   A.present_information.topics.push(request.topic);
@@ -601,6 +612,8 @@ function applyPriceOverview() {
   if (menuKey) addFact('price_overview.full_catalog_available', true, 'approved_messages.blocks');
   decision.reason_codes.push('PRICE_OVERVIEW');
 }
+const RULES_TOPICS = ['payment_terms', 'booking_rules'];
+let rulesRequested = false;
 if (informational) {
   const serviceAmbiguityOnly = v.confidence !== 'low' && v.ambiguities.length > 0 && v.ambiguities.every(item => item.kind === 'service');
   for (const request of v.info_requests) {
@@ -654,32 +667,27 @@ if (informational) {
       addAudienceFacts();
     } else if (request.topic === 'location') {
       for (const row of Array.isArray(facts.locations) ? facts.locations : []) if (row?.verified === true && row.id) for (const field of ['address', 'name', 'city']) if (typeof row[field] === 'string' && row[field].trim()) addFact('location.' + row.id + '.' + field, row[field].trim(), 'business_facts.locations');
-    } else if (request.topic === 'payment_terms') {
-      if (paymentEnabled && depositPercentage !== null) addFact('payment.deposit_percentage', depositPercentage, 'settings.payment');
-      if (paymentEnabled && payment.pix_key && payment.pix_holder) {
-        for (const field of ['pix_key', 'pix_holder', 'pix_institution']) if (typeof payment[field] === 'string' && payment[field].trim()) addFact('payment.' + field, payment[field].trim(), 'settings.payment');
-        if (paymentTrigger) addFact('payment.signal_trigger', paymentTrigger, 'settings.appointment_payment_trigger');
+    } else if (RULES_TOPICS.includes(request.topic)) {
+      const { picked } = resolveBlocks(request.topic, usable);
+      for (const block of picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
+      if (request.topic === 'payment_terms' && paymentEnabled && payment.pix_key && payment.pix_holder) {
+        const inBlock = value => picked.some(block => approved.blocks[block.key].text.includes(value));
+        for (const field of ['pix_key', 'pix_holder', 'pix_institution']) if (typeof payment[field] === 'string' && payment[field].trim() && !inBlock(payment[field].trim())) addFact('payment.' + field, payment[field].trim(), 'settings.payment');
       }
       if (Array.isArray(payment.accepted_payment_methods)) addFact('payment.accepted_methods', payment.accepted_payment_methods.join(','), 'settings.payment');
       for (const [feeKey, fee] of Object.entries(isObj(facts.fees) ? facts.fees : {})) if (Number.isFinite(Number(fee))) addFact('fee.' + feeKey, Number(fee).toFixed(2), 'business_facts.fees');
-      (Array.isArray(facts.policies) ? facts.policies : []).forEach((text, index) => typeof text === 'string' && addFact('policy.' + index, text, 'business_facts.policies'));
-      const termsBlocks = resolveBlocks('payment_terms', usable);
-      for (const block of termsBlocks.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
-    } else if (request.topic === 'booking_rules') {
-      if (paymentEnabled && depositPercentage !== null) addFact('payment.deposit_percentage', depositPercentage, 'settings.payment');
-      if (Array.isArray(payment.accepted_payment_methods)) addFact('payment.accepted_methods', payment.accepted_payment_methods.join(','), 'settings.payment');
-      for (const [feeKey, fee] of Object.entries(isObj(facts.fees) ? facts.fees : {})) if (Number.isFinite(Number(fee))) addFact('fee.' + feeKey, Number(fee).toFixed(2), 'business_facts.fees');
-      (Array.isArray(facts.policies) ? facts.policies : []).forEach((text, index) => typeof text === 'string' && addFact('policy.' + index, text, 'business_facts.policies'));
-      const rulesBlocks = resolveBlocks('booking_rules', usable);
-      for (const block of rulesBlocks.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
+      rulesRequested = true;
     } else {
       const resolved = resolveBlocks(request.topic, request.topic === 'catalog' ? [] : usable);
       for (const block of resolved.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
       A.present_information.notes.push(...resolved.notes);
-      if (['what_to_bring', 'preparation'].includes(request.topic) && !resolved.picked.length) {
-        addGuidanceFactsForGroups(request.topic, usable);
-      }
+      if (GUIDANCE_LIST_FIELD[request.topic] && !resolved.picked.length) addGuidanceFactsForGroups(GUIDANCE_LIST_FIELD[request.topic], usable);
+      if (GUIDANCE_ANSWER_TOPICS.includes(request.topic)) addGuidanceFactsForGroups('answers', usable);
     }
+  }
+  // O bloco de regras aprovado segue literal na mesma mensagem: as políticas só viram fato quando ele não vai.
+  if (rulesRequested && !decision.approved_blocks.some(block => RULES_TOPICS.includes(block.purpose))) {
+    (Array.isArray(facts.policies) ? facts.policies : []).forEach((text, index) => typeof text === 'string' && addFact('policy.' + index, text, 'business_facts.policies'));
   }
   applyPriceOverview();
   A.present_information.service_ids = uniq(A.present_information.service_ids);
@@ -742,7 +750,12 @@ if (wantsAvailability) {
           if (!v.slots.time) create.missing.push('time');
           const nameParts = v.slots.customer_name.split(/\s+/).filter(part => part.length >= 2);
           if (nameParts.length < 2) create.missing.push('full_name');
-          if (!create.missing.length) create.candidate = { service_id: availabilityTarget, unit_id: unitId, date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name };
+          // Declaração descartada neste turno (grupo ou serviço anterior): informar e consultar pode; quem conclui a reserva é a equipe.
+          const staleDeclaration = v.ignored_declarations.length > 0;
+          if (!create.missing.length && !staleDeclaration) {
+            create.candidate = { service_id: availabilityTarget, unit_id: unitId, date: v.slots.date, time: v.slots.time, customer_name: v.slots.customer_name };
+            create.audience_policy = audiencePolicy; // só para a conferência da autorização desta proposta
+          }
           const av = isObj(input.availability) ? input.availability : null;
           // A prova de disponibilidade é a saída da RPC executada pelo CORE NESTE turno e presa a todos os eixos da solicitação.
           const availabilityBound = av && av.source === 'magia_appointment_availability' && av.tenant_id === identity.tenant_id
@@ -752,6 +765,7 @@ if (wantsAvailability) {
           if (create.missing.length) create.reason = 'MISSING_DATA';
           else if (!availabilityBound) create.reason = 'AVAILABILITY_NOT_VERIFIED';
           else if (!av.available_starts.includes(v.slots.time)) create.reason = 'SLOT_NOT_AVAILABLE';
+          else if (staleDeclaration) { create.reason = 'DECLARATION_NOT_CURRENT'; A.handoff = { required: true, reason: create.reason }; }
           else if (reservations.some(r => r.service_id === availabilityTarget && r.requested_date === v.slots.date && r.requested_time === v.slots.time)) {
             create.reason = 'DUPLICATE_RESERVATION_CANDIDATE'; A.handoff = { required: true, reason: 'DUPLICATE_RESERVATION_CANDIDATE' };
           } else if (reservations.some(r => !(Date.parse(r.starts_at || '') <= Date.now()))) {
@@ -768,11 +782,12 @@ if (wantsAvailability) {
               create.reason = 'BOOKING_AUTHORIZATION_UNAVAILABLE'; A.handoff = { required: true, reason: create.reason };
             } else if (auth.status !== 'accepted') {
               create.reason = auth.status.toUpperCase();
-              const specific = auth.status === 'blocked_real_name' ? audience.invalid_name_message : audience.ineligible_booking_message;
-              // Sem mensagem específica configurada, vale a política de público oficial do tenant.
-              const message = typeof specific === 'string' && specific.trim() ? specific : audience.policy;
+              // Nome recusado: sem mensagem do tenant, o redator recebe o dado que falta. A política de público só explica bloqueio de público.
+              const nameBlocked = auth.status === 'blocked_real_name';
+              if (nameBlocked) create.missing.push('full_name');
+              const message = nameBlocked ? audience.invalid_name_message : audience.ineligible_booking_message;
               if (typeof message === 'string' && message.trim()) addFact('booking.block_message', message.trim(), 'settings.business_facts.audience');
-              if (auth.status === 'blocked_audience') addAudienceFacts();
+              if (!nameBlocked) addAudienceFacts();
             }
             else {
               create.allowed = true; create.reason = 'AUTHORIZED';
@@ -832,8 +847,6 @@ if (!A.handoff.required) {
     : v.intents.includes('cancellation') ? 'NO_AUTOMATED_OPERATION_CANCELLATION' : v.intents.some(i => ['reschedule', 'slot_change'].includes(i)) ? 'NO_AUTOMATED_OPERATION_RESCHEDULE' : null;
   if (reason) { A.handoff = { required: true, reason }; decision.evidence_used.push(...v.human_evidence_ids, ...v.evidence_ids); }
 }
-if (Array.isArray(settings.handoff_rules) && settings.handoff_rules.length) addFact('config.handoff_rules.configured', true, 'settings.handoff_rules');
-if (schedulingEnabled) addFact('scheduling.block_minutes', sched.duration_minutes ?? '', 'settings.appointment_scheduling');
 if (paymentEnabled && depositPercentage !== null) addFact('payment.deposit_percentage', depositPercentage, 'settings.payment');
 if (paymentEnabled && paymentTrigger) addFact('payment.signal_trigger', paymentTrigger, 'settings.appointment_payment_trigger');
 

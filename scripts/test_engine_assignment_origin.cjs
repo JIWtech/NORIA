@@ -6,7 +6,7 @@ const vm = require('node:vm');
 test('atribuição automática usa RPC atômica vinculada ao turno', async () => {
   const core = fs.readFileSync('n8n/sources/noria_core.js', 'utf8');
   const start = core.indexOf('async function salesAssignConversation(');
-  const end = core.indexOf('\nfunction salesAttendantLanguage', start);
+  const end = core.indexOf('\n// options.reaction=false', start);
   const calls = [];
   const sandbox = { tenantSlug: 'teste', chatId: 'chat', firstName: 'Cliente',
     turn: { token: 'turno', messages: [{ name: 'Cliente' }] },
@@ -24,7 +24,7 @@ test('atribuição automática usa RPC atômica vinculada ao turno', async () =>
 function loadAssign(supabasePost) {
   const core = fs.readFileSync('n8n/sources/noria_core.js', 'utf8');
   const start = core.indexOf('async function salesAssignConversation(');
-  const end = core.indexOf('\nfunction salesAttendantLanguage', start);
+  const end = core.indexOf('\n// options.reaction=false', start);
   const sandbox = { tenantSlug: 'teste', chatId: 'chat', firstName: 'Cliente',
     turn: { token: 'turno', messages: [{ name: 'Cliente' }] }, supabasePost };
   vm.createContext(sandbox);

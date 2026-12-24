@@ -1,10 +1,8 @@
 // Botão "Organizar com IA" do Kanban (01/10/2026): o painel pede ao roteador uma ordem sugerida das colunas
 // (suggest_kanban_flow_order) e depois aplica a ordem aceita (apply_kanban_flow_order).
 // Rodar: node --test scripts/test_kanban_flow_commands.cjs
-// Roteador publicado: o painel fala com o nó "Executar Comando1" do roteador do n8n, que o build monta a partir do
-// export, não com n8n/code/command_router.js inteiro. Até 04/12/2026 esses comandos nunca entraram no nó
-// ("command nao suportado"). Para conferir o código gerado, extraia o jsCode do nó para um arquivo e rode com
-// NORIA_ROUTER_CODE_FILE=<arquivo> node --test scripts/test_kanban_flow_commands.cjs
+// O nó "Executar Comando1" é esta fonte inteira (test_build_noria_workflows.cjs confere). Para testar o código no ar,
+// extraia o jsCode do nó para um arquivo e rode com NORIA_ROUTER_CODE_FILE=<arquivo>.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -20,11 +18,12 @@ const COLUMNS = [
 ];
 const SUGGESTED = ['novo_contato', 'em_atendimento', 'agendamentos'];
 
-async function call(command, { role = 'manager', payload = { boardId: 'board-1' }, geminiKeys = SUGGESTED, extraEnv = {} } = {}) {
-  const calls = { gemini: [], apiKeys: [], reorder: [], columns: [] };
+async function call(command, { role = 'manager', payload = { boardId: 'board-1' }, geminiKeys = SUGGESTED, extraEnv = {}, settings = {} } = {}) {
+  const calls = { gemini: [], models: [], apiKeys: [], reorder: [], columns: [] };
   const httpRequest = async ({ method, url, body, headers }) => {
     const u = new URL(url); const table = u.pathname.split('/').at(-1);
     if (u.hostname === 'generativelanguage.googleapis.com') {
+      calls.models.push(u.pathname.match(/models\/(.+):/)[1]);
       calls.gemini.push(body); calls.apiKeys.push(headers['x-goog-api-key']);
       const text = JSON.stringify({ orderedAutomationKeys: geminiKeys, reasoning: 'Fluxo do primeiro contato ao agendamento.' });
       return { candidates: [{ content: { parts: [{ text }] } }] };
@@ -33,7 +32,7 @@ async function call(command, { role = 'manager', payload = { boardId: 'board-1' 
     if (table === 'tenants') return [{ id: 'salon-id', slug: 'salon', status: 'active' }];
     if (table === 'tenant_members') return [{ role, status: 'active' }];
     if (table === 'kanban_columns') { calls.columns.push(u.search); return COLUMNS; }
-    if (table === 'tenant_settings') return [{ settings: { business_context: 'Salão de beleza' } }];
+    if (table === 'tenant_settings') return [{ settings: { business_context: 'Salão de beleza', ...settings } }];
     if (table === 'reorder_kanban_columns') { calls.reorder.push({ method, body }); return null; }
     throw new Error('Unexpected ' + url);
   };
@@ -48,6 +47,11 @@ test('sugestão usa a chave do Gemini do cliente, senão a geral', async () => {
   assert.deepEqual(own.calls.apiKeys, ['do-salao']);
   const shared = await call('suggest_kanban_flow_order', { extraEnv: { GEMINI_API_KEY_OUTRO: 'de-outro' } });
   assert.deepEqual(shared.calls.apiKeys, ['gemini']);
+});
+
+test('sugestão usa o modelo configurado no tenant', async () => {
+  const { calls } = await call('suggest_kanban_flow_order', { settings: { ai_model: 'gemini-do-tenant' } });
+  assert.deepEqual(calls.models, ['gemini-do-tenant']);
 });
 
 test('sugestão devolve a ordem proposta pelo Gemini, com as mesmas colunas', async () => {

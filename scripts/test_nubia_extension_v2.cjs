@@ -357,7 +357,7 @@ test('público: os fatos audience.* só saem quando o turno trata de elegibilida
   // a cliente pergunta quem pode ser atendida: sinal semântico do Gemini
   const asked = await decide({ primary_intent: 'info_inquiry', info_requests: [{ topic: 'audience', service_ids: [], evidence_ids: ['m1'] }] });
   assert.equal(asked.status, 'ok');
-  assert.deepEqual(audienceFacts(asked).map(f => [f.fact_id, f.value]), [['audience.exclusive_to', 'female'], ['audience.policy', 'política oficial']]);
+  assert.deepEqual(audienceFacts(asked).map(f => [f.fact_id, f.value]), [['audience.exclusive_to', 'público feminino'], ['audience.policy', 'política oficial']]);
   assert.ok(asked.actions.present_information.topics.includes('audience'));
   // tenant sem política de público: o tópico não inventa fato
   const bare = (await run({ semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'audience', service_ids: [], evidence_ids: ['m1'] }] } })).commercial_decision;
@@ -575,13 +575,11 @@ test('booking_rules libera políticas, taxas e regras de agendamento sem vazar c
   settings.payment.accepted_payment_methods = ['pix', 'cartao'];
   settings.business_facts.fees = { horario_especial: 10 };
   settings.business_facts.policies = ['Agende um horário com antecedência.', 'Sinal de 50% para confirmação.'];
-  settings.approved_messages.blocks.blk_regras = { text: 'Regras gerais de agendamento', service_ids: [], topics: ['booking_rules'] };
 
-  const req = { primary_intent: 'info_inquiry', info_requests: [{ topic: 'booking_rules', service_ids: [], evidence_ids: ['m1'] }] };
+  const req ={ primary_intent: 'info_inquiry', info_requests: [{ topic: 'booking_rules', service_ids: [], evidence_ids: ['m1'] }] };
   const d = (await run({ settings, semantic: req })).commercial_decision;
   assert.equal(d.status, 'ok');
   assert.ok(d.actions.present_information.topics.includes('booking_rules'));
-  assert.ok(d.approved_blocks.some(b => b.key === 'blk_regras'));
   const fact = id => d.facts.find(f => f.fact_id === id)?.value;
   assert.equal(fact('scheduling.enabled'), undefined, 'não deve emitir flag técnica scheduling.enabled');
   assert.equal(fact('payment.deposit_percentage'), '50');
@@ -599,6 +597,45 @@ test('booking_rules libera políticas, taxas e regras de agendamento sem vazar c
   const low = (await run({ settings, semantic: { ...req, confidence: 'low', conversation: { topic_change: false, requires_clarification: true } } })).commercial_decision;
   assert.ok(!low.facts.some(f => f.fact_id === 'policy.0'));
   assert.ok(!low.actions.present_information.topics.includes('booking_rules'));
+});
+
+// O bloco de regras vai literal na mesma mensagem: com as políticas também como fato, a cliente lia cada regra duas vezes, com
+// redações diferentes ("a vaga pode ser cancelada" e "será considerado falta").
+test('regra que já vai no bloco aprovado não sai de novo como fato; os números configurados continuam', async () => {
+  const settings = baseSettings();
+  Object.assign(settings.payment, { pix_key: 'chave-teste', pix_holder: 'Titular Teste', pix_institution: 'Banco Teste' });
+  settings.business_facts.fees = { horario_especial: 10 };
+  settings.business_facts.policies = ['Tolerância de 5 minutos.'];
+  const topics = ['payment_terms', 'booking_rules'];
+  const ask = async topic => (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic, service_ids: [], evidence_ids: ['m1'] }] } })).commercial_decision;
+  const ids = d => d.facts.map(f => f.fact_id);
+  settings.approved_messages.blocks.blk_regras = { text: 'Tolerância de 5 minutos. Taxa R$ 10,00. Chave: chave-teste. Nome: Titular Teste', service_ids: [], topics };
+  for (const topic of topics) {
+    const d = await ask(topic);
+    assert.deepEqual(d.actions.present_information.block_keys, ['blk_regras'], topic);
+    assert.ok(!ids(d).some(id => id.startsWith('policy.')), topic);
+    assert.ok(!ids(d).includes('payment.pix_key') && !ids(d).includes('payment.pix_holder'), topic);
+    for (const id of ['fee.horario_especial', 'payment.deposit_percentage']) assert.ok(ids(d).includes(id), topic + ': a auditoria confere o número por ' + id);
+  }
+  // Dado que o bloco não traz continua saindo como fato.
+  assert.ok(ids(await ask('payment_terms')).includes('payment.pix_institution'));
+  delete settings.approved_messages.blocks.blk_regras;
+  for (const topic of topics) assert.ok(ids(await ask(topic)).includes('policy.0'), topic + ': sem bloco, a regra vem do fato');
+});
+
+test('o redator não recebe a política de público nem dado interno em turno que não trata disso', async () => {
+  const settings = baseSettings();
+  settings.handoff_rules = ['regra da V1'];
+  settings.business_facts.audience = { exclusive_to: 'female', policy: 'política oficial' };
+  const info = (await run({ settings, semantic: { primary_intent: 'info_inquiry', services: [ref('svc_a', 'asked_about')] } })).commercial_decision;
+  assert.ok(!JSON.stringify(info).includes('política oficial'));
+  for (const id of ['scheduling.block_minutes', 'config.handoff_rules.configured']) assert.ok(!info.facts.some(f => f.fact_id === id), id);
+  // Com proposta de reserva, a política vai para a conferência da autorização.
+  const booking = { primary_intent: 'booking_intent', services: [ref('svc_a', 'booking_target')], slots };
+  assert.equal((await run({ settings, semantic: booking })).commercial_decision.actions.create_reservation.audience_policy.policy, 'política oficial');
+  // Bloqueio de público sem mensagem própria: a política sai uma vez só.
+  const blocked = (await run({ settings, semantic: booking, extra: { availability, booking_authorization: { ...bookingProof, status: 'blocked_audience' } } })).commercial_decision;
+  assert.deepEqual(blocked.facts.filter(f => f.value === 'política oficial').map(f => f.fact_id), ['audience.policy']);
 });
 
 test('what_to_bring e preparation com serviço escolhido fazem fallback entre bring_message e before_message', async () => {
@@ -714,8 +751,8 @@ test('interesse ambíguo, antigo ou só em serviço sem agenda da IA não consul
   assert.equal(noResource.actions.check_availability.allowed, false);
 });
 
-test('group_booking exige evidência da mensagem atual; ausente ou false não muda a decisão', async () => {
-  for (const ids of [[], ['inventado']]) {
+test('group_booking com evidência inventada ou malformado recusa; ausente ou false não muda a decisão', async () => {
+  for (const ids of [['inventado'], ['m1', 'inventado']]) {
     const out = await run({ semantic: groupAsk({ declared: true, evidence_ids: ids }) });
     assert.equal(out.commercial_decision_status, 'refused');
   }
@@ -726,4 +763,119 @@ test('group_booking exige evidência da mensagem atual; ausente ou false não mu
     assert.equal(d.actions.handoff.required, false);
     assert.equal(d.actions.check_availability.allowed, true);
   }
+});
+
+// Produção (01 a 23/12): 11 dos 28 turnos recusados citavam, para grupo ou serviço anterior, só uma mensagem antiga da sessão. O
+// turno inteiro era recusado e a cliente recebia a contingência, mesmo com o pedido atual comprovado.
+const sessionPast = [{ id: 'old', text: 'somos duas, sempre faço com vocês', direction: 'inbound', sender_type: 'contact', session_id: 'initial' }];
+const STALE_DECLARATIONS = [['group_booking', 'GROUP_BOOKING_WITHOUT_CURRENT_EVIDENCE_IGNORED'], ['previous_service', 'PREVIOUS_SERVICE_WITHOUT_CURRENT_EVIDENCE_IGNORED']];
+
+test('grupo ou serviço anterior sem prova na mensagem atual é descartado com motivo: o resto do turno segue', async () => {
+  for (const [field, code] of STALE_DECLARATIONS) for (const ids of [['old'], []]) {
+    const semantic = { ...groupAsk(), group_booking: undefined, [field]: { declared: true, evidence_ids: ids } };
+    const d = (await run({ semantic, extra: { session_evidence: sessionPast } })).commercial_decision;
+    assert.equal(d.status, 'ok', field + ' ' + JSON.stringify(d.reason_codes));
+    assert.ok(d.reason_codes.includes(code), field);
+    assert.equal(d.semantic[field + '_declared'], false);
+    assert.ok(!d.reason_codes.includes('GROUP_BOOKING_REQUESTED'));
+    assert.equal(d.actions.check_availability.allowed, true, 'o pedido de horário da mensagem atual é atendido');
+    assert.equal(d.actions.handoff.required, false);
+  }
+  // Com a mensagem atual entre as provas, a declaração vale como antes.
+  const current = (await run({ semantic: { ...groupAsk(), previous_service: { declared: true, evidence_ids: ['old', 'm1'] } }, extra: { session_evidence: sessionPast } })).commercial_decision;
+  assert.equal(current.actions.handoff.reason, 'PREVIOUS_SERVICE_CUSTOMER');
+});
+
+test('declaração descartada não abre reserva automática, e evidência inventada continua recusando o turno', async () => {
+  const booking = { primary_intent: 'booking_intent', services: [ref('svc_a', 'booking_target')], slots };
+  const oneAtATime = baseSettings();
+  oneAtATime.business_facts.group_booking = { mode: 'one_at_a_time', policy: GROUP_POLICY };
+  const proven = { availability, booking_authorization: bookingProof, session_evidence: sessionPast };
+  assert.equal((await run({ semantic: booking, extra: proven })).commercial_decision.actions.create_reservation.allowed, true, 'controle: sem a declaração, reserva');
+  for (const [field] of STALE_DECLARATIONS) for (const settings of [baseSettings(), oneAtATime]) {
+    const semantic = { ...booking, [field]: { declared: true, evidence_ids: ['old'] } };
+    const d = (await run({ settings, semantic, extra: proven })).commercial_decision;
+    assert.equal(d.status, 'ok');
+    assert.equal(d.actions.create_reservation.allowed, false, field);
+    assert.equal(d.actions.create_reservation.reason, 'DECLARATION_NOT_CURRENT');
+    assert.equal(d.actions.create_reservation.candidate, undefined, 'sem proposta, o CORE nem pede a autorização da reserva');
+    assert.deepEqual(d.actions.handoff, { required: true, reason: 'DECLARATION_NOT_CURRENT' }, 'a equipe conclui, como já acontecia');
+    for (const ids of [['inventado'], ['old', 'inventado']]) {
+      const forged = (await run({ settings, semantic: { ...booking, [field]: { declared: true, evidence_ids: ids } }, extra: proven })).commercial_decision;
+      assert.equal(forged.status, 'refused', field);
+      assert.equal(forged.actions.create_reservation.allowed, false);
+    }
+  }
+});
+
+// Produção (01 a 23/12): perguntas sobre marquinha e fita foram para a contingência em 16 respostas. O tenant já tinha a resposta em
+// service_guidance.<grupo>.answers, mas nenhum código a lia.
+test('respostas do tenant por modalidade (answers) viram fato nas perguntas sobre o serviço, com ou sem bloco aprovado', async () => {
+  const settings = baseSettings();
+  settings.business_facts.service_guidance.g_ai.answers = ['Fazemos com ou sem detalhe.', '  '];
+  settings.business_facts.service_guidance.g_human.answers = ['Pode escolher na hora.'];
+  const ask = async (topic, service_ids, extra = {}) => (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic, service_ids, evidence_ids: ['m1'] }], ...extra } })).commercial_decision;
+  const fact = (d, id) => d.facts.find(f => f.fact_id === id)?.value;
+  for (const topic of ['general_info', 'presentation', 'preparation', 'what_to_bring']) {
+    const d = await ask(topic, ['svc_a']);
+    assert.ok(d.actions.present_information.block_keys.length, topic + ': o bloco aprovado continua indo');
+    assert.equal(fact(d, 'guidance.g_ai.services'), 'A', topic);
+    assert.equal(fact(d, 'guidance.g_ai.answers'), 'Fazemos com ou sem detalhe.', topic);
+    assert.equal(fact(d, 'guidance.g_human.answers'), undefined, topic + ': só o grupo do serviço citado');
+  }
+  const generic = await ask('general_info', []);
+  assert.equal(fact(generic, 'guidance.g_ai.answers'), 'Fazemos com ou sem detalhe.');
+  assert.equal(fact(generic, 'guidance.g_human.answers'), 'Pode escolher na hora.');
+  for (const topic of ['price', 'location', 'payment_terms', 'health_or_safety']) assert.equal(fact(await ask(topic, ['svc_a']), 'guidance.g_ai.answers'), undefined, topic);
+  assert.equal(fact(await ask('general_info', ['svc_a'], { confidence: 'low' }), 'guidance.g_ai.answers'), undefined, 'confiança baixa não libera');
+  assert.ok(!(await run({ semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'general_info', service_ids: ['svc_a'], evidence_ids: ['m1'] }] } })).commercial_decision.facts.some(f => f.fact_id.endsWith('.answers')), 'sem configuração, sem fato');
+});
+
+// Produção (01 a 23/12): 14 respostas reprovadas citavam fatos com valor técnico em inglês, que a auditoria compara com o texto em português.
+test('estado técnico vira rótulo legível só no fato; a decisão continua com o valor técnico', async () => {
+  const settings = baseSettings();
+  settings.business_facts.service_guidance.g_human.home_service = { source: 'x', booking: 'human', available: true, price_status: 'confirm_with_team', nota: 'Texto do tenant' };
+  const d = (await run({ settings, semantic: { primary_intent: 'info_inquiry', services: ['svc_a', 'svc_sun', 'svc_off'].map(id => ref(id, 'asked_about')) } })).commercial_decision;
+  const fact = id => d.facts.find(f => f.fact_id === id)?.value;
+  assert.deepEqual(d.services.map(s => s.schedulable_by), ['ai', 'human', 'none']);
+  assert.equal(fact('service.svc_a.schedulable_by'), 'agendamento por este atendimento');
+  assert.equal(fact('service.svc_sun.schedulable_by'), 'agendamento com a equipe');
+  assert.equal(fact('service.svc_off.schedulable_by'), 'sem agendamento');
+  assert.equal(fact('service.svc_sun.home_service.booking'), 'agendamento com a equipe');
+  assert.equal(fact('service.svc_sun.home_service.price_status'), 'a confirmar com a equipe');
+  assert.equal(fact('service.svc_sun.home_service.available'), 'true', 'booleano continua booleano: a auditoria já o trata');
+  assert.equal(fact('service.svc_sun.home_service.nota'), 'Texto do tenant', 'valor desconhecido passa como o tenant escreveu');
+});
+
+test('nome recusado sem mensagem configurada pede o nome, sem cair na política de público', async () => {
+  const settings = baseSettings();
+  settings.business_facts.audience = { exclusive_to: 'female', policy: 'política oficial' };
+  const booking = { primary_intent: 'booking_intent', services: [ref('svc_a', 'booking_target')], slots };
+  const decide = async status => (await run({ settings, semantic: booking, extra: { availability, booking_authorization: { ...bookingProof, status } } })).commercial_decision;
+  const name = await decide('blocked_real_name');
+  assert.equal(name.actions.create_reservation.reason, 'BLOCKED_REAL_NAME');
+  assert.deepEqual(name.actions.create_reservation.missing, ['full_name'], 'o redator recebe o dado que falta, como nos outros pedidos');
+  assert.ok(!name.facts.some(f => f.fact_id === 'booking.block_message' || f.fact_id.startsWith('audience.')));
+  // Bloqueio de público continua explicado pela política oficial.
+  const audience = await decide('blocked_audience');
+  assert.ok(audience.facts.some(f => f.fact_id === 'audience.policy' && f.value === 'política oficial'));
+  assert.deepEqual(audience.actions.create_reservation.missing, []);
+});
+
+test('dois ou três serviços citados recebem as próprias fichas, não o menu completo', async () => {
+  const settings = overviewSettings();
+  settings.approved_messages.blocks.blk_b = { text: 'B R$ 20,00', service_ids: ['svc_b'] };
+  const ask = async (topic, service_ids) => (await run({ settings, semantic: { primary_intent: 'comparison', info_requests: [{ topic, service_ids, evidence_ids: ['m1'] }] } })).commercial_decision;
+  for (const topic of ['price', 'presentation']) {
+    const d = await ask(topic, ['svc_a', 'svc_b']);
+    assert.deepEqual(d.actions.present_information.block_keys, ['blk_a', 'blk_b'], topic);
+    assert.deepEqual(d.approved_blocks.map(b => b.applies_to_service_ids), [['svc_a'], ['svc_b']]);
+  }
+  // Serviço sem ficha própria: nada parcial, o menu responde os dois.
+  assert.deepEqual((await ask('price', ['svc_a', 'svc_sun'])).actions.present_information.block_keys, ['menu']);
+  // Bloco que cobre exatamente os serviços pedidos vem antes das fichas, inclusive quando é o próprio menu.
+  settings.approved_messages.blocks.blk_s = { text: 'S R$ 30,00', service_ids: ['svc_sun'] };
+  assert.deepEqual((await ask('price', ['svc_a', 'svc_b', 'svc_sun'])).actions.present_information.block_keys, ['menu']);
+  settings.approved_messages.blocks.common = { text: 'A R$ 10,00 e B R$ 20,00', service_ids: ['svc_a', 'svc_b'] };
+  assert.deepEqual((await ask('price', ['svc_a', 'svc_b'])).actions.present_information.block_keys, ['common']);
 });

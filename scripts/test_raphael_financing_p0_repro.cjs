@@ -163,16 +163,7 @@ function buildContext({ selection = 'none', product = null, operations = {}, eve
       selection_source: selection === 'none' ? 'none' : 'model_selection',
       selected_product: product,
     },
-    operations: {
-      'customer.name_progress': {
-        contract: 'noria_business_result_v1',
-        operation: 'customer.name_progress',
-        status: 'ok',
-        data: { reply: '' },
-        handoff: { required: false, reason: null, message: null },
-      },
-      ...operations,
-    },
+    operations,
   };
 }
 

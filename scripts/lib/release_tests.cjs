@@ -7,7 +7,7 @@
 const names = ['turn_transient_failures', 'genesis_service_authority', 'catalog_presentation_policy',
   'genesis_dialogue_recovery', 'sales_follow_up', 'genesis_sale_year_semantics', 'genesis_purchase_brand_authority',
   'genesis_commercial_policy_contract', 'genesis_deposit_ext_core', 'noria_build_idempotency', 'service_price_evidence',
-  'telegram_error_privacy', 'genesis_identity_cache', 'human_services_handoff', 'handoff_three_scenarios',
+  'genesis_identity_cache', 'human_services_handoff', 'handoff_three_scenarios',
   'noria_extension_semantics', 'noria_engine_subworkflow', 'noria_tenant_extension', 'noria_nubia_route',
   'nubia_extension_v2', 'noria_services_pipeline', 'booking_authorization', 'noria_primary_dialogue',
   'core_commercial_boundary', 'primary_response_boundary', 'core_unavailable_media', 'noria_document_identity',
@@ -34,7 +34,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_catalog_presentation_proof.cjs', 'scripts/test_channel_media_operator_upload.cjs', 'scripts/test_contact_exclusions_database.cjs',
   'scripts/test_core_instance_match.cjs', 'scripts/test_dialogue_audit_business_claims.cjs', 'scripts/test_fase2_boundary_proposal.cjs',
   'scripts/test_follow_up_access.cjs', 'scripts/test_genesis_cnh_name_trade.cjs', 'scripts/test_genesis_conversation_close.cjs',
-  'scripts/test_genesis_declared_deposit.cjs', 'scripts/test_genesis_deposit_parse.cjs', 'scripts/test_genesis_follow_up_dashboard.cjs',
+  'scripts/test_genesis_declared_deposit.cjs', 'scripts/test_genesis_follow_up_dashboard.cjs',
   'scripts/test_genesis_name_audit_flow.cjs', 'scripts/test_handoff_business_hours.cjs', 'scripts/test_ic_salon_prompt_v5_proposal.cjs',
   'scripts/test_ic_salon_prompt_v6_proposal.cjs', 'scripts/test_ic_salon_prompt_v7_proposal.cjs', 'scripts/test_inventory_snapshot_age.cjs',
   'scripts/test_kanban_column_presentation.cjs', 'scripts/test_nb_bronze_prompt_v12_proposal.cjs', 'scripts/test_noria_audit_connectors.cjs',
@@ -56,7 +56,11 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_arte_bronze_promocao_com_flyer_sql.cjs',
   'scripts/test_arte_bronze_video_combo_sql.cjs',
   'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs',
-  'scripts/test_salon_prompt_v22_sql.cjs'];
+  'scripts/test_salon_prompt_v22_sql.cjs', 'scripts/test_salon_regra_unica_sql.cjs',
+  // Corrigidos em 24/12/2026: estavam vermelhos por fixarem contrato antigo.
+  'scripts/test_all_7_fixes.cjs', 'scripts/test_genesis_fixes.cjs', 'scripts/test_genesis_rejected_brand.cjs',
+  'scripts/test_noria_contextual_reply.cjs', 'scripts/test_genesis_instructions_single_source.cjs',
+  'scripts/test_sales_tenant_sql_proposals.cjs', 'scripts/test_no_conversational_regex_nubia_salon.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
 const NETWORK = 'cita rede ou Supabase: conferir se roda offline antes de incluir no release';
@@ -64,7 +68,7 @@ const RED = 'falha desde antes de 03/12; triar (docs/operations/plano_acao_entre
 
 const outsideRelease = Object.fromEntries([
   ...['ad_campaign_turn', 'cancel_appointment_ai', 'export_fixes_salon_nubia', 'genesis_p0_trade_in', 'joao_victor_incident_repro',
-    'live_gemini_p0', 'no_conversational_regex_nubia_salon', 'p0_catalog_hotfix', 'raphael_financing_p0_repro', 'salon_calendario_e_revisor',
+    'live_gemini_p0', 'p0_catalog_hotfix', 'raphael_financing_p0_repro', 'salon_calendario_e_revisor',
     'salon_holiday_hours', 'salon_slot_proposal_router', 'whatsapp_core', 'whatsapp_media', 'whatsapp_sales']
     .map(name => [name, GEMINI]),
   ...['broadcast_worker', 'cancel_appointment_echo', 'capture_manual_echo', 'genesis_images_integration',
@@ -72,7 +76,7 @@ const outsideRelease = Object.fromEntries([
     'sales_ui', 'sync_contact_lid', 'whatsapp_avatar_refresh', 'whatsapp_connection_commands', 'whatsapp_media_atomic_confirmation',
     'whatsapp_media_ingestion']
     .map(name => [name, NETWORK]),
-  ...['all_7_fixes', 'genesis_fixes', 'genesis_rejected_brand', 'noria_contextual_reply', 'out_of_hours_and_silence', 'p0_final_audit']
+  ...['out_of_hours_and_silence', 'p0_final_audit']
     .map(name => [name, RED]),
 ].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
 

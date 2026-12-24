@@ -17,7 +17,7 @@ const ts = require(root + '/app/node_modules/typescript');
 const ast = ts.createSourceFile('ext.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const ctx = {};
 vm.createContext(ctx);
-for (const name of ['normalizeText', 'editDistance', 'rejectedBrandOf']) {
+for (const name of ['sharedGenesisText', 'normalizeText', 'rejectedBrandOf']) {
   const fn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(fn, name + ' precisa existir na EXT');
   vm.runInContext(fn.getText(ast), ctx);
@@ -42,7 +42,4 @@ test('outras marcas e modelos comuns não são confundidos com marca recusada', 
   }
 });
 
-test('a verificação de compra direta também vale em modo venda sem dado de troca', () => {
-  assert.match(source, /if \(tradeInData\?\.kind === 'independent_sale' \|\| \(!tradeInData && state\.transaction_mode === 'sell'\)\)/);
-  assert.match(source, /const rejectedBrand = rejectedBrandOf\(v, leadRules\.rejected_purchase_brands\);/);
-});
+// Quando a regra é avaliada (venda direta, modo venda sem dado de troca) está em test_genesis_purchase_brand_authority.cjs.
