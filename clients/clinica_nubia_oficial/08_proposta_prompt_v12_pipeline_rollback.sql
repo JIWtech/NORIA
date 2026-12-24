@@ -1,10 +1,15 @@
--- Rollback de 08_proposta_prompt_v12_pipeline.sql: volta ao prompt v11 e às chaves de business_facts como estavam no
--- NORIA-prod em 2026-11-12 (lidas por SELECT). Só age sobre a revisão nubia-2026-11-12-diva-v12-pipeline.
+-- Rollback de 08_proposta_prompt_v12_pipeline.sql: devolve o prompt v11 e a revisão nubia-2026-11-11-diva-v11, como estavam no
+-- NORIA-prod em 24/12/2026. PROPOSTA, NÃO APLICADA: só faz sentido depois da 08 e exige a mesma autorização.
+-- Rode ANTES de voltar para a V1 da Núbia: ela usa o contrato descrito no v11.
+-- Trava: só age sobre o v12 exato (md5 e revisão) e confere o md5 do texto devolvido. Em qualquer diferença aborta sem gravar.
 begin;
 
-update public.tenant_settings s
-set settings = jsonb_set(
-    s.settings || jsonb_build_object(
+do $desfaz$
+declare
+  gravado text;
+begin
+  update public.tenant_settings s
+  set settings = s.settings || jsonb_build_object(
       'system_prompt', $rollback$Atendimento WhatsApp da NB Bronze, com personalidade "Diva": feminina, acolhedora, leve, elegante e natural em português brasileiro. Use esse tom carinhoso ("maravilhosa", "linda", "meu bem", sem exagero repetitivo) e no máximo 1 emoji sutil por mensagem (ex.: ✨, 💖 ou 🌸) — nunca use vários emojis nem soe seca, neutra ou burocrática.
 
 IDENTIDADE E SAUDAÇÃO
@@ -49,19 +54,18 @@ AGENDAMENTO E CONTRATO JSON
 - action=create_appointment exige pedido/aceite atual explícito + serviço + data + horário + nome completo real. Nunca afirme em reply que já gravou nem escreva tags [ACAO] ou JSON no texto.
 - Retorne apenas o JSON do schema (action, reply, state, message_keys, price_claims). Para ações diferentes de approved_reply, handoff e payment, message_keys=[]. Em reply/handoff/payment, preencha price_claims para qualquer valor monetário citado em reply (service_price, service_deposit, business_fee); fora disso use [].$rollback$::text,
       'prompt_revision', 'nubia-2026-11-11-diva-v11'::text),
-    '{business_facts}',
-    jsonb_set(
-      jsonb_set(
-        s.settings->'business_facts',
-        '{audience}',
-        ((s.settings->'business_facts'->'audience') - 'invalid_name_message' - 'ineligible_booking_message')
-          || jsonb_build_object('policy', 'Nosso espaço e todos os nossos atendimentos são dedicados exclusivamente para mulheres ✨ Se você estiver procurando um cuidado especial para alguma mulher (esposa, namorada, mãe ou amiga), vai ser um prazer te ajudar a escolher tudo pra ela 💖'::text)),
-      '{policies}',
-      '["Tolerancia de atraso de 5 minutos. Depois disso a vaga pode ser cancelada.","Pagamento em dinheiro deve ser levado trocado, por gentileza.","Agende um horario em que realmente possa comparecer.","Atendimentos apos 17h, domingos e feriados tem acrescimo de R$ 10,00.","Agendamento confirmado mediante pagamento antecipado de 50%, sujeito a verificacao humana do sinal.","Sinal nao reembolsavel em caso de cancelamento.","Remarcacoes com minimo de 24h de antecedencia ou, excepcionalmente, ate 8h antes.","Cancelamentos fora do prazo, faltas ou atraso acima de 5 minutos resultam em perda do sinal.","Atendimento exclusivo para o público feminino (não atendemos homens)."]'::jsonb)),
-  updated_at = now()
-where s.tenant_id = '563a93cd-a5c1-4412-a65f-be2e2d41bb88'::uuid
-  and exists (select 1 from public.tenants t where t.id = s.tenant_id and t.slug = 'clinica_nubia_oficial')
-  -- Só aplica sobre a revisão conhecida, para não sobrescrever uma edição feita depois desta proposta.
-  and s.settings->>'prompt_revision' = 'nubia-2026-11-12-diva-v12-pipeline';
+    updated_at = now()
+  where s.tenant_id = '563a93cd-a5c1-4412-a65f-be2e2d41bb88'::uuid
+    and exists (select 1 from public.tenants t where t.id = s.tenant_id and t.slug = 'clinica_nubia_oficial')
+    and s.settings->>'prompt_revision' = 'nubia-2026-12-24-diva-v12-pipeline'
+    and md5(s.settings->>'system_prompt') = 'c9f80622b9eb8472ccbce5ea4295588a'
+  returning md5(s.settings->>'system_prompt') into gravado;
+  if gravado is null then
+    raise exception 'NB_BRONZE_PROMPT_V12_ROLLBACK: o prompt no ar não é o v12 desta proposta; nada foi gravado';
+  elsif gravado <> 'dad05fbaf27e7871f77c24f4b19362a6' then
+    raise exception 'NB_BRONZE_PROMPT_V12_ROLLBACK: o texto deste arquivo foi alterado (md5 %); nada foi gravado', gravado;
+  end if;
+end
+$desfaz$;
 
 commit;

@@ -340,7 +340,9 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 
 **Para parar:** `enabled=false` na mensagem, ou o [`08_mensagens_agendamento_rollback.sql`](08_mensagens_agendamento_rollback.sql), que tira a chave. O `02_desligar.sql` não mexe nesta chave: desligar a IA não para essas mensagens.
 
-## Pergunta de vaga ou horário sem transferência (20/12/2026, preparada, não aplicada)
+## Pergunta de vaga ou horário sem transferência (20/12/2026, aplicada)
+
+Aplicada como v3.9.1 e depois substituída pela v3.9.2, que está no ar e mantém a regra. Não rode a `09` nem o rollback dela sobre a v3.9.2.
 
 **Sintoma:** em 7 dias, 21 de 131 perguntas como “tem vaga amanhã?” (16%) terminaram em `[HUMANO_SOLICITADO]`. A IA parava de responder e não perguntava serviço, dia e hora.
 
@@ -361,11 +363,11 @@ Cada passo precisa de autorização. O último envia mensagens reais.
 
 Transferências legítimas ([`simulador/cenarios_transferencia.json`](simulador/cenarios_transferencia.json): pedir a Thaís, reação após o bronze, levar acompanhante, remarcar, elogio): 5 de 5 continuam transferindo, no prompt atual e no candidato.
 
-**Limitações:** amostra pequena e aleatória. Em 1 de 28 respostas a IA não terminou com a pergunta (falou do horário extra das 05:00), e em 1 repetiu a frase do prompt (“Pergunta de vaga e horário a equipe confere”). Falta aprovar e aplicar no Supabase de produção.
+**Limitações:** amostra pequena e aleatória. Em 1 de 28 respostas a IA não terminou com a pergunta (falou do horário extra das 05:00), e em 1 repetiu a frase do prompt (“Pergunta de vaga e horário a equipe confere”).
 
-**Rollback:** [`09_vaga_sem_transferir_rollback.sql`](09_vaga_sem_transferir_rollback.sql) restaura prompt e revisão guardados em `arte_bronze_vaga_rollback`.
+**Rollback (só sobre a v3.9.1):** [`09_vaga_sem_transferir_rollback.sql`](09_vaga_sem_transferir_rollback.sql) restaura prompt e revisão guardados em `arte_bronze_vaga_rollback`.
 
-**Pendência de documentação:** o prompt do ar está na revisão v3.9, mas o repositório só tem as migrações até a v2.4 (`08`). As revisões 2.5 a 3.9 foram aplicadas sem arquivo no Git; a `09` parte do texto do ar.
+**Prompt no ar:** [`prompts/system_prompt_v3_9_2.txt`](prompts/system_prompt_v3_9_2.txt) é a cópia do prompt da produção em 24/12/2026 (revisão `arte_bronze_recepcao_v3_9_2_sinal_e_duracao`, MD5 `ce2d849a355c9eaf31dc11cb7a9a50f6`, com a frase de fim de ano do `24`). A proposta [`26_proposta_prompt_v3_9_3_sem_duplicacao.sql`](26_proposta_prompt_v3_9_3_sem_duplicacao.sql), não aplicada, tira do prompt o que já está no cadastro e só vale depois de publicar o motor que envia o horário ao redator. O repositório tem as migrações até a v3.5 (`11` a `22`) e a v3.9.1 (`09`); a v3.7, a v3.8, a v3.9 e a v3.9.2 foram aplicadas sem arquivo SQL no Git.
 
 ## Decisões e pontos em aberto
 

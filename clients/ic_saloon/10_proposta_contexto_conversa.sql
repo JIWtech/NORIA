@@ -1,5 +1,5 @@
--- Proposta de configuração do ic_salon. Aplicar somente após revisão.
--- A instrução de estilo é lida pelo caminho atual e não altera o hash do system_prompt.
+-- Proposta de configuração do ic_salon, NÃO APLICADA. NÃO APLICAR: desde 24/12/2026 o motor do salão não lê
+-- conversation_style_instructions; tom e estilo ficam no system_prompt.
 with rule(text) as (
   values ($rules$[I&C Salon — continuidade do atendimento]
 A primeira palavra da resposta nunca deve ser uma saudação curta como “Oi”, “Oie”, “Oiee”, “Olá”, “Bom dia”, “Boa tarde” ou “Boa noite”. Na abertura, se couber, acolha com uma frase completa, como “Tudo bem?”. No meio do atendimento, comece pela resposta à mensagem atual. Não imite grafias alongadas da saudação.

@@ -1,8 +1,8 @@
--- PROPOSTA (não aplicada). Exige autorização explícita do responsável antes de rodar em produção.
+-- APLICADA no NORIA-prod em 28/11/2026, com autorização do responsável. Reaplicar não muda nada.
 -- Núbia (NB Bronze): o bloco aprovado "bronze_jato_bojo" diz que a equipe explica os detalhes e organiza o agendamento,
 -- mas apresentar o bloco não encaminhava a conversa. Caso real de 27/11 (20:34, Brasília): "esse jato no bojo é como?".
 -- Com team_follow_up = true, a EXT (n8n/sources/nubia_extension.js) passa a encaminhar para a equipe sempre que autoriza esse
--- bloco (motivo APPROVED_BLOCK_TEAM_FOLLOW_UP). Depende da EXT nova publicada; com a EXT antiga a chave é ignorada.
+-- bloco (motivo APPROVED_BLOCK_TEAM_FOLLOW_UP).
 -- Rollback: 09_proposta_bojo_team_follow_up_rollback.sql
 
 begin;

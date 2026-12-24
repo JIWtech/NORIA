@@ -94,7 +94,7 @@ const coreCode = fs.readFileSync(path.join(root, 'n8n/sources/noria_core.js'), '
 const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 // Funções do motor substituídas pelo simulador (rede, fila, persistência e envio).
 const OVERRIDES = new Set(['supabaseGet', 'supabasePost', 'supabasePatch', 'httpJson', 'env', 'commit', 'complete', 'saveEvent', 'sendChannelMessage',
-  'queueRpc', 'transcribeTurnAudio', 'usageGate', 'markUsage']);
+  'queueRpc', 'transcribeTurnAudio', 'usageGate']);
 // Variáveis de topo que o n8n deriva da entrada do nó: o simulador as fornece por turno.
 const INPUT_GLOBALS = new Set(['helpers', 'ingressItem', 'inputJson', 'noriaPhase', 'tenantSlug', 'chatId', 'from', 'firstName', 'chat', 'message', 'update',
   'rawText', 'originalTextOrCaption', 'displayMessageText', 'normalized', 'turn', 'tenantBusinessRules']);
@@ -125,7 +125,7 @@ function loadEngine(input, turn, sink) {
         direction: 'outbound', sender_type: 'assistant', message_text: text, handoff: event.handoff === true, ai_provider: event.ai_provider, created_at: new Date().toISOString() });
       return { sent: true };
     },
-    queueRpc: async () => ({ committed: true, contract: 'noria_turn_lifecycle_v1' }), transcribeTurnAudio: async () => {}, usageGate: () => ({ allowed: true }), markUsage: () => {},
+    queueRpc: async () => ({ committed: true, contract: 'noria_turn_lifecycle_v1' }), transcribeTurnAudio: async () => {}, usageGate: () => ({ allowed: true }),
   };
   const keys = Object.keys(g);
   return new Function(...keys, moduleSource + '\nreturn {' + EXPORTS.join(',') + '};')(...keys.map(k => g[k]));

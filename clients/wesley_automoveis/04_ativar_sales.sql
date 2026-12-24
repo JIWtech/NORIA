@@ -1,6 +1,7 @@
 -- Generated: node scripts/build_wesley_sales_sql.cjs
 -- ORDEM: migration 025, publicar Core/painel atualizados, depois este arquivo.
 -- Ativa apenas Wesley. Nao publica n8n, nao muda outros tenants.
+-- So para recriar o tenant do zero: aborta se a revisao do prompt no ar for outra, para nao apagar a configuracao atual.
 begin;
 do $$
 declare tid uuid; bid uuid; item record; affected integer;
@@ -10,6 +11,8 @@ begin
   if not exists(select 1 from public.tenant_members where tenant_id=tid and user_id='8fb2bc06-94d5-4abe-83b2-1aed41a346ae' and role='owner' and status='active') then raise exception 'Owner incorreto'; end if;
   if not exists(select 1 from public.channels where tenant_id=tid and type='whatsapp' and external_id='wesley-carros'
     and status in ('pending','active') and config->>'phone'='5521992923139') then raise exception 'Execute 03 e confira canal'; end if;
+  if exists(select 1 from public.tenant_settings where tenant_id=tid
+    and coalesce(settings->>'prompt_revision','wesley-sales-v1-2026-09-30')<>'wesley-sales-v1-2026-09-30') then raise exception 'Configuracao mais nova no ar, nao sobrescrever'; end if;
   if exists(select 1 from public.channels where tenant_id<>tid and type='whatsapp' and external_id='wesley-carros') then raise exception 'Instancia duplicada'; end if;
   if (select count(*) from public.kanban_boards where tenant_id=tid)>1 then raise exception 'Revisar quadros existentes'; end if;
   select id into bid from public.kanban_boards where tenant_id=tid;

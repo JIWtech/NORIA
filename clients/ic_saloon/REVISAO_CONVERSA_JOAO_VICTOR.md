@@ -1,5 +1,7 @@
 # Revisão da conversa de teste do I&C Salon
 
+Atualização de 24/12/2026: a proposta 10 não foi aplicada e não serve mais. O motor do salão deixou de ler conversation_style_instructions; tom e estilo ficam no system_prompt.
+
 A proposta 10_proposta_contexto_conversa.sql acrescenta instruções exclusivas do ic_salon em conversation_style_instructions, já consumido pelo nó ativo do n8n. Preserva as instruções existentes, o system_prompt e sua revisão. Pode ser ensaiada junto da proposta 08 do catálogo. Para reverter, restaurar somente conversation_style_instructions ao valor anterior, se o campo ainda tiver o valor aplicado. Se o campo não existia, removê-lo. Nenhuma alteração foi aplicada em produção.
 
 ## Evidências na conversa

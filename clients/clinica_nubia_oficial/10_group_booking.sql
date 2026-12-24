@@ -2,7 +2,7 @@
 -- Rollback: 10_group_booking_rollback.sql.
 --
 -- Pedido para mais de uma pessoa (caso real de 04/12: "Teria duas vagas pra hoje? Bronze premium" caía na contingência).
--- Origem da regra: questionário 4.2.7 (grupos com nomes e sinais individuais) e proposta v12 (não aplicada).
+-- Origem da regra: questionário 4.2.7 (grupos com nomes e sinais individuais) e primeira versão da proposta 08.
 -- A EXT Núbia v2 lê business_facts.group_booking:
 --   mode one_at_a_time + policy -> fato policy.group_booking e agendamento de uma pessoa por vez;
 --   sem a chave -> a equipe organiza (GROUP_BOOKING_REQUIRES_TEAM).

@@ -1,5 +1,10 @@
 # Unidades, agenda e documento Movvy
 
+> **Registro histórico (setembro de 2026).** A configuração no ar mudou depois disto. Quem vale é o `tenant_settings` no Supabase:
+> o prompt no ar em 24/12/2026 é o `prompts/system_prompt_diva_v11.txt`. `prompt_canonico_v2.txt`, `business_facts_v2.json`,
+> `scheduling.json` e `payment_update.json` são retratos antigos, mantidos porque geradores de SQL e testes ainda os leem.
+> Não reaplique o SQL 05 em produção: ele devolveria regras antigas.
+
 ## Fontes e escopo
 
 Aplicacao comercial apenas ao tenant `clinica_nubia_oficial`. Universo Prata nao alterada.

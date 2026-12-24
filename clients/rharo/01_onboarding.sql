@@ -21,6 +21,10 @@
 --   principal do ingresso  c64e29f5-0b71-423d-b3fb-b4d2ba527ea8
 --                          (noria.ingress.rharo.b83a356a-c2a7-44e0-b720-7ced778e8e5b@example.invalid)
 -- Rollback: 01_onboarding_rollback.sql.
+--
+-- Aviso de 24/12/2026: registro do que foi aplicado em 02/12; não recria o Rharo de hoje. O prompt, o horário e a equipe
+-- mudaram depois, e a conferência final barra os backups que o I&C Salon ganhou desde então. business_hours sai do I&C
+-- Salon, e a coluna vence settings.business_hours no motor: ao usar de modelo, grave o horário do salão novo nos dois.
 
 begin;
 

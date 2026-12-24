@@ -64,6 +64,9 @@ OCR usa Gemini e Evolution ja configurados, sem nova credencial.
 
 Com banco, workflow e painel publicados, execute integralmente
 `clients/wesley_automoveis/04_ativar_sales.sql` no SQL Editor.
+**So para recriar o tenant do zero.** O prompt e as regras do arquivo sao os da
+ativacao inicial; se a revisao do prompt no ar for outra, ele aborta sem gravar.
+Para mudar o tenant ativo, use propostas SQL como `19_proposta_alinhamento_prompt.sql`.
 Verifica owner/canal/colisoes, configura prompt/quadro e ativa IA/canal Wesley.
 Se encontrar quadro anterior nao comercial, aborta para revisao. Nao apague o
 quadro nem retire a protecao sem investigar.
