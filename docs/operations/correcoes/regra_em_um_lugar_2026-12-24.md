@@ -80,7 +80,8 @@ Gemini real, motor novo, no máximo 3 mensagens por problema:
 - **Motores:** `groundingIsFullName`, `bookingServiceNamesRule` e `turnAdContext` têm uma fonte só. O texto `pending_confirmation_message`, que ninguém lia (conferido no repositório e nas funções e views do banco), deixou de ser gravado no evento.
 - **Painel:** saíram o `TenantOnboardingWizard` e o `promptFactory`, que nenhuma tela usava, 8 imagens (cerca de 1,9 MB) e funções sem uso ou repetidas. Os testes de comportamento vivo passaram a chamar a função que a tela usa.
 - **Validação:** release com 1.549 aprovados, 0 falhas e 11 pulados; painel com 1.146 aprovados e 0 falhas; compilação do painel OK; página inicial e tela de acesso abrem sem erro no console. As telas internas, que pedem login, não foram abertas. Sem chamada ao Gemini: nenhum texto de prompt mudou.
-- **Ficou para depois:** cerca de 2.970 linhas de CSS que parecem sem uso (estimativa; exige conferir tela por tela), `scratch/` e os scripts manuais de diagnóstico, que podem ter dados de clientes.
+- **Ficou para depois:** cerca de 2.970 linhas de CSS que parecem sem uso (estimativa; exige conferir tela por tela).
+- **Diagnósticos antigos:** com autorização do João, saíram os 21 arquivos versionados de `scratch/` e 5 scripts manuais de `scripts/` (`dry_run_*`, `reconcile_pending_whatsapp_media_dry_run.sql` e `cache_catalog_media.cjs`). Continuam no histórico do Git.
 
 ## 6. Publicação (só com autorização explícita)
 
