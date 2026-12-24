@@ -10,7 +10,7 @@
 const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 'turn_failure', 'payment_signal', 'tenant_settings',
   'business_hours', 'emoji_policy', 'http_diagnostics', 'gemini_rate_limit', 'http_client',
   'media_notice', 'supabase_rest', 'conversation_history', 'loop_guard', 'appointment_state',
-  'appointment_request', 'appointment_booking', 'catalog', 'gemini_usage',
+  'appointment_request', 'appointment_template', 'appointment_booking', 'catalog', 'gemini_usage',
   'channel_events', 'session_recall', 'turn_audio', 'turn_queue'];
 // Módulos do motor de salão e do roteador de comandos (n8n/code/command_router.js), fora do motor CORE.
 const SALON_ROUTER_SHARED_MODULES = ['flyers'];

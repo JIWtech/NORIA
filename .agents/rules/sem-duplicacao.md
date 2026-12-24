@@ -44,11 +44,11 @@ Ao criar uma versão nova de contrato, registre no código ou no documento por q
 
 ## Duplicação conhecida: `noria_core.js` × `salon_engine.js`
 
-O motor de salão nasceu como cópia do motor compartilhado, por decisão de 12/11/2026. Em 08/12/2026, das 143 funções com o mesmo nome nos dois motores:
+O motor de salão nasceu como cópia do motor compartilhado, por decisão de 12/11/2026. Em 24/12/2026, as funções com o mesmo nome nos dois motores estão assim:
 
-- 123 vivem em 23 módulos de `n8n/sources/shared/`, projetados pelo build nas regiões `// >>> shared_<nome>` dos dois motores;
-- 17 divergem;
-- 3 são idênticas e ficaram fora de região.
+- a maioria vive nos módulos de `n8n/sources/shared/` listados em `ENGINE_SHARED_MODULES` ([`shared_regions.cjs`](../../scripts/lib/shared_regions.cjs)), projetados pelo build nas regiões `// >>> shared_<nome>` dos dois motores;
+- 13 divergem;
+- 1 é idêntica e ficou fora de região (`salesRedactPersonalData`).
 
 O [relatório da duplicação](../../docs/operations/auditorias/duplicacao_core_salon_2026-12-08.md) lista cada divergência, a versão certa e as pendências.
 

@@ -3,6 +3,32 @@
 // (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
 // Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
 // Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
+
+// O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
+function bookingServiceNamesRule(catalog) {
+  const names = [...new Set((Array.isArray(catalog?.matches) ? catalog.matches : [])
+    .map(item => String(item?.name || '').trim()).filter(Boolean))];
+  if (!names.length) return [];
+  return ['- No campo servicos, use somente nomes exatos desta lista do catálogo, sem acrescentar palavras: ' + names.join('; ')
+    + '. Se o que a pessoa pediu não corresponder claramente a um desses nomes, pergunte qual deles é o desejado antes de registrar.'];
+}
+
+function groundingIsFullName(value) {
+  const normalizedName = normalizeText(value)
+    .replace(/[^a-z\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalizedName || normalizedName.length > 160) return false;
+  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  // Reject conversational expressions even when they contain two words.
+  // The name_evidence check still requires the customer's original message.
+  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
+  const words = normalizedName.split(' ');
+  if (words.some(part => conversational.has(part))) return false;
+  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
+  return significant.length >= 2;
+}
+
 function appointmentRequestConfig(context) {
   const settings = settingsFor(context);
   const config = settings.appointment_request;

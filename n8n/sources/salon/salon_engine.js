@@ -233,14 +233,6 @@ function isPaymentSignalPaidText(value = rawText, context = {}) {
   return String(value).split('\n').some(line => compactCommandText(line) === expected);
 }
 
-function paymentSignalConfirmationMessage(context = {}) {
-  const settings = settingsFor(context);
-  const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};
-  const configured = String(settings.payment_signal_confirmation_message || payment.confirmation_message || '').trim();
-  if (configured) return configured;
-  return 'Reserva efetuada! Recebemos sua confirmacao de sinal. A equipe vai conferir o pagamento e seguir com a confirmacao por aqui.';
-}
-
 function paymentSignalAckMessage(context = {}) {
   const settings = settingsFor(context);
   const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};
@@ -1428,6 +1420,21 @@ async function loadRecentHistory(context = {}) {
 // regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: fronteira
 // de encerramento ou reinício e controle humano. Lê do motor: tenantSlug e chatId; usa normalizeText, encodeFilter e
 // supabaseGet.
+
+// Anúncio que trouxe o cliente (Click-to-WhatsApp), lido de mensagens do cliente da sessão. É só contexto para entender a
+// referência; preço, serviço e condição continuam vindo do catálogo e das regras do tenant.
+function turnAdContext(messages = []) {
+  for (const message of [...(messages || [])].reverse()) {
+    if (message?.direction && message.direction !== 'inbound') continue;
+    const referral = message?.raw?.referral || message?.raw_payload?.referral;
+    if (!referral || typeof referral !== 'object' || referral.source !== 'external_ad_reply') continue;
+    const title = String(referral.title || '').trim().slice(0, 200);
+    const body = String(referral.body || '').trim().slice(0, 500);
+    if (title || body) return { title, body };
+  }
+  return null;
+}
+
 function isHumanOutbound(event) {
   if (!event || event.direction !== 'outbound') return false;
   const senderType = normalizeText(event.sender_type);
@@ -1644,6 +1651,32 @@ function parseAppointmentRequestAction(text) {
 // (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
 // Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
 // Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
+
+// O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
+function bookingServiceNamesRule(catalog) {
+  const names = [...new Set((Array.isArray(catalog?.matches) ? catalog.matches : [])
+    .map(item => String(item?.name || '').trim()).filter(Boolean))];
+  if (!names.length) return [];
+  return ['- No campo servicos, use somente nomes exatos desta lista do catálogo, sem acrescentar palavras: ' + names.join('; ')
+    + '. Se o que a pessoa pediu não corresponder claramente a um desses nomes, pergunte qual deles é o desejado antes de registrar.'];
+}
+
+function groundingIsFullName(value) {
+  const normalizedName = normalizeText(value)
+    .replace(/[^a-z\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalizedName || normalizedName.length > 160) return false;
+  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  // Reject conversational expressions even when they contain two words.
+  // The name_evidence check still requires the customer's original message.
+  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
+  const words = normalizedName.split(' ');
+  if (words.some(part => conversational.has(part))) return false;
+  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
+  return significant.length >= 2;
+}
+
 function appointmentRequestConfig(context) {
   const settings = settingsFor(context);
   const config = settings.appointment_request;
@@ -1710,20 +1743,25 @@ async function cancelContextualAppointmentRequest(context, open) {
 }
 // <<< shared_appointment_request
 
-function renderAppointmentRequest(template, appointment, context) {
-  const timeZone = tenantTimeZone(context);
+// >>> shared_appointment_template
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js),
+// projetado pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
+// mensagem do tenant ({nome}, {servicos}, {data} e {hora}) com os dados do agendamento, no fuso do tenant.
+function renderAppointmentRequest(template, appointment, timeZone, invalidMessage = 'APPOINTMENT_REQUEST_TEMPLATE_INVALID') {
+  const zone = String(timeZone || 'America/Sao_Paulo');
   const start = new Date(appointment.starts_at);
   const values = {
     nome: appointment.contact_name || '',
-    // Pedido de avaliação presencial: o recibo deixa claro que é a avaliação, não o serviço.
+    // Pedido de avaliação presencial: a mensagem deixa claro que é a avaliação, não o serviço.
     servicos: (appointment.metadata?.evaluation_visit === true ? 'Avaliação de ' : '') + (appointment.metadata?.services || []).join(' e '),
-    data: new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
-    hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
+    data: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
+    hora: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
   };
-  const text = String(template).replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
-  if (/[{}]/.test(text) || !text.trim()) throw new Error('APPOINTMENT_REQUEST_TEMPLATE_INVALID');
+  const text = String(template || '').replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
+  if (/[{}]/.test(text) || !text.trim()) throw new Error(invalidMessage);
   return text.trim();
 }
+// <<< shared_appointment_template
 
 // Pedidos pendentes da conversa, do mais antigo ao mais novo: há um por pessoa atendida (metadata.recipient_key).
 async function loadOpenAppointmentRequests(context) {
@@ -2310,15 +2348,6 @@ async function flushGeminiUsage() {
   } catch (_) { /* o consumo é só medição */ }
 }
 // <<< shared_gemini_usage
-
-// O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
-function bookingServiceNamesRule(catalog) {
-  const names = [...new Set((Array.isArray(catalog?.matches) ? catalog.matches : [])
-    .map(item => String(item?.name || '').trim()).filter(Boolean))];
-  if (!names.length) return [];
-  return ['- No campo servicos, use somente nomes exatos desta lista do catálogo, sem acrescentar palavras: ' + names.join('; ')
-    + '. Se o que a pessoa pediu não corresponder claramente a um desses nomes, pergunte qual deles é o desejado antes de registrar.'];
-}
 
 async function callGemini(context, fallback, history, catalog, appointments, repairInstruction = '') {
   const agent = context.agent || {};
@@ -3186,22 +3215,6 @@ async function sendChannelMessage(context, text, event) {
   }
 }
 
-function groundingIsFullName(value) {
-  const normalizedName = normalizeText(value)
-    .replace(/[^a-z\s'-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalizedName || normalizedName.length > 160) return false;
-  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
-  // Reject conversational expressions even when they contain two words.
-  // The name_evidence check still requires the customer's original message.
-  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
-  const words = normalizedName.split(' ');
-  if (words.some(part => conversational.has(part))) return false;
-  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
-  return significant.length >= 2;
-}
-
 const SALON_REQUEST_TEMPLATE_DEFAULTS = {
   full_name_template: 'Para eu anotar certinho, qual é o seu nome completo?',
   missing_details_template: 'Para eu registrar seu pedido, me confirma o serviço, o dia e o horário exato que você prefere?',
@@ -3428,20 +3441,6 @@ function salesRedactPersonalData(value = '') {
     .replace(/\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g, '[data pessoal informada]')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email informado]')
     .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}\b/g, '[telefone informado]');
-}
-
-// Anúncio que trouxe o cliente (Click-to-WhatsApp), lido de mensagens do cliente da sessão. É só contexto para entender a
-// referência; preço, serviço e condição continuam vindo do catálogo e das regras do tenant.
-function turnAdContext(messages = []) {
-  for (const message of [...(messages || [])].reverse()) {
-    if (message?.direction && message.direction !== 'inbound') continue;
-    const referral = message?.raw?.referral || message?.raw_payload?.referral;
-    if (!referral || typeof referral !== 'object' || referral.source !== 'external_ad_reply') continue;
-    const title = String(referral.title || '').trim().slice(0, 200);
-    const body = String(referral.body || '').trim().slice(0, 500);
-    if (title || body) return { title, body };
-  }
-  return null;
 }
 
 // Version contract between the CORE and the EXT. Both sides must agree before any commercial decision is applied:
@@ -3763,8 +3762,7 @@ async function runTurn() {
       handoff: true, ai_provider: paidText ? 'payment_signal' : 'payment_signal_media', raw_payload: {
         payment_signal: {
           appointment_update: update,
-          ...(paidText ? {} : { trigger: 'media_receipt' }),
-          pending_confirmation_message: paymentSignalConfirmationMessage(context)
+          ...(paidText ? {} : { trigger: 'media_receipt' })
         }
       }
     });
@@ -3861,7 +3859,7 @@ async function runTurn() {
         const template = (requestAction.kind === 'update' || request.name_completed === true) && requestConfig.reply_mode === 'contextual'
           && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
           ? requestConfig.updated_template : requestConfig.received_template;
-        const received = [renderAppointmentRequest(template, request, context), extraTimeNotice(context, request.starts_at)]
+        const received = [renderAppointmentRequest(template, request, tenantTimeZone(context)), extraTimeNotice(context, request.starts_at)]
           .filter(Boolean).join('\n\n');
         // Seguimento escrito pelo Gemini e revisado no adaptador (ex.: o pedido também era para outra pessoa): vem depois do
         // recibo, só com o pedido gravado. O texto que o modelo pôs ao lado da tag continua fora.

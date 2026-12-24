@@ -2,6 +2,21 @@
 // regiões; ver scripts/lib/shared_regions.cjs. Leitura do histórico da conversa: fronteira
 // de encerramento ou reinício e controle humano. Lê do motor: tenantSlug e chatId; usa normalizeText, encodeFilter e
 // supabaseGet.
+
+// Anúncio que trouxe o cliente (Click-to-WhatsApp), lido de mensagens do cliente da sessão. É só contexto para entender a
+// referência; preço, serviço e condição continuam vindo do catálogo e das regras do tenant.
+function turnAdContext(messages = []) {
+  for (const message of [...(messages || [])].reverse()) {
+    if (message?.direction && message.direction !== 'inbound') continue;
+    const referral = message?.raw?.referral || message?.raw_payload?.referral;
+    if (!referral || typeof referral !== 'object' || referral.source !== 'external_ad_reply') continue;
+    const title = String(referral.title || '').trim().slice(0, 200);
+    const body = String(referral.body || '').trim().slice(0, 500);
+    if (title || body) return { title, body };
+  }
+  return null;
+}
+
 function isHumanOutbound(event) {
   if (!event || event.direction !== 'outbound') return false;
   const senderType = normalizeText(event.sender_type);

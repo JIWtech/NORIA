@@ -136,6 +136,12 @@ for (const [label, router] of routers) {
     assert.equal(r.row.status, 'confirmed');
   });
 
+  test(label + ': confirmar uma avaliação presencial diz que é avaliação, como o recibo da IA', async () => { use();
+    const r = await run({ metadata: { services: ['Mechas'], evaluation_visit: true } });
+    assert.equal(r.result.ok, true, JSON.stringify(r.result));
+    assert.match(r.sentText, /^Maria Silva, confirmado: Avaliação de Mechas,/);
+  });
+
   test(label + ': o evento da confirmação não trava a IA', async () => { use();
     const event = (await run()).events.at(-1);
     assert.equal(event.handoff, false);

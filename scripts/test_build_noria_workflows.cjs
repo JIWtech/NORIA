@@ -42,7 +42,7 @@ try {
     'n8n/sources/shared/gemini_rate_limit.js', 'n8n/sources/shared/http_client.js',
     'n8n/sources/shared/media_notice.js', 'n8n/sources/shared/supabase_rest.js',
     'n8n/sources/shared/conversation_history.js', 'n8n/sources/shared/appointment_state.js',
-    'n8n/sources/shared/appointment_request.js', 'n8n/sources/shared/appointment_booking.js',
+    'n8n/sources/shared/appointment_request.js', 'n8n/sources/shared/appointment_template.js', 'n8n/sources/shared/appointment_booking.js',
     'n8n/sources/shared/catalog.js', 'n8n/sources/shared/gemini_usage.js', 'n8n/sources/shared/channel_events.js',
     'n8n/sources/shared/session_recall.js', 'n8n/sources/shared/turn_audio.js',
     'n8n/sources/shared/turn_queue.js', 'n8n/sources/shared/flyers.js', 'n8n/sources/shared/loop_guard.js',

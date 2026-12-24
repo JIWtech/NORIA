@@ -26,14 +26,6 @@ function isPaymentSignalPaidText(value = rawText, context = {}) {
   return String(value).split('\n').some(line => compactCommandText(line) === expected);
 }
 
-function paymentSignalConfirmationMessage(context = {}) {
-  const settings = settingsFor(context);
-  const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};
-  const configured = String(settings.payment_signal_confirmation_message || payment.confirmation_message || '').trim();
-  if (configured) return configured;
-  return 'Reserva efetuada! Recebemos sua confirmacao de sinal. A equipe vai conferir o pagamento e seguir com a confirmacao por aqui.';
-}
-
 function paymentSignalAckMessage(context = {}) {
   const settings = settingsFor(context);
   const payment = settings.payment && typeof settings.payment === 'object' ? settings.payment : {};

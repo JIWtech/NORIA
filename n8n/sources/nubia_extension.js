@@ -37,7 +37,6 @@ const INTENTS = ['info_inquiry', 'comparison', 'availability_request', 'booking_
 const ACTIONABLE_INTENTS = ['availability_request', 'booking_intent', 'slot_change', 'reschedule', 'cancellation',
   'payment_report', 'human_request', 'complaint'];
 const ROLES = ['mentioned', 'asked_about', 'compared', 'interested', 'selected', 'booking_target'];
-const ACTIONABLE_ROLES = ['interested', 'selected', 'booking_target'];
 const TOPICS = ['presentation', 'price', 'preparation', 'what_to_bring', 'general_info', 'catalog', 'location', 'payment_terms', 'booking_rules', 'health_or_safety', 'audience'];
 const DISPOSITIONS = ['active', 'declined', 'closed_by_customer', 'resolved'];
 const CONFIDENCE = ['low', 'medium', 'high'];

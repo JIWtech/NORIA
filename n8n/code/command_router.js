@@ -270,19 +270,26 @@ function geminiKeyFor(tenantSlug) {
     return 'Reserva confirmada! Recebemos a confirmacao do sinal. A equipe vai seguir com a confirmacao final por aqui.';
   }
 
-  function renderAppointmentRequest(template, row, settings) {
-    const timeZone = String(settings.timezone || 'America/Sao_Paulo');
-    const start = new Date(row.starts_at);
-    const values = {
-      nome: row.contact_name || '',
-      servicos: (row.metadata?.services || []).join(' e '),
-      data: new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
-      hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
-    };
-    const text = String(template || '').replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
-    if (/[{}]/.test(text) || !text.trim()) throw new Error('Modelo de mensagem invalido. Revise a configuracao do pedido.');
-    return text.trim();
-  }
+  const TEMPLATE_INVALID_MESSAGE = 'Modelo de mensagem invalido. Revise a configuracao do pedido.';
+// >>> shared_appointment_template
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js),
+// projetado pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
+// mensagem do tenant ({nome}, {servicos}, {data} e {hora}) com os dados do agendamento, no fuso do tenant.
+function renderAppointmentRequest(template, appointment, timeZone, invalidMessage = 'APPOINTMENT_REQUEST_TEMPLATE_INVALID') {
+  const zone = String(timeZone || 'America/Sao_Paulo');
+  const start = new Date(appointment.starts_at);
+  const values = {
+    nome: appointment.contact_name || '',
+    // Pedido de avaliação presencial: a mensagem deixa claro que é a avaliação, não o serviço.
+    servicos: (appointment.metadata?.evaluation_visit === true ? 'Avaliação de ' : '') + (appointment.metadata?.services || []).join(' e '),
+    data: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
+    hora: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
+  };
+  const text = String(template || '').replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
+  if (/[{}]/.test(text) || !text.trim()) throw new Error(invalidMessage);
+  return text.trim();
+}
+// <<< shared_appointment_template
 
   // Fuso do tenant: data e hora "de parede" -> instante (sem bibliotecas). NaN se inválido.
   function zonedWallToEpoch(date, time, timeZone) {
@@ -1033,7 +1040,7 @@ function geminiReleaseOutcome(error) {
     // O modelo do tenant valida a configuração, fornece os avisos obrigatórios ao Gemini e é o texto técnico de contingência.
     // O pedido de sinal vai literal: traz valores e dados de pagamento que o Gemini não pode reescrever.
     const templateText = renderAppointmentRequest(depositAfterAvailability ? config.deposit_request_template
-      : isConfirm ? config.confirmation_template : config.slot_rejected_template, row, { timezone: zoneRows?.[0]?.timezone });
+      : isConfirm ? config.confirmation_template : config.slot_rejected_template, row, zoneRows?.[0]?.timezone, TEMPLATE_INVALID_MESSAGE);
     if (isConfirm && payload.conflicts_acknowledged !== true) {
       const conflicts = await httpJson('POST', supabaseUrl + '/rest/v1/rpc/magia_appointment_request_conflicts', serviceHeaders(),
         { p_tenant: tenant.id, p_appointment: appointmentId });
@@ -1180,7 +1187,7 @@ function geminiReleaseOutcome(error) {
       const initialStatus = row.status;
       const configuredText = paymentSignalConfirmationMessage(settings);
       const confirmationText = /\{(nome|servicos|data|hora)\}/.test(configuredText)
-        ? renderAppointmentRequest(configuredText, row, { timezone: await loadTenantTimezone(tenant.id) })
+        ? renderAppointmentRequest(configuredText, row, await loadTenantTimezone(tenant.id), TEMPLATE_INVALID_MESSAGE)
         : configuredText;
       const claimedMetadata = { ...row.metadata, signal_confirmation_state: 'sending',
         signal_confirmation_command: commandId, payment_confirmed_by: user.id };

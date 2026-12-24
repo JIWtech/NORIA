@@ -1,5 +1,11 @@
 # Duplicação entre o CORE e o motor de salão (08/12/2026)
 
+> **Atualização de 24/12/2026.** Restam 13 funções divergentes e 1 idêntica fora de região (`salesRedactPersonalData`).
+> `groundingIsFullName` e `bookingServiceNamesRule` foram para o módulo `appointment_request`; `turnAdContext`, para
+> `conversation_history`. `renderAppointmentRequest` virou o módulo `appointment_template`, que o roteador também usa.
+> `paymentSignalConfirmationMessage` saiu dos motores: ninguém lia o valor gravado, e só o roteador envia esse texto.
+> As tabelas abaixo registram o estado de 08/12.
+
 Este relatório cobre a duplicação entre `n8n/sources/noria_core.js` (CORE) e `n8n/sources/salon/salon_engine.js` (salão). O motor de salão nasceu como cópia do CORE, em decisão de 12/11/2026. Desde então, cada correção precisava ser feita duas vezes, e várias ficaram só de um lado.
 
 O trabalho foi feito no branch `claude/gallant-thompson-5eab03`, a partir de `dev` em `289e98f`. Ficou só local: nada foi publicado, o Supabase não foi tocado e o Gemini real não foi chamado.
