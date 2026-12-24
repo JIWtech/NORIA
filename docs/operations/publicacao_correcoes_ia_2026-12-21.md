@@ -8,7 +8,7 @@ A chave por cliente (`GEMINI_API_KEY_<CLIENTE>`, senão a `GEMINI_API_KEY` geral
 
 - **Falta publicar:** só o nó `CORE | Motor conversacional` de Arte Bronze, I&C Salon e Rharo. O motor compartilhado e o roteador gerados pelo `dev` já são iguais aos do ar.
 - **I&C Salon e Rharo** recebem também o código do `handoff_closed_hours_notice`, que sem o `false` na configuração não muda nada.
-- **Variáveis:** a chave de cada cliente precisa existir no ambiente do serviço `n8n` (Easypanel, com Deploy), por exemplo `GEMINI_API_KEY_ARTE_BRONZE`, `GEMINI_API_KEY_IC_SALON` e `GEMINI_API_KEY_RHARO`. Sem ela, o cliente segue na geral, sem aviso. Em 18/12 às 22h14 nenhuma existia.
+- **Variáveis:** a chave de cada cliente precisa existir no ambiente do serviço `n8n` (Easypanel, com Deploy), por exemplo `GEMINI_API_KEY_ARTE_BRONZE`, `GEMINI_API_KEY_IC_SALON` e `GEMINI_API_KEY_RHARO`. Sem ela, o cliente segue na geral, sem aviso. Conferido em 24/12 às 9h37, só pelos nomes: o contêiner do n8n, no ar desde 18/12 às 22h12, tem apenas a `GEMINI_API_KEY`, sem nenhuma chave por cliente.
 - **Conferência (só leitura, feita em 24/12):**
 
 ```powershell
