@@ -3,13 +3,12 @@
  * Utilitários e helpers para o painel principal de conversa da NORIA (Fase 2 do Redesign)
  *
  * Responsabilidades:
- * 1. Resolução e sanitização de avatares com fallback gracioso para iniciais.
- * 2. Agrupamento visual inteligente de mensagens (timeline grouping).
- * 3. Identificação e formatação elegante de eventos de sistema (central pills).
- * 4. Separadores de data dinâmicos (Hoje, Ontem, dd/mm/aaaa).
- * 5. Formatação concisa de horários de mensagens (ex: 13:51).
- * 6. Distinção de remetentes (Cliente, Assistente IA, Atendente Humano).
- * 7. Formatação semântica do subtítulo do cabeçalho da conversa (status / etapa / responsável).
+ * 1. Agrupamento visual inteligente de mensagens (timeline grouping).
+ * 2. Identificação e formatação elegante de eventos de sistema (central pills).
+ * 3. Separadores de data dinâmicos (Hoje, Ontem, dd/mm/aaaa).
+ * 4. Formatação concisa de horários de mensagens (ex: 13:51).
+ * 5. Distinção de remetentes (Cliente, Assistente IA, Atendente Humano).
+ * 6. Estado apresentado da conversa no cabeçalho e na lista (status / etapa / responsável).
  */
 
 import {
@@ -21,59 +20,6 @@ import {
 import { canonicalKanbanKey } from '../../../services/kanban/kanbanHelpers.js';
 import { visibleAgentName } from '../../../services/agents/agentNames.js';
 import { AI_EXCLUDED_LABEL } from '../../../services/contacts/aiExclusion.js';
-
-/**
- * Extrai iniciais de um nome (até 2 caracteres maiúsculos).
- * @param {string} name
- * @returns {string}
- */
-export function getInitials(name) {
-  if (!name || typeof name !== 'string') return '';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '';
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  return parts[0].slice(0, 2).toUpperCase();
-}
-
-/**
- * Valida e normaliza uma URL de avatar.
- * NUNCA aceita external_handles técnicos (ex: @lid, números de telefone puros)
- * como URLs de imagem.
- * @param {string} url
- * @returns {string|null}
- */
-export function normalizeAvatarUrl(url) {
-  if (!url || typeof url !== 'string') return null;
-  const trimmed = url.trim();
-  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
-  if (!/^https:\/\//i.test(trimmed)) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
-    return parsed.href;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Resolve o estado visual do avatar para componente ou teste.
- * @param {object} params
- * @param {string} params.name
- * @param {string} [params.avatarUrl]
- * @param {boolean} [params.failed]
- * @returns {{ hasImage: boolean, src: string|null, initials: string }}
- */
-export function resolveAvatarState({ name, avatarUrl, failed = false }) {
-  const validUrl = !failed ? normalizeAvatarUrl(avatarUrl) : null;
-  return {
-    hasImage: Boolean(validUrl),
-    src: validUrl,
-    initials: getInitials(name),
-  };
-}
 
 /**
  * Constrói a lista combinada de classes CSS para o container do ContactAvatar,
@@ -886,29 +832,6 @@ export function deriveConversationPresentationState(conversation, options = {}) 
 }
 
 /**
- * Formata semanticamente o subtítulo do cabeçalho da conversa.
- * Consome a lógica centralizada de deriveConversationPresentationState.
- *
- * @param {object} params
- * @param {object} params.conversation
- * @param {object|null} [params.validOwnerAgent]
- * @param {boolean} [params.isAiOwner]
- * @param {string} [params.stageLabel]
- * @returns {{ statusText: string, statusKind: 'human'|'ai'|'follow_up'|'closed'|'none' }}
- */
-export function formatChatHeaderSubtitle({ conversation, validOwnerAgent, isAiOwner, stageLabel = '' }) {
-  const presentation = deriveConversationPresentationState(conversation, {
-    validOwnerAgent,
-    isAiOwner,
-    stageLabel,
-  });
-  return {
-    statusText: presentation.statusText,
-    statusKind: presentation.statusKind,
-  };
-}
-
-/**
  * Formata duração em segundos para mm:ss (ex: 65 -> "01:05")
  * @param {number} seconds
  * @returns {string}
@@ -918,19 +841,6 @@ export function formatRecordingTimer(seconds = 0) {
   const mins = Math.floor(safeSec / 60);
   const secs = safeSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-/**
- * Formata tamanho de arquivo em bytes para formato legível (KB, MB)
- * @param {number} bytes
- * @returns {string}
- */
-export function formatFileSize(bytes = 0) {
-  const safeBytes = Math.max(0, Number(bytes) || 0);
-  if (safeBytes === 0) return '0 B';
-  if (safeBytes < 1024) return `${safeBytes} B`;
-  if (safeBytes < 1024 * 1024) return `${(safeBytes / 1024).toFixed(1)} KB`;
-  return `${(safeBytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
@@ -1058,74 +968,4 @@ export function resolveAttachmentPickerConfig(category = 'all') {
     default:
       return { accept: 'image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv', category: 'all', label: 'Todos os anexos' };
   }
-}
-
-/**
- * Retorna dimensões fixas invioláveis para ContactAvatar
- * @param {{ isHeader?: boolean, isCompact?: boolean }} options
- * @returns {object}
- */
-export function resolveAvatarDimensions({ isHeader = false, isCompact = false } = {}) {
-  const size = isCompact ? 32 : (isHeader ? 42 : 42);
-  return {
-    width: `${size}px`,
-    height: `${size}px`,
-    minWidth: `${size}px`,
-    minHeight: `${size}px`,
-    maxWidth: `${size}px`,
-    maxHeight: `${size}px`,
-    flex: `0 0 ${size}px`,
-    borderRadius: '50%',
-    overflow: 'hidden',
-  };
-}
-
-/**
- * Resolve o estado visual de imagem conforme matriz de mídia
- * @param {object} media
- * @returns {{ type: 'display_image'|'preparing'|'retryable_error'|'storage_error'|'unavailable', url?: string, text?: string }}
- */
-export function resolveImageNoticeState(media = {}) {
-  if (media?.url) {
-    return { type: 'display_image', url: media.url };
-  }
-  if (media?.status === 'stored' && (media?.storagePath || media?.bucket)) {
-    if (media?.loadState === 'retryable_error') {
-      return { type: 'retryable_error', text: 'Não foi possível carregar a imagem original.' };
-    }
-    return { type: 'preparing', text: 'Preparando imagem…' };
-  }
-  if (media?.status === 'pending' || media?.loadState === 'resolving') {
-    return { type: 'preparing', text: 'Preparando imagem…' };
-  }
-  if (['store_failed', 'storage_error', 'persistence_error'].includes(media?.status)) {
-    return { type: 'storage_error', text: 'Falha no carregamento da imagem.' };
-  }
-  return { type: 'unavailable', text: 'Imagem indisponível.' };
-}
-
-/**
- * Garante a regra estrita de apenas UM indicador de status no header (no avatar)
- * @param {{ hasAvatarPresence?: boolean }} options
- * @returns {{ avatarDot: boolean, subtitleDot: boolean, totalDots: number }}
- */
-export function resolveHeaderIndicatorPolicy({ hasAvatarPresence = true } = {}) {
-  return {
-    avatarDot: Boolean(hasAvatarPresence),
-    subtitleDot: false,
-    totalDots: hasAvatarPresence ? 1 : 0,
-  };
-}
-
-/**
- * Retorna as dimensões invariáveis do conversation card e do message preview strip
- * @returns {{ cardHeight: number, previewHeight: number, previewRadius: number, previewWidthBehavior: string }}
- */
-export function resolveConversationCardDimensions() {
-  return {
-    cardHeight: 72,
-    previewHeight: 22,
-    previewRadius: 6,
-    previewWidthBehavior: 'fit-content',
-  };
 }

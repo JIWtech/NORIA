@@ -24,17 +24,6 @@ export function isConversationWaitingForFollowUp(conv = {}) {
   return followUpTime > inboundTime;
 }
 
-export function isCustomerInboundEvent(event = {}, isInternalOperationalEvent = () => false) {
-  if (!event || isInternalOperationalEvent(event)) return false;
-  return String(event.direction || '').toLowerCase() === 'inbound' && String(event.sender_type || '').toLowerCase() !== 'system';
-}
-
-export function isFollowUpOutboundEvent(event = {}, isInternalOperationalEvent = () => false) {
-  if (!event || isInternalOperationalEvent(event)) return false;
-  const service = String(event.service || '').toLowerCase().trim();
-  return String(event.direction || '').toLowerCase() === 'outbound' && (service === 'follow_up' || service === 'follow-up');
-}
-
 export function formatWaitingDuration(isoString, now = Date.now()) {
   if (!isoString) return 'Aguardando cliente';
   const ts = typeof isoString === 'number' ? isoString : Date.parse(isoString);

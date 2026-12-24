@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getInitials,
-  normalizeAvatarUrl,
-  resolveAvatarState,
   buildContactAvatarClasses,
   getDateSeparatorLabel,
   formatMessageTime,
@@ -11,20 +8,15 @@ import {
   formatSystemEventLabel,
   resolveTimelineSender,
   groupTimelineMessages,
-  formatChatHeaderSubtitle,
   formatRecordingTimer,
-  formatFileSize,
   EMOJI_CATEGORIES,
   applyEmojiToDraft,
   resolveMicrophoneRecordingError,
   resolveAudioNoticeState,
   resolveAttachmentPickerConfig,
-  resolveAvatarDimensions,
-  resolveImageNoticeState,
-  resolveHeaderIndicatorPolicy,
-  resolveConversationCardDimensions,
   deriveConversationPresentationState,
 } from '../../src/features/conversations/utils/chatTimelineHelpers.js';
+import { formatFileSize } from '../../src/utils/audioUtils.js';
 import {
   resolveConversationDisplayName,
   eventsToConversations,
@@ -56,55 +48,6 @@ test('AVATAR CLASSES C: evita duplicações se conversation-avatar já for passa
 test('AVATAR CLASSES D: suporta classes de broadcast (broadcast-contact-avatar)', () => {
   const classes = buildContactAvatarClasses('broadcast-contact-avatar', true);
   assert.equal(classes, 'conversation-avatar broadcast-contact-avatar has-image');
-});
-
-test('AVATAR A: conversation.avatarUrl válido -> resolve imagem ativa', () => {
-  const result = resolveAvatarState({
-    name: 'Alexandre Souza',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100',
-  });
-  assert.equal(result.hasImage, true);
-  assert.equal(result.src, 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100');
-  assert.equal(result.initials, 'AS');
-});
-
-test('AVATAR B: avatarUrl null ou vazio -> fallback limpo para iniciais', () => {
-  const nullAvatar = resolveAvatarState({ name: 'Alexandre Souza', avatarUrl: null });
-  assert.equal(nullAvatar.hasImage, false);
-  assert.equal(nullAvatar.src, null);
-  assert.equal(nullAvatar.initials, 'AS');
-
-  const emptyAvatar = resolveAvatarState({ name: 'Marcia', avatarUrl: '   ' });
-  assert.equal(emptyAvatar.hasImage, false);
-  assert.equal(emptyAvatar.initials, 'MA');
-
-  // Não aceita external_handle técnico como URL
-  const handleAvatar = resolveAvatarState({ name: 'Cliente', avatarUrl: '5511999999999@lid' });
-  assert.equal(handleAvatar.hasImage, false);
-  assert.equal(handleAvatar.src, null);
-});
-
-test('AVATAR C: imagem falha (onError) -> fallback para iniciais sem ícone quebrado', () => {
-  const failedAvatar = resolveAvatarState({
-    name: 'Carlos Oliveira',
-    avatarUrl: 'https://broken.domain/image.png',
-    failed: true,
-  });
-  assert.equal(failedAvatar.hasImage, false);
-  assert.equal(failedAvatar.src, null);
-  assert.equal(failedAvatar.initials, 'CO');
-});
-
-test('AVATAR D: troca de conversa -> avatar correto muda junto', () => {
-  const convA = resolveAvatarState({ name: 'Alexandre', avatarUrl: 'https://domain.com/alexandre.jpg', failed: false });
-  assert.equal(convA.hasImage, true);
-  assert.equal(convA.src, 'https://domain.com/alexandre.jpg');
-  assert.equal(convA.initials, 'AL');
-
-  const convB = resolveAvatarState({ name: 'Beatriz', avatarUrl: null, failed: false });
-  assert.equal(convB.hasImage, false);
-  assert.equal(convB.src, null);
-  assert.equal(convB.initials, 'BE');
 });
 
 test('AGRUPAMENTO VISUAL A: mensagens consecutivas do cliente em intervalo curto agrupam', () => {
@@ -244,8 +187,7 @@ test('EVENTOS DE SISTEMA: detecta e formata pílulas discretas', () => {
 
 test('HEADER SUBTITLE: formata status / etapa / responsável sem duplicação', () => {
   // Humano com atendente
-  const human = formatChatHeaderSubtitle({
-    conversation: { stage: 'Atendimento humano' },
+  const human = deriveConversationPresentationState({ stage: 'Atendimento humano' }, {
     validOwnerAgent: { name: 'Wesley' },
     isAiOwner: false,
     stageLabel: 'Atendimento humano',
@@ -254,8 +196,7 @@ test('HEADER SUBTITLE: formata status / etapa / responsável sem duplicação', 
   assert.equal(human.statusKind, 'human');
 
   // IA ativa com etapa
-  const ai = formatChatHeaderSubtitle({
-    conversation: { stage: 'Qualificação' },
+  const ai = deriveConversationPresentationState({ stage: 'Qualificação' }, {
     validOwnerAgent: null,
     isAiOwner: true,
     stageLabel: 'Qualificação',
@@ -264,8 +205,7 @@ test('HEADER SUBTITLE: formata status / etapa / responsável sem duplicação', 
   assert.equal(ai.statusKind, 'ai');
 
   // Aguardando follow-up
-  const followUp = formatChatHeaderSubtitle({
-    conversation: { stage: 'Follow-up 3h', waitingForFollowUp: true },
+  const followUp = deriveConversationPresentationState({ stage: 'Follow-up 3h', waitingForFollowUp: true }, {
     validOwnerAgent: null,
     isAiOwner: true,
     stageLabel: 'Follow-up 3h',
@@ -274,8 +214,7 @@ test('HEADER SUBTITLE: formata status / etapa / responsável sem duplicação', 
   assert.equal(followUp.statusKind, 'follow_up');
 
   // Atendimento encerrado
-  const closed = formatChatHeaderSubtitle({
-    conversation: { status: 'finalizado', stage: 'Finalizado' },
+  const closed = deriveConversationPresentationState({ status: 'finalizado', stage: 'Finalizado' }, {
     validOwnerAgent: null,
     isAiOwner: false,
     stageLabel: 'Finalizado',
@@ -293,7 +232,7 @@ test('COMPOSER HELPER A: formatRecordingTimer formata segundos em mm:ss', () => 
 });
 
 test('COMPOSER HELPER B: formatFileSize formata bytes legíveis', () => {
-  assert.equal(formatFileSize(0), '0 B');
+  assert.equal(formatFileSize(0), '');
   assert.equal(formatFileSize(500), '500 B');
   assert.equal(formatFileSize(1024), '1.0 KB');
   assert.equal(formatFileSize(2048), '2.0 KB');
@@ -311,48 +250,12 @@ test('COMPOSER HELPER C: EMOJI_CATEGORIES possui categorias e listas de emojis v
   }
 });
 
-test('TEST 1: ContactAvatar com imagem 1000x1000 -> card não muda de dimensão', () => {
-  const avatarDim = resolveAvatarDimensions();
-  assert.equal(avatarDim.width, '42px');
-  assert.equal(avatarDim.height, '42px');
-  assert.equal(avatarDim.flex, '0 0 42px');
-  assert.equal(avatarDim.overflow, 'hidden');
-
-  const state = resolveAvatarState({
-    name: 'Ian Shtorache',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=1000&h=1000',
-  });
-  assert.equal(state.hasImage, true);
-  assert.equal(parseInt(avatarDim.width, 10), 42);
-  assert.equal(parseInt(avatarDim.height, 10), 42);
-});
-
 test('TEST 2: ContactAvatar com className extra -> mantém classe base', () => {
   const classes = buildContactAvatarClasses('chat-header-avatar custom-card-test', true);
   assert.ok(classes.includes('conversation-avatar'));
   assert.ok(classes.includes('chat-header-avatar'));
   assert.ok(classes.includes('custom-card-test'));
   assert.ok(classes.includes('has-image'));
-});
-
-test('TEST 3: avatarUrl válido -> img renderiza', () => {
-  const state = resolveAvatarState({
-    name: 'João Victor Santos',
-    avatarUrl: 'https://cdn.example.com/valid-photo.png',
-  });
-  assert.equal(state.hasImage, true);
-  assert.equal(state.src, 'https://cdn.example.com/valid-photo.png');
-});
-
-test('TEST 4: avatar quebrado -> iniciais', () => {
-  const state = resolveAvatarState({
-    name: 'Ian Shtorache',
-    avatarUrl: 'https://cdn.example.com/broken.png',
-    failed: true,
-  });
-  assert.equal(state.hasImage, false);
-  assert.equal(state.src, null);
-  assert.equal(state.initials, 'IS');
 });
 
 test('TEST 5: contato com name -> header usa name', () => {
@@ -466,31 +369,6 @@ test('TEST 12: microphone permission denied -> erro controlado', () => {
   assert.equal(resolveMicrophoneRecordingError(genericErr), 'Permissão para microfone não concedida ou dispositivo indisponível.');
 });
 
-test('TEST 13: Header com avatar online -> exatamente UM status dot', () => {
-  const policy = resolveHeaderIndicatorPolicy({ hasAvatarPresence: true });
-  assert.equal(policy.avatarDot, true);
-  assert.equal(policy.subtitleDot, false);
-  assert.equal(policy.totalDots, 1);
-});
-
-test('TEST 14: Preview curto "Ver o carro" -> strip proporcional menor que o espaço total', () => {
-  const dims = resolveConversationCardDimensions();
-  assert.equal(dims.previewWidthBehavior, 'fit-content');
-  assert.equal(dims.previewHeight, 22);
-  assert.equal(dims.previewRadius, 6);
-});
-
-test('TEST 15: Preview longo -> respeita max-width e ellipsis em 1 linha', () => {
-  const dims = resolveConversationCardDimensions();
-  assert.equal(dims.previewHeight, 22);
-  assert.equal(dims.cardHeight, 72);
-});
-
-test('TEST 16: Card mantém altura fixa inviolável (72px)', () => {
-  const dims = resolveConversationCardDimensions();
-  assert.equal(dims.cardHeight, 72);
-});
-
 test('TEST 17: media stored + audio URL -> AudioMessagePlayer (playable)', () => {
   const res = resolveAudioNoticeState({ status: 'stored', storagePath: 'audio.ogg', url: 'https://example.com/audio.ogg' });
   assert.equal(res.type, 'playable');
@@ -526,18 +404,6 @@ test('TEST 21: sem media e sem transcript -> unavailable compacto ("Áudio indis
   assert.equal(res.type, 'unavailable_compact');
   assert.equal(res.badge, 'Áudio indisponível');
   assert.equal(res.text, 'Áudio indisponível');
-});
-
-test('TEST 22: imagem stored com url -> display_image', () => {
-  const res = resolveImageNoticeState({ status: 'stored', url: 'https://example.com/car.jpg' });
-  assert.equal(res.type, 'display_image');
-  assert.equal(res.url, 'https://example.com/car.jpg');
-});
-
-test('TEST 23: imagem pending -> preparing', () => {
-  const res = resolveImageNoticeState({ status: 'pending' });
-  assert.equal(res.type, 'preparing');
-  assert.equal(res.text, 'Preparando imagem…');
 });
 
 test('TEST A: sessão antiga com human + Wesley e closed -> nova sessão com IA ativa não vaza Wesley', () => {

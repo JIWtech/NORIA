@@ -117,36 +117,3 @@ export async function requestWhatsAppConnection(command, payload, activeTenantSl
 export async function requestCatalogProductRefresh(payload, activeTenantSlug) {
   return sendCommand('refresh_whatsapp_catalog_products', payload, activeTenantSlug, { external: false });
 }
-
-export const integrationTargets = [
-  {
-    area: 'Conversas',
-    table: 'conversations, messages, conversation_events',
-    webhook: 'webhook/telegram?tenant_slug={tenant_slug}',
-    status: 'ativo_telegram',
-  },
-  {
-    area: 'Kanban',
-    table: 'kanban_boards, kanban_columns, kanban_cards',
-    webhook: 'n8n rules mock',
-    status: 'mockado',
-  },
-  {
-    area: 'Funil',
-    table: 'funnels, funnel_stages, opportunities',
-    webhook: 'n8n rules mock',
-    status: 'mockado',
-  },
-  {
-    area: 'Automações',
-    table: 'automation_rules, automation_executions',
-    webhook: 'Telegram Multi-tenant + Command Router',
-    status: 'ativo_parcial',
-  },
-  {
-    area: 'IA',
-    table: 'ai_agents, ai_prompt_versions, knowledge_bases',
-    webhook: 'Gemini por tenant via n8n',
-    status: 'ativo_com_quota',
-  },
-];

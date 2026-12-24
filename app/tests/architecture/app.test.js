@@ -94,12 +94,11 @@ test('REGRESSAO: Ausencia de dependencias circulares entre main.jsx, App.jsx e a
   assert.doesNotMatch(storageCode, /from ['"].*App/, 'appStorage.js nao deve importar App.jsx');
 });
 
-test('REGRESSAO: Helpers de midia e formato continuam presentes em App.jsx', () => {
+test('REGRESSAO: Helpers de midia continuam presentes em App.jsx', () => {
   const appPath = path.join(__dirname, '../../src/app/App.jsx');
   const appCode = fs.readFileSync(appPath, 'utf8');
 
   assert.match(appCode, /const mediaRetryDelays\s*=\s*\[0,\s*800,\s*2200\]/, 'mediaRetryDelays deve estar em App.jsx');
   assert.match(appCode, /function withLocalMediaLoadState\(/, 'withLocalMediaLoadState deve estar em App.jsx');
   assert.match(appCode, /function hasResolvedMediaUrl\(/, 'hasResolvedMediaUrl deve estar em App.jsx');
-  assert.match(appCode, /function formatCurrency\(/, 'formatCurrency deve estar em App.jsx');
 });

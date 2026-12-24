@@ -1,16 +1,3 @@
-export const clientStatus = {
-  client: 'JIW - Soluções Tecnológicas',
-  tenantSlug: 'jiw',
-  channel: 'Telegram',
-  botUsername: '@jiwtech_bot',
-  n8nWorkflow: 'NORIA - Telegram Atendimento',
-  webhookPath: '/webhook/telegram-jiw',
-  mode: 'Regras de Automação',
-  aiStatus: 'Sem IA paga',
-  persistence: 'Supabase configurado',
-  publicTunnel: 'Túnel local ativo',
-};
-
 export const tenants = [
   {
     id: 'clinica_nubia',
@@ -184,59 +171,4 @@ export const funnelStages = [
   { id: 'proposta', name: 'Proposta', count: 1, value: 2500, conversion: 20 },
   { id: 'negociacao', name: 'Negociação', count: 0, value: 0, conversion: 0 },
   { id: 'fechado', name: 'Cliente fechado', count: 0, value: 0, conversion: 0 },
-];
-
-export const automationRules = [
-  {
-    id: 'rule-1',
-    name: 'Pedido de orçamento',
-    trigger: 'Palavra-chave',
-    condition: 'orçamento, proposta, quanto custa, valor ou preço',
-    actions: ['Mover para Orçamento solicitado', 'Criar oportunidade', 'Solicitar humano'],
-    active: true,
-    runs: 4,
-  },
-  {
-    id: 'rule-2',
-    name: 'Suporte de TI urgente',
-    trigger: 'Palavra-chave',
-    condition: 'urgente, fora do ar, sem internet, sistema caiu ou erro',
-    actions: ['Mover para Suporte técnico', 'Solicitar humano'],
-    active: true,
-    runs: 3,
-  },
-  {
-    id: 'rule-3',
-    name: 'Software, site ou automação',
-    trigger: 'Palavra-chave',
-    condition: 'sistema, software, site, landing page, automação, integração',
-    actions: ['Mover para Briefing necessário', 'Classificar software_house'],
-    active: true,
-    runs: 6,
-  },
-  {
-    id: 'rule-4',
-    name: 'Tráfego pago e redes sociais',
-    trigger: 'Palavra-chave',
-    condition: 'tráfego, anúncio, instagram, redes sociais, conteúdo',
-    actions: ['Mover para Qualificação', 'Classificar marketing_digital'],
-    active: true,
-    runs: 2,
-  },
-  {
-    id: 'rule-5',
-    name: 'Dúvidas gerais',
-    trigger: 'Palavra-chave',
-    condition: 'mensagem não relacionada aos serviços digitais da JIW',
-    actions: ['Responder apresentação', 'Aplicar tag atendimento_geral'],
-    active: true,
-    runs: 1,
-  },
-];
-
-export const channelAccounts = [
-  { id: 'ch-1', name: 'Bot Telegram JIW', type: 'Telegram', status: 'conectado', tenant: 'JIW - Soluções Tecnológicas', messages: 12 },
-  { id: 'ch-2', name: 'WhatsApp Oficial', type: 'WhatsApp', status: 'conectado', tenant: 'JIW - Soluções Tecnológicas', messages: 8 },
-  { id: 'ch-3', name: 'Instagram Direct', type: 'Instagram', status: 'preparado', tenant: 'JIW - Soluções Tecnológicas', messages: 3 },
-  { id: 'ch-4', name: 'WebChat Integrado', type: 'WebChat', status: 'ativo', tenant: 'JIW - Soluções Tecnológicas', messages: 1 },
 ];

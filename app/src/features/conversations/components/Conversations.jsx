@@ -68,7 +68,6 @@ import {
 } from '../utils/chatTimelineHelpers.js';
 import {
   formatConversationPreview,
-  formatFileSize,
   isMediaPlaceholderForKind,
   isTechnicalMediaPlaceholder,
   normalizeTechnicalMediaPlaceholder,

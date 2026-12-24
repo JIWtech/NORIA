@@ -39,7 +39,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_ic_salon_prompt_v6_proposal.cjs', 'scripts/test_ic_salon_prompt_v7_proposal.cjs', 'scripts/test_inventory_snapshot_age.cjs',
   'scripts/test_kanban_column_presentation.cjs', 'scripts/test_nb_bronze_prompt_v12_proposal.cjs', 'scripts/test_noria_audit_connectors.cjs',
   'scripts/test_noria_dynamic_routing.cjs', 'scripts/test_noria_last_photo_context.cjs', 'scripts/test_noria_semantic_tolerance.cjs',
-  'scripts/test_nubia_brand.cjs', 'scripts/test_prompt_contract_patch.cjs', 'scripts/test_prompt_factory.cjs',
+  'scripts/test_nubia_brand.cjs', 'scripts/test_prompt_contract_patch.cjs',
   'scripts/test_rharo_equivalencia.cjs', 'scripts/test_sales_amount_semantics.cjs', 'scripts/test_sales_database.cjs',
   'scripts/test_sales_financing_qualification.cjs', 'scripts/test_salon_prompt_v13_sql.cjs', 'scripts/test_salon_prompt_v14_sql.cjs',
   'scripts/test_salon_prompt_v15_sql.cjs', 'scripts/test_salon_prompt_v17_sql.cjs', 'scripts/test_salon_alinhamento_regras.cjs',

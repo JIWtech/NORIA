@@ -160,14 +160,6 @@ function preserveLocalMediaStates(previousData, nextData) {
   return changed ? { ...nextData, conversations } : nextData;
 }
 
-function formatCurrency(value) {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
 function App() {
   const [active, setActive] = useState(getInitialActivePage);
   const [tenantSlug, setTenantSlug] = useState(getInitialTenantSlug);

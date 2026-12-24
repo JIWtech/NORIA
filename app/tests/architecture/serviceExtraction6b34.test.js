@@ -9,11 +9,6 @@ import traverseModule from '@babel/traverse';
 import { markConversationRead } from '../../src/services/reads/conversationDataReads.js';
 import { shouldRefreshConversationState, createDebouncedRealtimeRefresh } from '../../src/services/timeline/realtimeRefresh.js';
 import { getInitialTenantSlug, persistTenantSlug, hasSupabaseConfig, defaultTenantSlug } from '../../src/services/tenants/tenantStorage.js';
-import {
-  statusLabels,
-  getConversationLastMessageOrigin,
-  getConversationLastMessageMeta,
-} from '../../src/features/dashboard/utils/dashboardHelpers.js';
 import * as dataService from '../../src/dataService.js';
 
 const traverse = traverseModule.default || traverseModule;
@@ -98,40 +93,6 @@ test('6B.34 tenantStorage: getInitialTenantSlug, persistTenantSlug e hasSupabase
   assert.equal(defaultTenantSlug, null);
   assert.equal(getInitialTenantSlug(), null);
   assert.equal(getInitialTenantSlug('custom-fallback'), 'custom-fallback');
-});
-
-test('6B.34 dashboardHelpers: origem e metadata de mensagens recentes', () => {
-  assert.equal(statusLabels.ia_ativa, 'Bot ativo');
-  assert.equal(statusLabels.atendimento_humano, 'Atendimento humano');
-
-  // getConversationLastMessageOrigin
-  assert.equal(getConversationLastMessageOrigin(null), null);
-  assert.equal(getConversationLastMessageOrigin({ lastMessageSender: 'Operador VIP' }), 'Operador VIP');
-  assert.equal(getConversationLastMessageOrigin({ messages: [{ from: 'ai' }] }), 'IA');
-  assert.equal(getConversationLastMessageOrigin({ messages: [{ from: 'agent', sent_by: 'Carlos' }] }), 'Carlos');
-  assert.equal(getConversationLastMessageOrigin({ messages: [{ from: 'system' }] }), 'Sistema');
-  assert.equal(getConversationLastMessageOrigin({ messages: [{ from: 'contact' }] }), 'Cliente');
-
-  // getConversationLastMessageMeta
-  const audioMeta = getConversationLastMessageMeta({ messages: [{ media: { kind: 'audio' } }] });
-  assert.equal(audioMeta.type, 'audio');
-  assert.equal(audioMeta.label, 'Áudio');
-
-  const videoMeta = getConversationLastMessageMeta({ lastMessage: '[video]' });
-  assert.equal(videoMeta.type, 'video');
-  assert.equal(videoMeta.label, 'Vídeo');
-
-  const docMeta = getConversationLastMessageMeta({ lastMessage: 'contrato.pdf' });
-  assert.equal(docMeta.type, 'document');
-  assert.equal(docMeta.label, 'Documento');
-
-  const locationMeta = getConversationLastMessageMeta({ messages: [{ location: { lat: 10, lng: 20 } }] });
-  assert.equal(locationMeta.type, 'location');
-  assert.equal(locationMeta.label, 'Localização');
-
-  const textMeta = getConversationLastMessageMeta({ lastMessage: 'Bom dia' });
-  assert.equal(textMeta.type, 'text');
-  assert.equal(textMeta.label, '');
 });
 
 test('6B.34 dataService.js preserva rigorosamente todos os 106 exports públicos após modularização', () => {

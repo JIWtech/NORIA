@@ -15,7 +15,7 @@ O projeto utiliza **React 19 + Vite 6** com **CSS modular puro** (sem Tailwind),
   - `AppNavigation.jsx`: sidebar fixa (`.sidebar`) no desktop e drawer (`.mobile-nav-drawer`) no mobile.
   - `AppTopbar.jsx`: barra superior com título acentuado (`.kanban-title-accent`), seletor multi-tenant (`NoriaSelect`), `NotificationCenter`, atualizar e sair.
 - **Componentes compartilhados (`app/src/components/`):**
-  - `NoriaSelect.jsx`, `AudioMessagePlayer.jsx`, `TenantOnboardingWizard.jsx` e `components/ui/` (`Badge`, `ChannelIcon`, `ContactAvatar`, `EmptyState`, `PanelTitle`, `Skeletons`).
+  - `NoriaSelect.jsx`, `AudioMessagePlayer.jsx` e `components/ui/` (`Badge`, `ChannelIcon`, `ContactAvatar`, `EmptyState`, `PanelTitle`, `Skeletons`).
 - **Módulos por domínio (`app/src/features/`):**
   - `auth/`, `dashboard/`, `conversations/`, `kanban/`, `broadcasts/`, `appointments/`, `settings/`, `notifications/` (com `notifications.css` co-localizado) e `landing/` (`SavingsSimulator.jsx`, `savingsModel.js`, `useLandingMotion.js`).
 
