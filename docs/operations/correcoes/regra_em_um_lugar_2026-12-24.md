@@ -74,6 +74,14 @@ Gemini real, motor novo, no máximo 3 mensagens por problema:
 - A NORIA não tem simulador: nada dela foi testado com o Gemini.
 - Mensagens do painel (confirmar, recusar, propor, cancelar) só têm teste local.
 
+### Segunda rodada de limpeza (24/12)
+
+- **Modelo de mensagem do agendamento:** havia três cópias (dois motores e roteador) e a do roteador estava atrasada. A confirmação enviada pelo painel dizia "Mechas" onde o recibo da IA dizia "Avaliação de Mechas". Agora é o módulo `appointment_template`. No ar, o erro continua até publicar o nó `Executar Comando1` do roteador.
+- **Motores:** `groundingIsFullName`, `bookingServiceNamesRule` e `turnAdContext` têm uma fonte só. O texto `pending_confirmation_message`, que ninguém lia (conferido no repositório e nas funções e views do banco), deixou de ser gravado no evento.
+- **Painel:** saíram o `TenantOnboardingWizard` e o `promptFactory`, que nenhuma tela usava, 8 imagens (cerca de 1,9 MB) e funções sem uso ou repetidas. Os testes de comportamento vivo passaram a chamar a função que a tela usa.
+- **Validação:** release com 1.549 aprovados, 0 falhas e 11 pulados; painel com 1.146 aprovados e 0 falhas; compilação do painel OK; página inicial e tela de acesso abrem sem erro no console. As telas internas, que pedem login, não foram abertas. Sem chamada ao Gemini: nenhum texto de prompt mudou.
+- **Ficou para depois:** cerca de 2.970 linhas de CSS que parecem sem uso (estimativa; exige conferir tela por tela), `scratch/` e os scripts manuais de diagnóstico, que podem ter dados de clientes.
+
 ## 6. Publicação (só com autorização explícita)
 
 1. Salões (Arte Bronze, I&C, Rharo): nó `CORE | Motor conversacional`. Leva junto a chave do Gemini por cliente, pendente em [publicacao_correcoes_ia_2026-12-21.md](../publicacao_correcoes_ia_2026-12-21.md).
