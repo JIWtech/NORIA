@@ -3,7 +3,7 @@
 ## Fonte unica canonical_v2
 
 Perfil opt-in adicional em tenant_settings.settings.grounding_mode. Somente
-clinica_nubia_oficial esta habilitada. Motor em whatsapp_grounded_reply.js.
+clinica_nubia_oficial esta habilitada. Motor em n8n/sources/noria_core.js.
 O system_instruction recebe EXATAMENTE settings.system_prompt (trim), sem
 concatenar prompt legado, personalidade secundaria, prompt versionado ou RAG.
 ai_agents nao e consultado nesse perfil. Credencial GEMINI_API_KEY; modelo
@@ -30,15 +30,13 @@ humana; nao foram enviados avisos retroativos automaticos.
 
 ## Fontes e build
 
-scripts/build_whatsapp_core.cjs extrai funcoes do Telegram V4.8.0 versionado
-com AST TypeScript, aplica adaptadores de contexto/transporte e incorpora
-n8n/code/whatsapp_core_runtime.js. Nao editar o generated diretamente.
+O motor vem de n8n/sources/noria_core.js e os nos do roteador, de n8n/code/ e
+n8n/sources/. Executar node scripts/build_noria_workflows.cjs gera todos os
+workflows. Nao editar os JSON de n8n/workflows/ nem o arquivo generated.
 Personalidade vem das settings, nunca de condicional por nome de cliente.
 
-Executar node scripts/build_whatsapp_core_workflow.cjs para gerar motor e JSON.
-Executar node scripts/build_command_router_workflow.js para gerar o roteador.
-O trecho whatsapp_confirm_signal.js deve permanecer identico ao incorporado
-em command_router.js. O teste de confirmacao executa o roteador completo.
+O no "Executar Comando1" e n8n/code/command_router.js inteiro, e o teste
+scripts/test_build_noria_workflows.cjs confere cada no com a propria fonte.
 
 Implantar migration 017, depois roteador e WhatsApp com opt-in desligado;
 verificar canal/credenciais/modelo e ativar somente o tenant homologado.
@@ -75,7 +73,7 @@ evidencias e estados antes de qualquer alteracao. Nao criar reset automatico.
 ## Testes e limites
 
 ```powershell
-node --test app/src/tenantAccess.test.js app/src/conversationLifecycle.test.js scripts/test_whatsapp_media.cjs scripts/test_whatsapp_core.cjs scripts/test_confirm_payment_core.cjs scripts/test_whatsapp_turn_queue.cjs
+node --test app/tests/features/tenantAccess.test.js app/tests/unit/conversationLifecycle.test.js scripts/test_whatsapp_media.cjs scripts/test_whatsapp_core.cjs scripts/test_confirm_payment_core.cjs scripts/test_whatsapp_turn_queue.cjs
 ```
 
 Teste SQL requer @electric-sql/pglite em TEMP/magia-diag-tools/node_modules.

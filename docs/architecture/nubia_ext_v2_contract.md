@@ -1,6 +1,6 @@
 # EXT Núbia v2 — contrato semântico de serviços e decisão comercial
 
-Status: **EXT v2 e infraestrutura do CORE implementadas localmente; inativas, não conectadas, não publicadas.** Fonte: `n8n/sources/nubia_extension.js`.
+Status (24/12/2026): **em uso pela Núbia, pelo pipeline `services_v1` do CORE.** As seções "O que existe hoje e o que falta" e "O que continua faltando" registram a implantação e não descrevem o estado atual. Fonte: `n8n/sources/nubia_extension.js`.
 Verificações locais: `node --test scripts/test_nubia_extension_v2.cjs`.
 
 Regra: Gemini interpreta · EXT Núbia decide · CORE orquestra e executa · banco valida · auditor verifica.
@@ -35,7 +35,7 @@ e disposição exigem ao menos uma evidência do turno atual. Evidência de hist
 | `ambiguities[]` | `{kind: service|date|time|unit|other, candidate_service_ids}` |
 | `confidence` | `low|medium|high`; `low`, ambiguidade ou `requires_clarification` bloqueiam qualquer ação |
 
-Semântica inválida (campo ausente, serviço desconhecido, evidência inexistente ou fora do turno) → decisão `refused`, nenhuma ação autorizada.
+Semântica inválida (campo ausente, serviço desconhecido, evidência inexistente ou fora do turno) → decisão `refused`, nenhuma ação autorizada. Exceção: `previous_service` e `group_booking` declarados sem prova na mensagem atual são descartados (`<DECLARAÇÃO>_WITHOUT_CURRENT_EVIDENCE_IGNORED`) e o resto do turno segue; evidência inventada continua recusando.
 
 ### `noria_services_decision_v2` (EXT → CORE)
 Envelope idêntico ao da Gênesis: `{...input, noria_phase:'finalize', commercial_decision, commercial_decision_status, commercial_decision_error, commercial_identity}`.
@@ -63,13 +63,13 @@ Campos: identidade (`tenant_id`, `tenant_slug`, `instance`, `remote_jid`, `sessi
 
 - **Fontes**: `tenants`, `channels`, `tenant_settings.settings` (`appointment_scheduling`, `approved_messages`, `business_facts`, `payment`, `payment_signal_enabled`, `appointment_payment_trigger`, `attendance_lifecycle`, `handoff_rules`, `commercial_follow_up`), `tenant_service_catalog`, `follow_up_policies`. Nada comercial é constante da EXT.
 - **Preço**: só serviço ativo com preço válido é `offerable`. Capacidade nunca é emitida (autoridade: RPC); a divergência de capacidade do catálogo é ignorada de propósito.
-- **Bloco aprovado**: só é autorizado se `approved_messages` estiver habilitado com `revision`, e cada `service_id` do bloco tiver preço igual ao do catálogo vivo e em `catalog_prices`, e os valores `R$` do texto pertencerem aos serviços do bloco. Escolha por associação bloco↔serviço (menor bloco que cobre os serviços; empate → nenhum, `AMBIGUOUS_APPROVED_BLOCK`); preparo/o que levar por `service_guidance.<grupo>.before_message|bring_message`. Nenhum nome de chave é fixo.
+- **Bloco aprovado**: só é autorizado se `approved_messages` estiver habilitado com `revision`, e cada `service_id` do bloco tiver preço igual ao do catálogo vivo e em `catalog_prices`, e os valores `R$` do texto pertencerem aos serviços do bloco. Escolha por associação bloco↔serviço (menor bloco que cobre os serviços; empate → nenhum, `AMBIGUOUS_APPROVED_BLOCK`); preparo/o que levar por `service_guidance.<grupo>.before_message|bring_message`; outros tópicos por `approved_messages.blocks.<chave>.topics`. Nenhum nome de chave é fixo.
 - **Agendável por IA** (`schedulable_by: ai`): serviço ativo + `service_resources` + capacidade ≥ 1 em alguma unidade + agenda habilitada + grupo de orientação sem `booking: human`. Caso contrário `human` (handoff) ou `none` (inativo).
 - **Disponibilidade**: autorizada com serviço-alvo único (`selected`/`booking_target` com evidência atual), unidade válida e data. A EXT não consulta a RPC.
 - **Reserva**: exige `booking_intent` com evidência do turno atual, horário, nome completo e `availability` presa a `tenant_id`, `remote_jid`, `session_id`, `request_id`, `turn_token`, `unit_id`, `service_id`, `date` e `time`, com o horário em `available_starts`. A decisão traz `idempotency_key` (`whatsapp:<event_id>`), `completion_claim_allowed:false` e `completion_requires:'rpc_receipt_with_appointment_id'`: a RPC continua sendo a autoridade final de concorrência e capacidade, e "reservado" só pode ser dito com o recibo dela.
 - **Nome**: `slots.name_evidence_ids` aponta a mensagem do cliente (turno atual ou histórico da mesma sessão) que contém o nome literalmente. Nome inferido pelo modelo, de outra sessão ou de mensagem do assistente é recusado. A intenção de reservar continua exigindo evidência do turno atual.
 - **Pagamento**: `forward_payment_declaration` só com exatamente uma reserva pendente. Comando configurado (`appointment_payment_trigger`) é comparado literalmente por linha, sem frases fixas; "fiz o Pix" depende de `payment.declared` do Gemini. Várias pendências, nenhuma ou pagamento desabilitado → não encaminha e pede handoff conforme o caso. Confirmar é sempre humano.
-- **Handoff**: pedido explícito, reclamação, cancelamento, remarcação (sem operação automática), serviço de agendamento humano/sem recurso, pagamento a verificar.
+- **Handoff**: pedido explícito, reclamação, cliente que declara serviço anterior com prova na mensagem atual (`PREVIOUS_SERVICE_CUSTOMER`), cancelamento, remarcação (sem operação automática), serviço de agendamento humano/sem recurso, pagamento a verificar.
 - **Follow-up** (`keep|cancel|none`): `none` em fluxo de reserva/pagamento/handoff ou sem configuração. Só devolve `keep`/`cancel` se `settings.commercial_follow_up.disposition_actions[<disposição>]` existir (chave nova, ainda não configurada → hoje sempre `none`). Não cria nem cancela jobs; as proteções do banco continuam sendo a defesa.
 
 ## Integração com o CORE — infraestrutura implementada, INATIVA
