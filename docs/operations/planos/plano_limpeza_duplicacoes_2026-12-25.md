@@ -28,6 +28,19 @@ Uma mensagem no Gemini real por situação, com a cópia do que está no ar.
 
 Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 testes, 0 falhas. Dashboard, Kanban, Disparos, Agendamentos, Financeiro e Configurações foram abertos em 1440 px (e, menos o Financeiro, também em 390 px): nenhuma classe removida em uso e sem rolagem lateral. Conversas não foi aberta, porque marca a primeira conversa como lida.
 
+## Terceira rodada, 25/12: Gemini, workflows, banco e código (só local)
+
+- **Painel:** os cartões do Kanban redesenhavam todos a cada mudança da tela, porque a hora e os callbacks mudavam sempre. Corrigido: 219 cartões ficaram parados no teste. Quatro telas e o leitor de Excel só são baixados ao abrir (pacote inicial de 1.256 para 1.084 kB). Saíram a tela Funil, sem acesso no menu, e os imports sem uso.
+- **Motores:** saíram nomes e uma função sem uso; a regra "esta reescrita pode sair" virou uma função só (`isUsableRewrite`). O adaptador do salão agora diz "Avaliação de…" no pedido de avaliação, como a mensagem do motor.
+- **Publicação:** `publicar_nos_montados.cjs` publicava sem a trava de autorização; agora exige `NORIA_PUBLISH_AUTHORIZED=1`. Os publicadores usam a biblioteca comum em vez de cópias.
+- **Testes e arquivos:** `test_amount_cases.cjs` só imprimia uma cópia antiga da função; os casos foram para `test_sales_amount_semantics.cjs`. Saíram os prompts v7 a v10 da NB Bronze, iguais ao texto que está nos SQL.
+
+Validação: painel 1.144 testes; motor e banco 1.942 testes, 0 falhas, 21 pulados. Sem Gemini real nesta rodada.
+
+**Gemini:** cerca de US$ 20 por semana, sem desperdício grande. O revisor está em `review_thinking_level = low` na Arte Bronze, I&C e Rharo, mas o [teste de 18/12](../custo_gemini_por_tenant_2026-12-18.md) manda manter `medium`: no `low` ele barrou 8 de 13 rascunhos errados; no `medium`, 13 de 13. Não há registro de quem trocou nem do motivo. Voltar custa cerca de US$ 9 por semana na Arte Bronze (estimativa) e deixa a revisão mais lenta.
+
+**Banco:** a consulta mais cara procura a mensagem pelo id do WhatsApp lendo um índice inteiro (237 ms, 4.070 chamadas). A proposta `indices_de_mensagens.sql` resolve com a mesma regra de unicidade; testada só em banco local.
+
 ## Lista de conversas lenta: aplicado em produção em 25/12
 
 A consulta passou de 8 s e falhou (1 em 20 em 24 horas). Com a autorização do João, foi aplicada a migração `20261225050946_conversation_latest_events_light_indice`. Resultado idêntico (936 conversas da NB Bronze, mesmo resumo). No banco, 0,16 s na repetição e cerca de 3 s na primeira leitura; no painel logado, de 0,7 a 1,3 s em três recargas. Volta: rodar de novo a migração `20261119143447`.
@@ -48,7 +61,10 @@ O Postgres não registrou leitura de disco. A explicação provável, ainda não
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
 2. **Primeira leitura lenta:** conferir memória e swap no Supabase; se confirmar, decidir sobre um servidor com mais memória.
-3. **Banco:** cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
-4. **Roteador:** robô antigo, por último.
+3. **Revisor da IA:** decidir se volta para `medium` nos três salões.
+4. **Banco:** índice das mensagens (`indices_de_mensagens.sql`), cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
+5. **Roteador:** robô antigo, por último.
+6. **Duplicações que ficaram:** o painel busca duas vezes a equipe e a configuração do cliente ao abrir; há regras de cliente fixas no código do painel, que precisam ir para a configuração; o salão ainda compara a instância do WhatsApp letra por letra, diferente do CORE.
+7. **Confirmar antes de apagar:** ponte de preço do I&C, arquivos do JIW/Telegram, cenários antigos da Joyería e geradores SQL antigos da NB Bronze.
 
 Volta: `git revert` do commit correspondente; nos workflows, republicar a versão anterior; nos prompts, `node scripts/prompt_sql.cjs <cliente> --desfazer`.

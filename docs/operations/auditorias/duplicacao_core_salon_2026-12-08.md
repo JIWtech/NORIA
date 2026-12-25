@@ -150,6 +150,8 @@ Nenhuma divergência foi unificada. Em quase todas, a diferença muda o texto en
 
 ## Pendências encontradas
 
+**Situação em 25/12/2026**, conferida no código local: a trava de laço (item 1) está nos dois motores; os itens 3, 5, 6, 7 e 8 e o `divaCatalogIntro` do item 4 foram resolvidos. O item 2 continua aberto. A lista abaixo é o registro de 08/12.
+
 Por prioridade:
 
 1. **Proteções contra laço no salão.** O salão não tem a trava de laço nem a checagem de contato automático de outra empresa. IC Salon, Rharo e Arte Bronze podem responder sem limite a um robô. Ver `runTurn` acima.
