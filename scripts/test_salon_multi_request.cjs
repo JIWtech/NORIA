@@ -249,8 +249,9 @@ test('pedido vencido de outra pessoa não é tocado', async () => {
 
 test('data sem ano na virada: janeiro é o próximo; data recém-passada continua passada', () => {
   const text = code.replace(/\r\n/g, '\n');
-  const start = text.indexOf('\nfunction parseAppointmentStartAt(');
-  const source = text.slice(start, text.indexOf('\n}\n', start) + 3);
+  const start = text.indexOf('\nfunction appointmentYearForDate(');
+  assert.ok(start >= 0 && text.indexOf('\nfunction parseAppointmentStartAt(') > start);
+  const source = text.slice(start, text.indexOf('\n}\n', text.indexOf('\nfunction parseAppointmentStartAt(')) + 3);
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [FakeDate.now()])); }
     static now() { return Date.parse('2026-12-25T15:00:00Z'); }

@@ -8,6 +8,15 @@ function tenantGeminiDailyLimit(settings = {}) {
   return Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500;
 }
 
+// Motivo de diagnóstico quando o portão de uso não libera a chamada.
+function sessionUsageDiagnostic(gate) {
+  return {
+    reason: gate.forceMock ? 'tenant_ai_disabled' : !gate.enabled ? 'provider_disabled'
+      : !gate.hasKey ? 'provider_key_missing' : 'daily_limit_reached',
+    daily_limit: gate.dailyLimit, used_today: gate.usedToday
+  };
+}
+
 function usageGate(context = {}) {
   const settings = settingsFor(context);
   const tenantAiMode = String(

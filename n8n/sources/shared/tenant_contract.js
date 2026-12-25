@@ -15,16 +15,6 @@ function salesSupportedContractVersion() {
   const versions = SUPPORTED_COMMERCIAL_CONTRACTS[declared.contract];
   return Array.isArray(versions) && typeof declared.version === 'string' && versions.includes(declared.version) ? declared.version : '';
 }
-// Orçamento da resposta fundamentada declarado pela EXT; sem declaração, o padrão do motor.
-function salesGroundedMaxOutputTokens() {
-  const value = tenantBusinessRules.modules?.dialogue?.grounded_max_output_tokens;
-  return Number.isInteger(value) && value >= 1024 && value <= 8192 ? value : 2048;
-}
-// Textos de redação declarados pela EXT; o CORE só tem o padrão genérico.
-function salesDialogueCopy(key, fallback) {
-  const value = tenantBusinessRules.modules?.dialogue?.copy?.[key];
-  return typeof value === 'string' && value.trim() ? value : fallback;
-}
 function hasRevisionedServiceTextsContract() {
   const modules = tenantBusinessRules.modules;
   return typeof modules?.approved_service_texts === 'boolean'

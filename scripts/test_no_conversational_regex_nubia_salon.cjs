@@ -107,9 +107,18 @@ test('[nubia] campos novos ausentes ou fora do contrato falham fechado', async (
 
 test('[nubia] pergunta de endereço não é desviada por regex antes do Gemini (action=location do esquema resolve)', async () => {
   const { groundingDirectReply } = await loadEngine(SOURCES.core, ['groundingDirectReply']);
-  assert.equal(groundingDirectReply(CONTEXT, 'Qual o endereço de vocês?', []), null);
-  assert.equal(groundingDirectReply(CONTEXT, 'onde fica a clínica?', []), null);
-  assert.equal(groundingDirectReply(CONTEXT, '[audio]', []).source, 'unsupported_media', 'placeholder técnico continua');
+  assert.equal(groundingDirectReply('Qual o endereço de vocês?'), null);
+  assert.equal(groundingDirectReply('onde fica a clínica?'), null);
+  assert.equal(groundingDirectReply('[audio]').source, 'unsupported_media', 'placeholder técnico continua');
+});
+
+test('[nubia] data dita sem ano na virada: janeiro é o próximo, e o ano escrito vale como foi escrito', async () => {
+  const { groundingDateFromEvidence } = await loadEngine(SOURCES.core, ['groundingDateFromEvidence']);
+  const dita = text => groundingDateFromEvidence(text, '2026-12-25T12:00:00-03:00', CONTEXT);
+  assert.equal(dita('pode ser 05/01?'), '2027-01-05');
+  assert.equal(dita('pode ser 30/12?'), '2026-12-30');
+  assert.equal(dita('foi no dia 20/12'), '2026-12-20', 'data recém-passada continua passada');
+  assert.equal(dita('05/01/2026'), '2026-01-05');
 });
 
 test('[nubia] declaração de pagamento: só o gatilho configurado é comando; frases prontas saíram', async () => {

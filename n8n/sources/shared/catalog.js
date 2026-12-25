@@ -1,20 +1,6 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: preço formatado e contexto do
-// catálogo para o modelo. Usa encodeFilter e supabaseGet.
-function formatCatalogPrice(item = {}) {
-  if (item.price === null || item.price === undefined || item.price === '') {
-    return 'preço sob consulta';
-  }
-
-  const numeric = Number(item.price);
-
-  if (!Number.isFinite(numeric)) {
-    return String(item.price);
-  }
-
-  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
-}
-
+// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: contexto do catálogo para o modelo.
+// Usa encodeFilter e supabaseGet.
 function catalogRowsToContext(rows = []) {
   return rows.map((item, index) => {
     const price =

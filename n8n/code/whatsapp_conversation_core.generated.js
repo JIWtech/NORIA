@@ -48,6 +48,12 @@ function salesSupportedContractVersion() {
   const versions = SUPPORTED_COMMERCIAL_CONTRACTS[declared.contract];
   return Array.isArray(versions) && typeof declared.version === 'string' && versions.includes(declared.version) ? declared.version : '';
 }
+function hasRevisionedServiceTextsContract() {
+  const modules = tenantBusinessRules.modules;
+  return typeof modules?.approved_service_texts === 'boolean'
+    && modules.messages !== null && typeof modules.messages === 'object' && !Array.isArray(modules.messages);
+}
+// <<< shared_tenant_contract
 // Orçamento da resposta fundamentada declarado pela EXT; sem declaração, o padrão do motor.
 function salesGroundedMaxOutputTokens() {
   const value = tenantBusinessRules.modules?.dialogue?.grounded_max_output_tokens;
@@ -58,12 +64,6 @@ function salesDialogueCopy(key, fallback) {
   const value = tenantBusinessRules.modules?.dialogue?.copy?.[key];
   return typeof value === 'string' && value.trim() ? value : fallback;
 }
-function hasRevisionedServiceTextsContract() {
-  const modules = tenantBusinessRules.modules;
-  return typeof modules?.approved_service_texts === 'boolean'
-    && modules.messages !== null && typeof modules.messages === 'object' && !Array.isArray(modules.messages);
-}
-// <<< shared_tenant_contract
 // No tenant slug is hardcoded in the shared engine. Client ownership is checked
 // against the Supabase tenant and channel by each extension and loadTenantContext.
 const allowedBusinessProfiles = { vehicle_sales_v1: 'sales_v1', services_booking_v2: 'standard', retail_consultative_v1: 'standard' };
@@ -93,8 +93,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_25',
-  built_at: '2026-12-25T14:52:20.435Z',
-  core_sha256: '6f8c52aef59910ca364d05ef0bc063c92c7bbc3e8d4dc85992b239c1438793fe',
+  built_at: '2026-12-25T15:06:21.079Z',
+  core_sha256: '51ac45575959a435e8f58dea055e117c62e224d4421e93958c2101723b476f82',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1798,9 +1798,8 @@ async function saveAppointmentRequest(context, action, open) {
 // >>> shared_appointment_booking
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Agendamento direto pela tag da resposta: leitura da tag, data e hora no
-// fuso do tenant, criação, sinal informado e rótulo da data. Lê do motor: chatId, tenantSlug, message e
-// activeTenantTimeZone; usa normalizeText, tenantTimeZone, settingsFor, paymentSignalSettingsFor, loadAppointments,
-// appointmentTagDetails, env e os auxiliares REST do Supabase.
+// fuso do tenant, sinal informado e rótulo da data. Lê do motor: activeTenantTimeZone; usa normalizeText, tenantTimeZone,
+// loadAppointments, appointmentTagDetails, env e os auxiliares REST do Supabase.
 function parseAppointmentCreationTag(text) {
   const source = String(text || '').replace(/\[A[C\u00c7][A\u00c3]O\s*:/gi, '[ACAO:');
   const match = source.match(new RegExp(String.raw`\[ACAO\s*:\s*(?:CRIAR_AGENDAMENTO|AGENDAMENTO_CONFIRMADO)([^\]]*)\]`, 'i'));
@@ -1829,6 +1828,11 @@ function isoDateInTenantTimezone(offsetDays = 0, context = {}) {
   }).format(base);
 }
 
+// Ano de uma data dita sem ano: a que ficou mais de seis meses para trás é a do ano que vem (em dezembro, "05/01").
+function appointmentYearForDate(year, month, day, reference) {
+  return Date.UTC(year, month - 1, day) < reference - 183 * 86400000 ? year + 1 : year;
+}
+
 function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
   const rawDateText = String(dateValue || '').trim();
   const dateText = normalizeText(rawDateText);
@@ -1846,8 +1850,7 @@ function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
     day = Number(br[1]); month = Number(br[2]);
     year = br[3] ? Number(br[3]) : Number(new Intl.DateTimeFormat('en-CA', { timeZone: tenantTimeZone(context), year: 'numeric' }).format(new Date()));
     if (year < 100) year += 2000;
-    // Sem ano escrito, data que ficou mais de seis meses para trás é a do ano que vem (em dezembro, "05/01").
-    if (!br[3] && Date.UTC(year, month - 1, day) < Date.now() - 183 * 86400000) year += 1;
+    if (!br[3]) year = appointmentYearForDate(year, month, day, Date.now());
   } else return null;
   const hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
   if (![year, month, day, hour, minute].every(Number.isFinite)
@@ -1864,52 +1867,6 @@ function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
   const check = Object.fromEntries(formatter.formatToParts(new Date(candidate)).filter(p => p.type !== 'literal').map(p => [p.type, Number(p.value)]));
   if (check.year !== year || check.month !== month || check.day !== day || check.hour !== hour || check.minute !== minute) return null;
   return new Date(candidate).toISOString();
-}
-
-async function createAppointmentFromTag(context, tagData, contactName) {
-  const settings = settingsFor(context);
-  if (!tagData) return { created: false, reason: 'no_appointment_tag' };
-
-  const startsAt = parseAppointmentStartAt(tagData.date, tagData.time, context);
-  if (!startsAt) return { created: false, reason: 'invalid_appointment_datetime', tag: tagData };
-
-  const configuredDuration = Number(settings.appointment_duration_minutes || 60);
-  const duration = Number.isFinite(tagData.durationMinutes) && tagData.durationMinutes > 0 ? Math.min(Math.max(tagData.durationMinutes, 15), 480) : Math.min(Math.max(configuredDuration, 15), 480);
-  const endsAt = new Date(new Date(startsAt).getTime() + duration * 60 * 1000).toISOString();
-  const safeContactName = tagData.customerName || contactName || 'Contato';
-  const safeService = tagData.service || 'Atendimento';
-  const title = safeService + ' - ' + safeContactName;
-  const configuredStatus = normalizeText(settings.default_ai_appointment_status || 'pending_payment');
-  const paymentConfig = paymentSignalSettingsFor(context);
-  const paymentRequired = paymentConfig.enabled || configuredStatus === 'pending_payment';
-  const requestedStatus = normalizeText(tagData.status || configuredStatus || 'pending_payment');
-  const allowedStatuses = new Set(['pending_payment', 'scheduled', 'confirmed', 'reserved']);
-  const appointmentStatus = paymentRequired
-    ? 'pending_payment'
-    : (allowedStatuses.has(requestedStatus) ? requestedStatus : 'pending_payment');
-
-  const existingPath = '/rest/v1/appointments?select=id,title,starts_at,status' + '&tenant_id=eq.' + encodeFilter(context.tenant.id) + '&channel_type=eq.whatsapp' + '&external_conversation_id=eq.' + encodeFilter(String(chatId)) + '&starts_at=eq.' + encodeFilter(startsAt) + '&limit=1';
-  const existing = await supabaseGet(existingPath).catch(() => []);
-  if (Array.isArray(existing) && existing.length) return { created: false, duplicate: true, appointment: existing[0], startsAt, endsAt, tag: tagData };
-
-  const payload = {
-    tenant_id: context.tenant.id,
-    title,
-    starts_at: startsAt,
-    ends_at: endsAt,
-    status: appointmentStatus,
-    contact_name: safeContactName,
-    channel_type: 'whatsapp',
-    external_conversation_id: String(chatId),
-    notes: appointmentStatus === 'pending_payment'
-      ? 'Pre-agendamento criado pela IA. Aguardando pagamento do sinal.'
-      : 'Criado automaticamente pela IA a partir da conversa.',
-    metadata: { source: 'ai_conversation', tenant_slug: tenantSlug, service: safeService, customer_name: safeContactName, requested_date: tagData.date, requested_time: tagData.time, duration_minutes: duration, whatsapp_chat_id: String(chatId), whatsapp_message_id: message?.message_id ? String(message.message_id) : null, payment_status: appointmentStatus === 'pending_payment' ? 'awaiting_signal' : 'not_required' },
-  };
-
-  const saved = await supabasePost('/rest/v1/appointments', payload, 'return=representation');
-  const row = Array.isArray(saved) ? saved[0] : saved;
-  return { created: true, appointment: row, startsAt, endsAt, status: appointmentStatus, tag: tagData };
 }
 
 // Agendamento que recebe o aviso de sinal pago: o único aguardando pagamento. Sem gravar, para o motor decidir antes.
@@ -1946,22 +1903,8 @@ function appointmentDateLabel(appointment) {
 
 // >>> shared_catalog
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: preço formatado e contexto do
-// catálogo para o modelo. Usa encodeFilter e supabaseGet.
-function formatCatalogPrice(item = {}) {
-  if (item.price === null || item.price === undefined || item.price === '') {
-    return 'preço sob consulta';
-  }
-
-  const numeric = Number(item.price);
-
-  if (!Number.isFinite(numeric)) {
-    return String(item.price);
-  }
-
-  return 'R$ ' + numeric.toFixed(2).replace('.', ',');
-}
-
+// regiões; ver scripts/lib/shared_regions.cjs. Catálogo de serviços do tenant: contexto do catálogo para o modelo.
+// Usa encodeFilter e supabaseGet.
 function catalogRowsToContext(rows = []) {
   return rows.map((item, index) => {
     const price =
@@ -2003,6 +1946,15 @@ function tenantGeminiDailyLimit(settings = {}) {
   // Existing tenant contract: settings.gemini_daily_limit, default 500, <=0 = unlimited.
   const configuredLimit = Number(settings.gemini_daily_limit ?? 500);
   return Number.isFinite(configuredLimit) ? Math.trunc(configuredLimit) : 500;
+}
+
+// Motivo de diagnóstico quando o portão de uso não libera a chamada.
+function sessionUsageDiagnostic(gate) {
+  return {
+    reason: gate.forceMock ? 'tenant_ai_disabled' : !gate.enabled ? 'provider_disabled'
+      : !gate.hasKey ? 'provider_key_missing' : 'daily_limit_reached',
+    daily_limit: gate.dailyLimit, used_today: gate.usedToday
+  };
 }
 
 function usageGate(context = {}) {
@@ -2927,7 +2879,7 @@ function groundingExtractClockTimes(text) {
 }
 
 // Endereço não é desviado por palavra: a ação 'location' do esquema do Gemini resolve com o endereço oficial do tenant.
-function groundingDirectReply(context, text, history = []) {
+function groundingDirectReply(text) {
   if (/^\[(?:audio|image|video|document|contact|sticker)\]$/im.test(String(text).trim())) {
     return {
       text: 'Recebi seu arquivo. Vou chamar a equipe para verificar o conte\u00fado e continuar por aqui.',
@@ -2953,7 +2905,8 @@ function groundingDateFromEvidence(text, timestamp, context) {
   const iso = value.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) return iso[1];
   const br = value.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/);
-  if (br) return (br[3] || part('year')) + '-' + br[2].padStart(2, '0') + '-' + br[1].padStart(2, '0');
+  if (br) return (br[3] || appointmentYearForDate(Number(part('year')), Number(br[2]), Number(br[1]), date.getTime()))
+    + '-' + br[2].padStart(2, '0') + '-' + br[1].padStart(2, '0');
   if (/depois de amanha/.test(value)) date.setUTCDate(date.getUTCDate() + 2);
   else if (/\bamanha\b/.test(value)) date.setUTCDate(date.getUTCDate() + 1);
   else if (!/\bhoje\b/.test(value)) {
@@ -3688,7 +3641,7 @@ async function defaultPathAutomatedContact(context, history = []) {
 
 // Parada pela trava de laço (módulo loop_guard). pipeline null: caminho padrão (runTurn), que devolve o resultado simples, sem os campos de término do pipeline em fases.
 async function pipelineStopForLoopGuard(context, event, trip, pipeline) {
-  const finish = value => pipeline ? servicesTerminal(value, pipeline) : value;
+  const finish = value => pipeline ? servicesTerminal(value) : value;
   if (!await commit()) return finish({ ok: true, skipped: true, reason: 'superseded' });
   // handoff=true: as próximas mensagens caem na trava humana até a equipe devolver a conversa para a IA. Um único aviso
   // padrão de encaminhamento (sem Gemini) evita deixar sem resposta um cliente real muito ativo; se for robô, o que ele
@@ -5012,7 +4965,7 @@ async function servicesLoadReservations(context) {
     requested_date: row.metadata?.requested_date || null, requested_time: row.metadata?.requested_time || null }));
 }
 
-function servicesTerminal(result, pipeline) {
+function servicesTerminal(result) {
   return { ...result, noria_terminal: true, tenant_id: inputJson.tenant_id, tenant_slug: tenantSlug, instance: inputJson.instance || '',
     remoteJid: chatId, noria_extension: inputJson.noria_extension, noria_contract_version: inputJson.noria_contract_version };
 }
@@ -5022,18 +4975,18 @@ function servicesTerminal(result, pipeline) {
 async function pipelinePrepareGates(context, pipeline, history, event, control, disabledProvider) {
   const settings = settingsFor(context);
   if (normalized === '/reset' || normalized === 'reset') {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
+    if (!await commit()) return servicesTerminal({ ok: true, skipped: true });
     event.ai_provider = 'conversation_reset'; event.service = 'conversation_closed'; event.stage = 'Reset';
     await saveEvent(event);
     const sent = await sendChannelMessage(context, 'Conversa reiniciada. Pode mandar sua próxima mensagem.', event);
-    await complete('done'); return servicesTerminal({ ok: true, ...sent }, pipeline);
+    await complete('done'); return servicesTerminal({ ok: true, ...sent });
   }
   if (settings.ai_enabled !== true || control.lockedByHuman) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
+    if (!await commit()) return servicesTerminal({ ok: true, skipped: true });
     Object.assign(event, { handoff: control.lockedByHuman === true, stage: control.lockEvent?.stage || 'Atendimento humano',
       service: control.lockEvent?.service || 'atendimento_humano', ai_provider: control.lockedByHuman ? 'human_lock' : disabledProvider });
     await saveEvent(event); await complete('done');
-    return servicesTerminal({ ok: true, skipped: true, human_lock: control.lockedByHuman === true }, pipeline);
+    return servicesTerminal({ ok: true, skipped: true, human_lock: control.lockedByHuman === true });
   }
   const loopTrip = await pipelineLoopGuardTrip(context, history);
   if (loopTrip) return pipelineStopForLoopGuard(context, event, loopTrip, pipeline);
@@ -5042,23 +4995,23 @@ async function pipelinePrepareGates(context, pipeline, history, event, control, 
   try {
     await transcribeTurnAudio(context);
   } catch (error) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
+    if (!await commit()) return servicesTerminal({ ok: true, skipped: true });
     Object.assign(event, { ai_provider: 'audio_handoff', handoff: true, stage: 'Atendimento humano', service: 'atendimento_humano',
       ai_error: String(error?.message || error).slice(0, 160) });
     recordTeamReviewWithoutTransfer(context, event);
     await saveEvent(event);
     const sent = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_failed_handoff',
       'Recebi seu áudio, mas não consegui ouvir por aqui. Só um momentinho, vou chamar a equipe para continuar com você.', { handoff: true }), event);
-    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
+    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent });
   }
   const gate = usageGate(context);
   if (!gate.allowed) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
+    if (!await commit()) return servicesTerminal({ ok: true, skipped: true });
     Object.assign(event, { ai_provider: 'fallback_daily_limit', handoff: true, stage: 'Atendimento humano', ai_error: sessionUsageDiagnostic(gate).reason });
     event.raw_payload = { ...(event.raw_payload || {}), ai_availability: sessionUsageDiagnostic(gate) };
     await saveEvent(event);
     const sent = await sendChannelMessage(context, sessionHandoffMessage(context), event);
-    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
+    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent });
   }
   return null;
 }
@@ -5111,7 +5064,7 @@ async function runServicesTurnPrepare(context, pipeline, history, event, control
     semanticFailure = commandEvidence ? '' : String(error?.message || error).slice(0, 120);
   }
   // Fora do try: falha da RPC não pode virar "falha de interpretação" e seguir para a EXT.
-  if (ignoredContact) return servicesTerminal(await ignoreAutomatedContact(context, { model: ignoredModel, ignored_contact: ignoredContact }), pipeline);
+  if (ignoredContact) return servicesTerminal(await ignoreAutomatedContact(context, { model: ignoredModel, ignored_contact: ignoredContact }));
   return {
     operational_command: commandEvidence ? { kind: 'payment_signal', evidence_ids: commandEvidence } : null,
     contract: 'noria_intermediate_services_turn_v1', noria_phase: 'commercial_decision', operation: 'commercial.decide',
@@ -6032,7 +5985,7 @@ async function runRetailTurnPrepare(context, pipeline, history, event, control) 
     semanticFailure = String(error?.message || error).slice(0, 120);
   }
   // Fora do try: falha da RPC não pode virar "falha de interpretação" e seguir para a EXT.
-  if (ignoredContact) return servicesTerminal(await ignoreAutomatedContact(context, { model: ignoredModel, ignored_contact: ignoredContact }), pipeline);
+  if (ignoredContact) return servicesTerminal(await ignoreAutomatedContact(context, { model: ignoredModel, ignored_contact: ignoredContact }));
   return {
     contract: 'noria_intermediate_retail_turn_v1', noria_phase: 'commercial_decision', operation: 'commercial.decide',
     tenant_id: identity.tenant_id, tenant_slug: tenantSlug, instance: identity.instance, remoteJid: chatId,
@@ -6464,11 +6417,7 @@ function sessionHandoffMessage(context = {}) {
   return 'S\u00f3 um momentinho, por favor. Vou chamar a equipe para conferir isso com carinho e continuar seu atendimento por aqui.';
 }
 
-// >>> shared_session_recall
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Retomada da sessão: resume o único agendamento do próprio contato (ou
-// passa à equipe) e traduz o portão de uso do Gemini em motivo de diagnóstico. Usa sessionHandoffMessage (de cada
-// motor) e os módulos appointment_state e appointment_booking.
+// Retomada da sessão: resume o único agendamento do próprio contato, ou passa à equipe.
 async function sessionRecall(context, reason = 'recall') {
   // Never search another customer's number or import archived bot assertions.
   if (reason !== 'recall') return { text: sessionHandoffMessage(context), handoff: true, reason };
@@ -6493,27 +6442,18 @@ async function sessionRecall(context, reason = 'recall') {
   }
 }
 
-function sessionUsageDiagnostic(gate) {
-  return {
-    reason: gate.forceMock ? 'tenant_ai_disabled' : !gate.enabled ? 'provider_disabled'
-      : !gate.hasKey ? 'provider_key_missing' : 'daily_limit_reached',
-    daily_limit: gate.dailyLimit, used_today: gate.usedToday
-  };
-}
-// <<< shared_session_recall
-
-// >>> shared_turn_audio
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Áudios do turno: texto do áudio no histórico, download ou reuso da mídia,
-// limite por turno, transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug,
-// helpers, $json, $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage,
-// session_recall e channel_events.
+// Texto do áudio no histórico: a transcrição salva, ou o texto da mensagem.
 function audioHistoryText(row) {
   const saved = row.raw_payload?.audio_transcriptions?.[row.id] || row.raw_payload?.audio_processing;
   return saved?.version === 'whatsapp_audio_v1' && saved.status === 'transcribed'
     ? saved.text : row.message_text;
 }
 
+// >>> shared_turn_audio
+// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
+// regiões; ver scripts/lib/shared_regions.cjs. Áudios do turno: download ou reuso da mídia, limite por turno,
+// transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug, helpers, $json,
+// $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage e channel_events.
 async function downloadWhatsAppAudio(item) {
   const suffix = tenantEnvSuffix(tenantSlug);
   const instance = inputJson.instance || env('EVOLUTION_INSTANCE_' + suffix);
@@ -15609,8 +15549,8 @@ async function runTurn() {
   if (grounded && (turn.history_overflow || JSON.stringify(history.map(audioHistoryText)).length > 65000)) {
     responseText = 'Vou chamar uma pessoa da equipe para continuar com os detalhes que voc\u00ea j\u00e1 enviou.';
     event.ai_provider = 'context_capacity_handoff'; event.handoff = true; event.stage = 'Atendimento humano';
-  } else if (grounded && groundingDirectReply(context, rawText, history, catalog)) {
-    const direct = groundingDirectReply(context, rawText, history, catalog);
+  } else if (grounded && groundingDirectReply(rawText)) {
+    const direct = groundingDirectReply(rawText);
     responseText = direct.source === 'unsupported_media'
       ? await composeMediaNotice(context, history, 'media_not_transcribed', direct.text, { handoff: direct.handoff === true })
       : direct.text;

@@ -36,7 +36,7 @@ const messageType = text(data.messageType || Object.keys(message)[0] || 'convers
 const fromMe = key.fromMe === true || data.fromMe === true;
 
 // Extrai texto real descompactando containers (templateMessage, interactiveMessage, buttons, ephemeral, viewOnce)
-function extractMessageContent(msg = {}, mType = '') {
+function extractMessageContent(msg = {}) {
   let current = msg;
   for (let depth = 0; depth < 5; depth++) {
     if (current.ephemeralMessage?.message) current = current.ephemeralMessage.message;
@@ -143,7 +143,7 @@ function extractMessageContent(msg = {}, mType = '') {
   return { text: '', type: '' };
 }
 
-const extracted = extractMessageContent(message, messageType);
+const extracted = extractMessageContent(message);
 let messageText = extracted.text;
 let contentType = extracted.type || 'text';
 let base64 = text(data.base64 || message.base64 || message.audioMessage?.base64);

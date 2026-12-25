@@ -291,7 +291,7 @@ test('action=payment e consulta de Pix não são interceptados por regex no dire
     stateOverrides:{customer_name:'',name_evidence:'',service_id:'',service_evidence:'',date:'',date_evidence:'',time:'',time_evidence:''},
     onComposeReply:()=>({reply:'Vou chamar uma pessoa da nossa equipe para te passar os dados certinhos de pagamento 💖',price_claims:[]})
   });
-  assert.equal(core.groundingDirectReply(context,'Qual a chave Pix pra pagar?',[]),null);
+  assert.equal(core.groundingDirectReply('Qual a chave Pix pra pagar?'),null);
   assert.equal(composeCalls,1);
   assert.equal(capturedComposeInput.scheduling_facts.outcome,'payment_details_missing');
   assert.equal(result.handoff,true);
@@ -377,9 +377,9 @@ test('domicílio em bairro não é interceptado como endereço e action=location
       }
       return body({action:'location',reply:'',message_keys:[],price_claims:[],reference_intent:'none',reply_assertions:{states_address:false,memory_excuse:false,claims_booking_or_payment_done:false},state:{customer_name:'',name_evidence:'',service_id:'',service_evidence:'',date:'',date_evidence:'',time:'',time_evidence:'',unit_id:'',unit_evidence:''},contact_context:{kind:'customer',other_business:'',evidence_ids:['now'],quoted_or_forwarded:false,contains_customer_request:true},customer_disposition:{value:'active',evidence_ids:[]}});
     }}},{tenant_slug:'clinica_nubia_oficial',tenant_id:'tenant'},{GEMINI_API_KEY:'fixture',GEMINI_ENABLED:'true',SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture'},{},()=>({}));
-  assert.equal(core.groundingDirectReply(locContext,'Vocês fazem a domicílio no bairro Frade?',[]),null);
+  assert.equal(core.groundingDirectReply('Vocês fazem a domicílio no bairro Frade?'),null);
   // A pergunta de endereço não é mais desviada por palavra antes do Gemini: a ação 'location' do esquema (abaixo) resolve.
-  assert.equal(core.groundingDirectReply(locContext,'Qual o endereço de vocês?',[]),null);
+  assert.equal(core.groundingDirectReply('Qual o endereço de vocês?'),null);
   const res=await core.callGroundedGemini(locContext,[{id:'now',direction:'inbound',message_text:'Onde vocês ficam?',created_at:'2026-10-23T22:01:00-03:00'}],catalog,{rows:[]});
   assert.equal(composeCalls,1);
   assert.equal(res.text,divaLocation);

@@ -1,14 +1,7 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Áudios do turno: texto do áudio no histórico, download ou reuso da mídia,
-// limite por turno, transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug,
-// helpers, $json, $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage,
-// session_recall e channel_events.
-function audioHistoryText(row) {
-  const saved = row.raw_payload?.audio_transcriptions?.[row.id] || row.raw_payload?.audio_processing;
-  return saved?.version === 'whatsapp_audio_v1' && saved.status === 'transcribed'
-    ? saved.text : row.message_text;
-}
-
+// regiões; ver scripts/lib/shared_regions.cjs. Áudios do turno: download ou reuso da mídia, limite por turno,
+// transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug, helpers, $json,
+// $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage e channel_events.
 async function downloadWhatsAppAudio(item) {
   const suffix = tenantEnvSuffix(tenantSlug);
   const instance = inputJson.instance || env('EVOLUTION_INSTANCE_' + suffix);
