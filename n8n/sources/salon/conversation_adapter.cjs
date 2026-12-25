@@ -281,7 +281,9 @@ function createSalonHelpers(helpers, input, env, profile) {
     const text = field('introduction_text');
     const quote = field('introduction_quote');
     if (!isOpeningReply(options) || !/\p{L}{2}/u.test(text) || text.length > 200 || /[[\]\d\n?]/.test(text)) return reply;
-    if (reply.includes(text) || (quote && reply.includes(quote))) return reply;
+    // Nome da atendente já no texto (correção ou reescrita que se apresentou com outras palavras): não apresenta de novo.
+    const name = text.match(/(?<=\s)\p{Lu}\p{L}+/u)?.[0];
+    if (reply.includes(text) || (quote && reply.includes(quote)) || (name && reply.includes(name))) return reply;
     const greeting = field('greeting_quote');
     const greeted = /\p{L}{2}/u.test(greeting) && greeting.length <= 60 && reply.startsWith(greeting);
     const capital = value => value.charAt(0).toLocaleUpperCase('pt-BR') + value.slice(1);
@@ -328,10 +330,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           'de uma reserva anterior, não é afirmação de registro nem promessa: permita, mesmo citando serviço, dia e hora pedidos.',
           'Sem ação de criação, rejeite afirmação ou promessa de que pedido ou alteração deste turno já foi anotado,',
           'registrado, reservado ou encaminhado, mesmo indireta. Relatar status de uma reserva anterior identificada',
-          'ou explicar que ainda não foi registrado é permitido. Um pedido de turno anterior que está em appointment_recipients com',
-          'status pending_confirmation já existe: dizer que a equipe já recebeu esse pedido, que ele ainda não está confirmado ou que',
-          'a equipe vai confirmar o horário por aqui é relato desse status e deve ser permitido (allowed=true), sem dúvida. Só',
-          'rejeite se a resposta disser que esse horário já está confirmado, garantido ou livre. Se não houver nenhuma afirmação de registro, permita a',
+          'ou explicar que ainda não foi registrado é permitido. Se não houver nenhuma afirmação de registro, permita a',
           'saudação, pergunta, resposta informativa ou oferta de ajuda. Use allowed=true e evidence_id vazio nesse caso.',
           'Em dúvida sobre uma afirmação de registro ou sobre o destinatário de uma ação, rejeite.',
           'Quando o rascunho contém a tag CANCELAR_PEDIDO, dizer que retirou ou cancelou o pedido daquela pessoa é correto (o sistema',
@@ -352,10 +351,10 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em claims_registration informe, pelo significado e não por palavras isoladas, se o rascunho afirma que um pedido, horário ou alteração',
           'já foi anotado, registrado, reservado, confirmado ou encaminhado (inclusive com outras palavras). Pergunta, oferta de ajuda,',
           'relato de reserva anterior ou explicação de que ainda não foi registrado não afirmam registro. Sem rascunho, use false.',
-          'Quando appointment_recipients traz um pedido com status pending_confirmation, dizer que a equipe já recebeu esse pedido e ainda vai confirmar o horário é relato de status, não afirmação de registro: use claims_registration=false e allowed=true. Só é afirmação indevida dizer que o horário já está confirmado ou garantido.',
+          'Quando appointment_recipients traz um pedido com status pending_confirmation, dizer que a equipe já recebeu esse pedido, que ele ainda não está confirmado ou que a equipe vai confirmar o horário por aqui é relato de status, não afirmação de registro: use claims_registration=false e allowed=true. Só é afirmação indevida dizer que o horário já está confirmado, garantido ou livre.',
           'Antes de existir pedido, dizer que a equipe ainda vai confirmar o horário, junto com a pergunta pelo dado que falta (como o nome completo), é a orientação exigida pelas regras do salão e não afirma registro nem encaminhamento: use claims_registration=false. Só é afirmação indevida dizer que o pedido já foi anotado, enviado ou passado para a equipe.',
           'Em claims_cancellation informe, pelo significado, se o rascunho afirma que um pedido ou agendamento já foi cancelado, retirado, removido ou desfeito (inclusive com outras palavras). Perguntar qual pedido a pessoa quer retirar não afirma cancelamento. Sem rascunho, use false.',
-          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, trata como possível marcar num dia efetivamente fechado pelas regras de closed_day, converte uma faixa ou turno dito pela pessoa (como “de manhã”, “à tarde” ou “depois das 15h”) em um horário específico que ela não escolheu (como “às 09:00” ou “às 15:00”), ou cumprimenta com bom dia, boa tarde ou boa noite diferente de calendar.cumprimento (o cumprimento da hora local, mesmo que a pessoa tenha usado outro), ou, quando missed_appointment_names existe, afirma que o sistema indica ou registrou falta de alguém, ou exige sinal por falta anterior, para uma pessoa que não está em missed_appointment_names. Sem rascunho ou sem nada disso, use false.',
+          'Em fact_mismatch use true quando o rascunho cita uma data cujo dia da semana não confere com calendar.proximos_dias, afirma um horário ou dias de funcionamento diferentes de calendar.funcionamento, converte uma faixa ou turno dito pela pessoa (como “de manhã”, “à tarde” ou “depois das 15h”) em um horário específico que ela não escolheu (como “às 09:00” ou “às 15:00”), ou cumprimenta com bom dia, boa tarde ou boa noite diferente de calendar.cumprimento (o cumprimento da hora local, mesmo que a pessoa tenha usado outro), ou, quando missed_appointment_names existe, afirma que o sistema indica ou registrou falta de alguém, ou exige sinal por falta anterior, para uma pessoa que não está em missed_appointment_names. Sem rascunho ou sem nada disso, use false.',
           'Em skipped_registration use true quando recent_context e a mensagem atual já trazem o nome completo (nome e sobrenome) de quem será atendido, o serviço, o dia e o horário de um pedido ainda não registrado, e o rascunho, em vez de registrar, pergunta algo opcional (primeira vez, profissional, telefone) ou o nome de quem escreve, ou pede de novo um dado que já foi informado (por exemplo, o nome completo ou o sobrenome que a pessoa já disse). Caso contrário, false.',
           'Em wants_service_list use true quando a mensagem atual pede para saber quais serviços o salão faz, a lista de serviços ou todos os serviços (inclusive como primeira mensagem). Pedido para explicar cada serviço, pergunta sobre um serviço específico ou pergunta se há outras opções parecidas durante um agendamento é false.',
           'Em closed_day use true quando a mensagem atual ou o rascunho trata de marcar num dia efetivamente fechado. Uma data em feriados_datas com horário próprio prevalece sobre feriados_fechado_mes_dia e sobre o dia da semana. Em dia fechado, aceitar o pedido, pedir nome, sugerir dia ou hora específicos ou deixar de pedir outro dia é fact_mismatch. Recusar o dia e perguntar qual outro dia a pessoa prefere é allowed=true e fact_mismatch=false.',
@@ -718,18 +717,20 @@ function createSalonHelpers(helpers, input, env, profile) {
         for (const neighbor of [index - 1, index, index + 1]) if (neighbor >= 0 && neighbor < rows.length) relevant.add(neighbor);
       }
     });
+    // Salão que cobra sinal de todos depois de conferir a vaga (deposit_after_availability) não tem regra própria para quem
+    // faltou: a falta registrada não libera falar dela nem exigir sinal (redator, revisor e reescrita recebem a lista vazia).
+    const depositForAll = requestSettings.deposit_after_availability === true;
+    const registeredMissedNames = contact?.missedNames || [];
+    const missedNames = depositForAll ? [] : registeredMissedNames;
     const identityContext = {
       contact_display_name: contactDisplayName,
       appointment_recipients: existingFacts,
       ...(contact?.invites.length ? { reschedule_invites: facts(contact.invites) } : {}),
       // Faltas registradas (dados do sistema) para o revisor conferir afirmação de falta ou de sinal por falta. Sem a leitura
       // das reservas, o campo não vai: nada se afirma nem se nega.
-      ...(contact ? { missed_appointment_names: contact.missedNames || [] } : {}),
+      ...(contact ? { missed_appointment_names: missedNames } : {}),
       identity_evidence: [...relevant].sort((a, b) => a - b).slice(0, 12).map(index => ({ id: rows[index].id, text: rows[index].text.slice(0, 200) })),
     };
-    const missedNames = contact?.missedNames || [];
-    // Salão que cobra sinal de todos depois de conferir a vaga (deposit_after_availability) não tem regra própria para quem faltou.
-    const depositForAll = requestSettings.deposit_after_availability === true;
     const parts = options.body.system_instruction.parts;
     // Só dados do contato e as guardas que este código confere. A persona, a política comercial e os casos de passagem para
     // a equipe são do system_prompt; o protocolo de tags, datas, agenda e destinatário é do motor
@@ -756,7 +757,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       ] : []),
       // O fato de quem faltou vem do sistema; a política do sinal após falta é do prompt do salão. Gemini real 04/12 (caso
       // Camila): sem falta nenhuma, o modelo leu a regra do prompt e escreveu "o sistema indica falta no seu último atendimento".
-      ...(missedNames.length && depositForAll ? [
+      ...(registeredMissedNames.length && depositForAll ? [
         'O sinal deste salão é igual para todos e quem informa é a equipe, depois de conferir a vaga: não fale de falta e não exija sinal por falta.',
       ] : missedNames.length ? [
         'FALTAS REGISTRADAS DESTE CONTATO (dado do sistema): ' + JSON.stringify(missedNames) + '. A regra do salão de sinal após falta vale só para pedidos destas pessoas, identificadas pelo nome completo.',
@@ -805,7 +806,8 @@ function createSalonHelpers(helpers, input, env, profile) {
       return (existing || []).find(row => row.status === 'pending_confirmation' && row.startsAt === start
         && sameServicesAs(services, row) && normalize(row.nome) === normalize(tagName) && !nameCompletes(row.nome, tagName)) || null;
     };
-    let response = await request(augmented);
+    // A primeira geração usa a reserva do motor; a refeita para registrar é chamada extra e conta no orçamento do tenant.
+    let response = await (options.registrationRetry ? geminiExtra(augmented) : request(augmented));
     // Gemini real 07/12 (sogra, turno 3): a mensagem trazia os dados de outra pessoa e o rascunho repetiu a tag pendente de
     // quem já estava gravado. A reescrita do repeated_pending é sem tag, então o pedido novo nunca era registrado. O rascunho
     // é refeito uma vez, com tag permitida; um texto que não repete o pendente segue todo o caminho normal (revisão e registro).
@@ -837,7 +839,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     const single = tags.length === 1 ? tags[0] : null;
     const field = key => tagField(single, key);
     const name = creation ? field('nome') : '';
-    const depositRequired = Boolean(name && !depositForAll && missedNames.some(person => normalize(person) === normalize(name)));
+    const depositRequired = Boolean(name && missedNames.some(person => normalize(person) === normalize(name)));
     const matched = name ? rows.filter(row => {
       const escaped = normalize(name).replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
       return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escaped + '(?:$|[^\\p{L}\\p{N}])', 'u').test(normalize(row.text));
@@ -874,6 +876,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     let reviewCorrection = '';
     // A correção vem da conferência de um registro (sem segunda revisão): passa pela checagem rápida antes de sair.
     let reviewCorrectionQuick = false;
+    // Leitura do revisor sobre o rascunho: a correção que ele escreveu também leva a apresentação que o salão pede.
+    let draftVerdict = null;
     const correctionOf = verdict => (typeof verdict?.corrected_reply === 'string' ? verdict.corrected_reply.trim().slice(0, 4000) : '');
     // Cada geração principal começa sem seguimento: só o registro desta geração pode deixar um.
     creationFollowUp = '';
@@ -1136,6 +1140,7 @@ function createSalonHelpers(helpers, input, env, profile) {
         const deferred = !handing && !/\[CATALOGO_COMPLETO/iu.test(text) && verdict.defers_to_team === true;
         if (deferred) note('team_deferral_handoff');
         if (!handing && !deferred) {
+          text = withIntroduction(options, verdict, text);
           return { response: text === readText(alternative) ? repaired : messageResponse(repaired, { ...alternative, finishReason: 'STOP' }, text) };
         }
         return { response: messageResponse(repaired, { ...alternative, finishReason: 'STOP' }, tagged(text)) };
@@ -1182,7 +1187,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       }
       note('review_correction_sent');
       const clean = keepFlyerTag(sanitizeTags(correction), { withoutPriceFlyer });
-      return finish('review_correction', handoff || handoffTag.test(clean) ? withHandoff(clean) : plainReply(clean));
+      return finish('review_correction', handoff || handoffTag.test(clean) ? withHandoff(clean) : plainReply(withIntroduction(options, draftVerdict, clean)));
     };
     const fallback = async (reason, guidance = '', { lastResortKey = '', handoff = draftHandoff && !handoffUnneeded } = {}) => {
       note(reason);
@@ -1371,6 +1376,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // Transferência sem texto: o motor enviaria só a frase genérica. Gera resposta contextual antes.
     if (/\[HUMANO_SOLICITADO\]/iu.test(draft) && !visibleText(draft)) return fallback('empty_handoff');
     const verdict = await review(options, draft, null, current, [], identityContext);
+    draftVerdict = verdict;
     handoffUnneeded = draftHandoff && verdict?.handoff_unneeded === true;
     reviewCorrection = correctionOf(verdict);
     priceRequestQuote = typeof verdict?.price_request_quote === 'string' ? verdict.price_request_quote : '';
@@ -1529,7 +1535,7 @@ function createSalonHelpers(helpers, input, env, profile) {
       const final = keepFlyerTag(sanitizeTags(cut));
       // O aviso da recusa sem base promete a confirmação da equipe: a conversa vai para ela (sem passagem, ninguém responderia).
       if (denialReplaced) return finish('unsupported_denial_replaced', withHandoff(final));
-      if (handoffRemoved) return finish('handoff_removed', plainReply(final));
+      if (handoffRemoved) return finish('handoff_removed', plainReply(withIntroduction(options, verdict, final)));
       if (deferral) {
         note('team_deferral_handoff');
         return finish('team_deferral_handoff', withHandoff(final));

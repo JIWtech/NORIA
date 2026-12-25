@@ -77,19 +77,24 @@ test('falhas do modelo e da busca viram "sem decisão" com motivo; falha de banc
 test('proposta enviada vencida não dispara o Gemini; dentro do prazo (padrão 48h ou do tenant) dispara', async () => {
   const hoursAgo = hours => new Date(Date.now() - hours * 3600000).toISOString();
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let sentBody;
+  const customerRow = { id: 'evento-interno', direction: 'inbound', sender_type: 'customer', message_text: 'Pode ser às 15h', created_at: hoursAgo(1),
+    external_conversation_id: '5522999990000@s.whatsapp.net', raw_payload: { segredo: 'interno' } };
   async function run(sentHoursAgo, ttl) {
     let geminiCalls = 0;
     const row = { id: 'a', metadata: { slot_proposal: { id: 'p', status: 'sent', sent_at: hoursAgo(sentHoursAgo), message_id: 'm' } } };
     const ctx = { chatId: 'chat', encodeFilter: encodeURIComponent, env: name => name === 'GEMINI_MODEL' ? 'gemini-test' : 'k', usageGate: () => ({ allowed: true }),
       settingsFor: () => ({ appointment_request: { slot_proposal_resolution_enabled: true, ...(ttl ? { slot_proposal_ttl_hours: ttl } : {}) } }),
       supabaseGet: async path => /slot_proposal->>turn_event/.test(path) ? [] : [row],
-      httpJson: async () => { geminiCalls++; return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ proposal_id: 'p', decision: 'none', turn_event: id }) }] } }] }; } };
+      httpJson: async (method, url, headers, payload) => { geminiCalls++; sentBody = JSON.parse(payload.contents[0].parts[0].text); return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ proposal_id: 'p', decision: 'none', turn_event: id }) }] } }] }; } };
     vm.runInNewContext(fn('salonValidateSlotProposalDecision') + fn('salonSlotProposalDecision') + source.match(/const SALON_SLOT_PROPOSAL_DEFAULT_TTL_HOURS[^;]+;/)[0] + '\n' + fn('salonSlotProposalExpired') + fn('salonSlotProposalTtlMs'), ctx);
-    const result = await ctx.salonSlotProposalDecision({ tenant: { id: 't' } }, [], [{ event_id: id, text: 'ok', received_at: new Date().toISOString() }]);
+    const result = await ctx.salonSlotProposalDecision({ tenant: { id: 't' } }, [customerRow],[{ event_id: id, text: 'ok', received_at: new Date().toISOString() }]);
     return { result, geminiCalls };
   }
   assert.equal((await run(49)).geminiCalls, 0); assert.equal((await run(49)).result, null);
   assert.equal((await run(47)).geminiCalls, 1);
+  // Só a conversa vai ao Gemini, sem telefone nem registro interno da linha do banco.
+  assert.deepEqual(sentBody.history, [{ autor: 'cliente', texto: 'Pode ser às 15h', quando: customerRow.created_at }]);
   assert.equal((await run(3, 2)).geminiCalls, 0); assert.equal((await run(1, 2)).geminiCalls, 1);
 });
 test('segunda geração depois da resolução não herda a revisão e não cria pedido', () => {

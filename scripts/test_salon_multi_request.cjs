@@ -450,6 +450,9 @@ test('Gemini sem texto: tenta de novo e, se vier vazio outra vez, envia a mensag
   assert.equal(retried.sentText, 'Menores de idade são atendidos com o pai ou a mãe junto.');
   const empty = await run({ request: contextual, extra: { fallback_message: fallback }, texts: ['Tenho 15 anos, posso ir sozinha?'], response: ['', ''] });
   assert.equal(empty.sent, 1, 'a pessoa recebe uma mensagem');
+  // Resposta vazia não é resposta cortada: uma nova tentativa só. Se um terceiro texto saísse, seriam três chamadas pagas.
+  const third = await run({ request: contextual, extra: { fallback_message: fallback }, texts: ['Tenho 15 anos, posso ir sozinha?'], response: ['', '', 'Terceira chamada.'] });
+  assert.equal(third.sentText, fallback);
   assert.equal(empty.sentText, fallback);
   assert.ok(empty.events.some(e => e.handoff === true));
 });

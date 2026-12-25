@@ -395,9 +395,9 @@ test('[core] tenant com pedido confirmado pela equipe: o protocolo do pedido con
   assert.doesNotMatch(run.prompt, /pending_payment|SINAL PAGO|\ba cliente\b/i);
 });
 
-test('[core] tag de criação sem agendamento ligado: nada é gravado nem prometido, e a equipe assume', async () => {
+for (const [label, file] of Object.entries(SOURCES)) test('[' + label + '] tag de criação sem agendamento ligado: nada é gravado nem prometido, e a equipe assume', async () => {
   const date = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
-  const run = await runTurn(SOURCES.core, { text: 'quero marcar corte, Ana Souza', history: [],
+  const run = await runTurn(file, { text: 'quero marcar corte, Ana Souza', history: [],
     responses: `Prontinho, marcado! [ACAO: CRIAR_AGENDAMENTO|nome=Ana Souza|servico=Corte|data=${date}|hora=10:00|duracao=120|status=pending_payment]` });
   assert.equal(run.result.ok, true, JSON.stringify(run.result));
   assert.ok(!run.calls.some(c => c.method === 'POST' && /\/appointments$/.test(new URL(c.url).pathname)), 'nenhum agendamento gravado');

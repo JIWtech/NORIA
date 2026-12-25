@@ -64,11 +64,4 @@ function validateTenantProfile(profile) {
   return profile;
 }
 
-function getTenantProfile(slug) {
-  if (typeof slug !== 'string' || !Object.prototype.hasOwnProperty.call(TENANT_PROFILES, slug)) {
-    throw Error('TENANT_ENGINE_PROFILE_INVALID');
-  }
-  return TENANT_PROFILES[slug];
-}
-
-module.exports = { TENANT_PROFILES, getTenantProfile, validateTenantProfile };
+module.exports = { TENANT_PROFILES, validateTenantProfile };

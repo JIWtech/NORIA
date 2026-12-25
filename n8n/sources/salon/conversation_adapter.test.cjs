@@ -1130,6 +1130,9 @@ test('salão que cobra sinal de todos depois da vaga não trava o pedido de quem
   assert.equal(result.reviews[0].booking.deposit_required, false);
   assert.doesNotMatch(result.generations[0][0].text, /FALTAS REGISTRADAS DESTE CONTATO \(dado do sistema\)/);
   assert.match(result.generations[0][0].text, /não fale de falta e não exija sinal por falta/);
+  // O revisor recebe a lista vazia: com o nome nela, ele liberava falar da falta que o redator é proibido de citar.
+  const reviewed = result.requests.find(item => JSON.stringify(item.body || {}).includes('missed_appointment_names'));
+  assert.match(JSON.stringify(reviewed.body), /missed_appointment_names\\*":\s*\[\]/);
 });
 
 test('nome só de reserva anterior exige confirmação explícita do cliente', async () => {
@@ -1194,6 +1197,16 @@ test('cada chamada extra ao Gemini reserva o orçamento diário do tenant antes 
     assert.equal(reserve.body.p_scope, undefined, 'sem escopo global: só o orçamento do tenant, sem lease de concorrência aninhada');
     assert.match(reserve.body.p_lease_id, /^ic_salon_extra:/);
   }
+});
+
+test('o rascunho refeito para registrar um pedido completo também conta no orçamento diário', async () => {
+  const question = 'É a primeira vez dela no salão?';
+  const result = await run({ withBudget: true, draft: parts => (parts[0].text.includes('REGISTRO OBRIGATÓRIO') ? tag : question),
+    verdict: body => ({ ...withEvidence, skipped_registration: body.draft === question }) });
+  assert.equal(result.text, tag);
+  assert.equal(result.generations.length, 2);
+  const extra = result.reviews.length + result.audits.length + result.leftoverChecks.length + result.quickChecks.length + 1;
+  assert.equal(result.rpcCalls.filter(call => call.name === 'magia_gemini_reserve').length, extra);
 });
 
 test('orçamento esgotado recusa a chamada extra sem chamar o Gemini e cai no fluxo de falha existente', async () => {
@@ -2818,6 +2831,13 @@ test('primeira resposta sem a apresentação que o salão exige: a frase entra d
     assert.equal(same.text, draft);
     assert.doesNotMatch(rulesOf(same).system_instruction.parts[0].text, /introduction_text/);
   }
+
+  // Rascunho reprovado: a correção do revisor também leva a apresentação; se ela já traz o nome da atendente, não repete.
+  const corrected = text => run({ draft, scope: opening(), verdict: () => missing({ allowed: false, corrected_reply: text }) });
+  const withCorrection = await corrected('Boa noite, abrimos às 9h.');
+  assert.equal(withCorrection.diagnostics.adapter_outcome, 'review_correction');
+  assert.equal(withCorrection.text, 'Boa noite! ' + intro + '. Abrimos às 9h.');
+  assert.equal((await corrected('Boa noite! Aqui é a Celina. Abrimos às 9h.')).text, 'Boa noite! Aqui é a Celina. Abrimos às 9h.');
 
   // O aviso de passagem para a equipe sai sem apresentação.
   const notice = 'Passei sua conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]';
