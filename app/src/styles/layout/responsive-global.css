@@ -19,11 +19,6 @@
   .kanban-title-accent {
     height: 26px;
   }
-
-  .dashboard-page .metric-card {
-    height: 74px;
-    min-height: 74px;
-  }
 }
 
 /* ==========================================================================
@@ -35,29 +30,13 @@
   }
 
   .brand div:last-child,
-  .nav-item span,
-  .sidebar-footer small,
-  .integration-pill span:last-child {
+  .nav-item span {
     display: none;
   }
 
   .nav-item {
     justify-content: center;
     padding: 12px 0;
-  }
-
-  .content-grid.two {
-    grid-template-columns: 1fr;
-  }
-
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* Dashboard: manter 3 KPIs em 1 linha e evitar layout 2+1 */
-  .dashboard-page .stats-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
   }
 }
 

@@ -44,19 +44,6 @@
   }
 }
 
-/* Metric Cards Skeleton */
-.metric-skeleton-value {
-  width: 44px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  margin: 0 auto;
-}
-
-/* Table Skeletons */
-.table-row-skeleton {
-  pointer-events: none;
-}
-
 /* Conversation Sidebar Skeletons */
 .conversation-item-skeleton {
   pointer-events: none;
@@ -100,10 +87,3 @@
   pointer-events: none;
   cursor: default;
 }
-
-.agent-selection-card-skeleton {
-  pointer-events: none;
-  cursor: default;
-  opacity: 0.75;
-}
-

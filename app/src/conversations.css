@@ -690,29 +690,6 @@
 .conversation-layout .chat-header-status.is-ai { color: #22d3ee; }
 .conversation-layout .chat-header-status.is-human { color: #67e8f9; }
 
-.conversation-layout .chat-header-status-dot {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.conversation-layout .chat-header-status-dot::after {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  border: 1px solid currentColor;
-  opacity: 0;
-  animation: cvStatusPulse 2.2s ease-out infinite;
-}
-
-@keyframes cvStatusPulse {
-  0% { transform: scale(0.6); opacity: 0.7; }
-  100% { transform: scale(1.6); opacity: 0; }
-}
-
 .conversation-layout .chat-header .header-actions {
   gap: 10px;
 }
@@ -1181,29 +1158,6 @@
 }
 
 /* Documentos, produtos, localização, áudio e placeholders */
-.conversation-layout .document-attachment {
-  width: min(300px, 62vw);
-  max-width: 100%;
-  background: rgba(2, 6, 14, 0.4);
-  border: 1px solid var(--cv-border);
-  border-radius: 10px;
-}
-
-.conversation-layout .document-attachment-icon-wrapper {
-  background: var(--cv-accent-soft);
-  color: var(--cv-accent);
-}
-
-.conversation-layout .bubble.ai .document-attachment-icon-wrapper {
-  background: rgba(120, 97, 255, 0.18);
-  color: #b4a7ff;
-}
-
-.conversation-layout .bubble.agent .document-attachment-icon-wrapper {
-  background: rgba(0, 224, 255, 0.14);
-  color: #67e8f9;
-}
-
 .conversation-layout .media-placeholder,
 .conversation-layout .media-download {
   min-width: 0;
@@ -1213,8 +1167,7 @@
   border-radius: 10px;
 }
 
-.conversation-layout .product-attachment,
-.conversation-layout .location-card {
+.conversation-layout .product-attachment {
   max-width: 100%;
 }
 
@@ -1739,7 +1692,6 @@
   .conversation-layout .message-stream { padding: 14px 12px 16px; }
   .conversation-layout .bubble { max-width: 88%; padding: 9px 12px 7px; }
   .conversation-layout .bubble.has-visual-media:not(.is-sticker) { max-width: min(328px, 88%); }
-  .conversation-layout .document-attachment { width: min(300px, 70vw); }
 
   .conversation-layout .composer { padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .conversation-layout .composer-ai-hint { font-size: 12px; }
@@ -1753,8 +1705,7 @@
   .conversation-layout .composer-left-actions > .composer-icon-btn:nth-child(2) { display: none; }
   .conversation-layout .composer-textarea { scrollbar-width: none; }
   .conversation-layout .composer-textarea::-webkit-scrollbar { display: none; }
-  /* Responsável e categoria já aparecem na lista; no cabeçalho fica só a etapa */
-  .conversation-layout .chat-header-owner-chip,
+  /* A categoria já aparece na lista; no cabeçalho fica só a etapa */
   .conversation-layout .chat-header-category-chip { display: none; }
   .conversation-layout .chat-header-stage-chip { max-width: 100%; }
 }
@@ -1870,22 +1821,6 @@
 .conversation-layout .transcribed-audio-card.compact .transcribed-audio-note {
   font-size: 9.5px;
   color: var(--muted-soft);
-}
-
-/* ==========================================================================
-   Localização Estilizada (WhatsApp/Google Maps Style)
-   ========================================================================== */
-.conversation-layout .location-card {
-  border-radius: 12px;
-  background: rgba(11, 18, 32, 0.85);
-  border: 1px solid rgba(242, 244, 247, 0.1);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
-}
-
-.conversation-layout .location-card:hover {
-  border-color: rgba(0, 224, 255, 0.35);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------- Movimento reduzido ---------- */

@@ -5,12 +5,9 @@
    ========================================================================== */
 
 /* Entrada de página: fade curto apenas em opacity (sem transform para evitar engasgo no mount). */
-.dashboard-page,
 .dashboard-page-container,
 .conversation-layout,
 .kanban-page,
-.funnel-page,
-.page-grid,
 .appointments-page,
 .bc-page,
 .settings-page {
@@ -37,19 +34,6 @@
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-
-/* Tooltip do gráfico do Dashboard (keyframe era referenciado e não existia) */
-@keyframes tooltipFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 

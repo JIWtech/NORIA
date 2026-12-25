@@ -23,8 +23,7 @@
   min-width: 0;
 }
 
-.topbar p,
-.topbar-subtitle {
+.topbar p {
   margin: var(--space-1) 0 0;
   color: var(--text);
   font-size: 13px;
@@ -33,7 +32,6 @@
 
 .topbar-actions,
 .header-actions,
-.section-toolbar,
 .toolbar {
   display: flex;
   align-items: center;
@@ -107,40 +105,6 @@
     animation: none;
     background-position: 50% 50%;
   }
-}
-
-.kanban-title-context {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  line-height: 1.2;
-}
-
-.page-context-tenant {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-.page-context-tenant svg {
-  color: var(--brand);
-  flex: 0 0 auto;
-}
-
-.page-context-tenant strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.page-context-segment {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 480;
-  line-height: 1.25;
-  opacity: 0.84;
 }
 
 .topbar-sync-indicator {

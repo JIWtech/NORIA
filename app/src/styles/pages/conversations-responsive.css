@@ -214,8 +214,7 @@
     text-overflow: ellipsis;
   }
 
-  .chat-header-stage-chip,
-  .chat-header-owner-chip {
+  .chat-header-stage-chip {
     height: 22px;
     padding: 0 7px;
     font-size: 11px;
@@ -305,20 +304,6 @@
     color: var(--brand);
     font-weight: 600;
     box-shadow: 0 2px 8px rgba(0, 224, 255, 0.12);
-  }
-
-  .conversation-list .chips .chip-unread-count {
-    background: var(--brand);
-    color: #050911;
-    font-size: 10px;
-    font-weight: 700;
-    padding: 0 5px;
-    border-radius: 999px;
-    height: 16px;
-    min-width: 16px;
-    display: inline-grid;
-    place-items: center;
-    line-height: 1;
   }
 
   .conversation-list .chips .channel-filter-active-chip {
@@ -467,10 +452,6 @@
 .kanban-page {
   display: grid;
   gap: 14px;
-}
-
-.section-toolbar {
-  justify-content: space-between;
 }
 
 .kanban-page {
@@ -1149,8 +1130,7 @@
   border: 0;
 }
 
-.kanban-card .channel-indicator-icon.channel-whatsapp,
-.dashboard-table .channel-indicator.channel-whatsapp {
+.kanban-card .channel-indicator-icon.channel-whatsapp {
   background: transparent;
   border: 0;
 }
@@ -1195,10 +1175,6 @@
   flex: 0 0 auto;
   overflow-wrap: break-word;
   word-break: normal;
-}
-
-.kanban-card-follow-up {
-  border-left-color: #a78bfa;
 }
 
 .follow-up-step-badge {
@@ -1258,27 +1234,6 @@
   margin-top: 2px;
   padding-top: 7px;
   border-top: 1px solid color-mix(in srgb, var(--kanban-stage-accent) 14%, var(--line));
-}
-
-.open-chat-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.open-chat-action-btn:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-  border-color: var(--line-strong);
 }
 
 .column-empty {

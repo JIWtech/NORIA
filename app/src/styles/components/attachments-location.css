@@ -23,11 +23,6 @@
   .kanban-title-accent {
     height: 30px;
   }
-
-  .kanban-title-context {
-    font-size: 12px;
-    gap: 5px;
-  }
 }
 
 .sales-document-details { margin: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
@@ -35,82 +30,6 @@
 .sales-document-details dl { margin: 8px 0; }
 .sales-document-details dt { font-weight: 600; }
 .sales-document-details dd { margin: 0 0 6px; }
-
-/* ==========================================================================
-   NORIA Document & Location Attachments
-   ========================================================================== */
-
-.document-attachment {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--line);
-  max-width: min(360px, 100%);
-  user-select: none;
-}
-
-.document-attachment-icon-wrapper {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-sm);
-  background: rgba(0, 224, 255, 0.1);
-  color: var(--brand);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.bubble.ai .document-attachment-icon-wrapper {
-  background: var(--violet-soft);
-  color: var(--violet);
-}
-
-.document-attachment-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.document-attachment-filename {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.document-attachment-meta {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-
-.document-attachment-action {
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-hover);
-  color: var(--text);
-  border: 1px solid var(--line);
-  cursor: pointer;
-  transition: var(--transition-interactive);
-  text-decoration: none;
-}
-
-.document-attachment-action:hover {
-  background: var(--brand);
-  color: var(--surface-sunken);
-  border-color: var(--brand);
-  box-shadow: 0 0 10px var(--brand-glow);
-}
 
 /* ==========================================================================
    NORIA Location Message (WhatsApp Style)
@@ -313,11 +232,6 @@
 .location-action-link:hover {
   text-decoration: underline;
   opacity: 0.9;
-}
-
-.location-action-disabled {
-  font-size: 11px;
-  color: var(--cv-muted, #64748b);
 }
 
 .location-action-spacer {
