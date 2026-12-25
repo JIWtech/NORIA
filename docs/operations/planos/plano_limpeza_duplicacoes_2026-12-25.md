@@ -11,6 +11,7 @@ Uma mensagem no Gemini real por situação, com a cópia do que está no ar.
 | I&C e Arte Bronze: dois preços na mesma frase | `price_guard.cjs`: cada valor vale para o serviço citado logo antes dele; valor trocado continua recusado | os dois preços saíram certos nos dois salões |
 | Arte Bronze e Rharo: quem já faltou ficava travado por uma regra de sinal que só existe no I&C | `conversation_adapter.cjs`: com `deposit_after_availability` ligado (sinal de todos), a trava não se aplica | pedido registrado direto (Arte Bronze) |
 | Rharo: prompt mandava sugerir horário e o motor proíbe | prompt v29, só a linha das 15h | informou a preferência das 15h sem prometer vaga |
+| Rharo: a IA não se apresentava como Celina | só o prompt (v29) não bastou: falhou em 2 de 6 rodadas. `conversation_adapter.cjs`: na primeira resposta, o revisor copia a apresentação que as regras pedem e o código a encaixa se faltar | com o rascunho que falhou, saiu "Boa noite! Sou a Celina…"; I&C e Arte Bronze conferidos |
 | Rharo: horário antigo na coluna `business_hours` | proposta `clients/rharo/04`, já existente | terça até 19h e sábado até 15h |
 | NB Bronze: prompt descrevia o sistema antigo | proposta `clients/clinica_nubia_oficial/08` (v12), já existente | duas respostas certas |
 | NB Bronze: duas listas do Bronze de Sol | sem mudança: com a mensagem aprovada `solar_itens`, só ela chega à cliente | foi só a lista aprovada |
@@ -24,7 +25,7 @@ Uma mensagem no Gemini real por situação, com a cópia do que está no ar.
 - Estilos de telas que não existem mais: `styles.css`, quase todo o `dashboard-table.css` e os cartões antigos de `agents.css`.
 - Fluxo antigo do Instagram, `docker-compose.local.yml` e `p1_correction.patch`, sem nenhuma referência. Continuam no histórico do Git.
 
-Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 testes, 0 falhas. As telas internas do painel não foram vistas no navegador (exigem login); a remoção se baseia em busca das classes no código.
+Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 testes, 0 falhas. Dashboard, Kanban, Disparos, Agendamentos, Financeiro e Configurações foram abertos em 1440 px (e, menos o Financeiro, também em 390 px): nenhuma classe removida em uso e sem rolagem lateral. Conversas não foi aberta, porque marca a primeira conversa como lida.
 
 ## O que falta
 

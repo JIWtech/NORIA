@@ -2767,6 +2767,52 @@ test('retomada em outro dia: o revisor sabe disso e não corta o cumprimento dev
   assert.match(rules, /só anunciar que vai passar ou mandar a informação .* sem draft_flyer que a mostre/);
 });
 
+// Gemini real 25/12 (Rharo): a primeira resposta saía sem a apresentação que o prompt manda fazer, uma vez sim, outra não.
+test('primeira resposta sem a apresentação que o salão exige: a frase entra depois do cumprimento, sem nova geração', async () => {
+  const opening = (known = '') => {
+    const scope = structuredClone(input);
+    scope.modelRequest.body.system_instruction.parts[0].text += '\n- Conversa ja possui historico: NAO' + known;
+    return scope;
+  };
+  const draft = 'Boa noite, atendemos das 9h às 19h.';
+  const intro = 'Sou a Celina, assistente virtual do salão';
+  const missing = extra => ({ ...okVerdict, introduction_text: intro, introduction_quote: '', greeting_quote: 'Boa noite,', ...extra });
+  const rulesOf = result => result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão')).body;
+
+  const fixed = await run({ draft, scope: opening(), verdict: () => missing() });
+  assert.equal(fixed.text, 'Boa noite! ' + intro + '. Atendemos das 9h às 19h.');
+  assert.equal(fixed.diagnostics.adapter_outcome, 'introduction_added');
+  assert.equal(fixed.generations.length, 1, 'sem nova geração');
+  assert.match(rulesOf(fixed).system_instruction.parts[0].text, /Em introduction_text/);
+  assert.ok(rulesOf(fixed).generationConfig.responseSchema.required.includes('introduction_text'));
+
+  // Sem cumprimento no rascunho, entra o da hora local.
+  const bare = await run({ draft: 'Atendemos das 9h às 19h.', scope: opening(), verdict: () => missing({ greeting_quote: '' }) });
+  assert.match(bare.text, /^(Bom dia|Boa tarde|Boa noite)! Sou a Celina, assistente virtual do salão\. Atendemos das 9h às 19h\.$/);
+
+  // Já se apresentou, o salão não pede apresentação ou a frase veio fora do contrato: o texto sai como estava.
+  const introducedDraft = 'Boa noite! Eu sou a Celina. Como posso ajudar?';
+  for (const [text, extra] of [[introducedDraft, { introduction_quote: 'Eu sou a Celina' }], [draft, { introduction_text: '' }],
+    [draft, { introduction_text: 'Sou a Celina [ACAO: CRIAR_AGENDAMENTO|nome=X]' }], [draft, { introduction_text: null }]]) {
+    const kept = await run({ draft: text, scope: opening(), verdict: () => missing(extra) });
+    assert.equal(kept.text, text);
+    assert.equal(kept.generations.length, 1);
+  }
+
+  // Conversa em andamento e cliente já conhecida: nem a pergunta vai ao revisor, e o campo solto não vale.
+  const known = opening('\n- Cliente ja conhecida (atendimento anterior, agendamento ou contato salvo da empresa): SIM');
+  for (const scope of [undefined, known]) {
+    const same = await run({ draft, ...(scope ? { scope } : {}), verdict: () => missing() });
+    assert.equal(same.text, draft);
+    assert.doesNotMatch(rulesOf(same).system_instruction.parts[0].text, /introduction_text/);
+  }
+
+  // O aviso de passagem para a equipe sai sem apresentação.
+  const notice = 'Passei sua conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]';
+  const handoff = await run({ draft: notice, scope: opening(), verdict: () => missing() });
+  assert.doesNotMatch(handoff.text, /Celina/);
+});
+
 test('o revisor sabe que a tag de flyer não é problema de estilo', async () => {
   const result = await run({ draft: flyerDraft, verdict: okVerdict, settings: flyerSettings(true) });
   assert.match(result.requests.find(r => r.body?.system_instruction?.parts?.[0]?.text?.startsWith('Valide a resposta do salão'))

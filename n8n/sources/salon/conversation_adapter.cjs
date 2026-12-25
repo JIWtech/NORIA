@@ -267,6 +267,28 @@ function createSalonHelpers(helpers, input, env, profile) {
     try { return JSON.parse(readText(candidate)); } catch { return null; }
   }
 
+  // Primeira resposta a quem ainda não é cliente conhecida, pelas linhas do estado operacional que o motor escreve.
+  function isOpeningReply(options) {
+    const engineText = String(options.body.system_instruction?.parts?.[0]?.text || '');
+    return engineText.includes('- Conversa ja possui historico: NAO') && !/^- Cliente ja conhecida \([^)]*\): SIM$/m.test(engineText);
+  }
+
+  // Apresentação que as regras do salão pedem na primeira resposta e o rascunho não trouxe (Gemini real 25/12, Rharo): o
+  // revisor copia os trechos e aqui a frase entra depois do cumprimento. Trecho fora do contrato deixa o texto como está.
+  function withIntroduction(options, verdict, reply) {
+    const field = key => (typeof verdict?.[key] === 'string' ? verdict[key].trim() : '');
+    const text = field('introduction_text');
+    const quote = field('introduction_quote');
+    if (!isOpeningReply(options) || !/\p{L}{2}/u.test(text) || text.length > 200 || /[[\]\d\n?]/.test(text)) return reply;
+    if (reply.includes(text) || (quote && reply.includes(quote))) return reply;
+    const greeting = field('greeting_quote');
+    const greeted = /\p{L}{2}/u.test(greeting) && greeting.length <= 60 && reply.startsWith(greeting);
+    const capital = value => value.charAt(0).toLocaleUpperCase('pt-BR') + value.slice(1);
+    const hello = greeted ? greeting.replace(/[\s,;:]+$/u, '') : capital(calendarFacts().cumprimento);
+    const rest = greeted ? reply.slice(greeting.length).replace(/^[\s,;:!.]+/u, '') : reply;
+    return [/[\p{L}\p{N}]$/u.test(hello) ? hello + '!' : hello, /[.!]$/.test(text) ? text : text + '.', capital(rest)].filter(Boolean).join(' ');
+  }
+
   function reviewRequest(options, draft, booking, current, rows, identity) {
     const engineText = String(options.body.system_instruction?.parts?.[0]?.text || '');
     // Só conta o flyer que o motor listou como ativo (validade e tenant já conferidos lá). Gemini real 09/12: com a tabela
@@ -275,6 +297,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     const draftFlyer = flyerId ? (engineText.includes('\n  - ' + flyerId + ': ') && flyerFacts.get(flyerId)) || { unavailable: true } : null;
     // Linha do estado operacional escrita pelo motor (salon_engine.js, resumedAnotherDay).
     const resumedAnotherDay = engineText.includes('- Conversa retomada em outro dia: SIM');
+    const opening = isOpeningReply(options);
     return geminiExtra({
       ...judged(options, 5000),
       body: {
@@ -367,6 +390,10 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em corrected_reply, quando o rascunho tem algum problema pelos critérios acima (allowed false ou qualquer campo que aponte problema), escreva a resposta completa corrigida para enviar à pessoa: mantenha o tom e o que estava certo, corrija só os problemas, siga salon_rules e calendar, não use marcação de ação e termine com [HUMANO_SOLICITADO] somente se a passagem para a equipe for necessária pelos critérios de handoff_unneeded e unsupported_denial. Essa resposta passa por conferência antes de sair. Sem problema, ou sem rascunho fora da conferência de registro descrita a seguir, use texto vazio.',
           'Na conferência de um registro (com booking) em que slot_stated é false, escreva em corrected_reply a mensagem à pessoa no lugar do registro, sem marcação de ação, sem [HUMANO_SOLICITADO] e sem dizer que registrou, anotou ou confirmou: responda o que a mensagem atual pergunta; se a pessoa já disse ou aceitou na conversa dia e horário exatos para esse serviço e essa pessoa, pergunte se pode registrar nesse dia e horário; um dia ou horário dito só como alternativa, para o caso de o primeiro não dar certo, não substitui o pedido; se ainda não disse, pergunte qual dia e horário ficam bons, sem sugerir.',
           'Em handoff_notice_clear, quando o rascunho contém [HUMANO_SOLICITADO] ou defers_to_team é true, use true somente se o texto visível diz com clareza que a conversa foi passada para a equipe ou um responsável e que alguém vai responder ou continuar por aqui, sem a atendente se apresentar nem dizer que ela mesma vai ajudar (por exemplo, “sou a integrante mais nova da equipe”, “sou a assistente virtual”, o próprio nome ou “estou aqui para ajudar”) e sem pedir dados à pessoa; responder ao cumprimento é permitido; quando o assunto é uma reserva de appointment_recipients, o texto também precisa citar serviço, dia e hora dela. Caso contrário, false. Sem [HUMANO_SOLICITADO] e com defers_to_team false, ou sem rascunho, use true.',
+          // Só na primeira resposta e no fim: o começo da instrução fica igual em todas as revisões do salão.
+          ...(opening ? ['Esta é a primeira resposta da conversa. Em introduction_text escreva, em uma frase curta e sem cumprimento, a apresentação que salon_rules mandam a atendente fazer na primeira resposta a uma mensagem como a atual (quem ela é, com o nome e a função que as regras dão); escreva-a mesmo que o rascunho já a traga, e use texto vazio só quando salon_rules não pedem apresentação nesse caso.',
+            'Em introduction_quote copie, literalmente e sem alterar nada, o trecho do rascunho em que a atendente diz quem é; se ela não diz, use texto vazio.',
+            'Em greeting_quote copie, literalmente e sem alterar nada, o cumprimento que abre o rascunho, com a pontuação dele (por exemplo, “Boa tarde!”); sem cumprimento, use texto vazio. A falta de apresentação, sozinha, não torna allowed false nem pede corrected_reply: o sistema a acrescenta.'] : []),
         ].join(' ') }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({
           draft, booking, current, name_evidence: rows, ...identity, business_name: businessName,
@@ -381,7 +408,8 @@ function createSalonHelpers(helpers, input, env, profile) {
           temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json',
           ...(judgeThinking && /^gemini-3\./.test(judgeModel || modelOf(options.url)) ? { thinkingConfig: { thinkingLevel: judgeThinking } } : {}),
           responseSchema: { type: 'OBJECT', required: ['allowed', 'evidence_id', 'existing_acknowledged', 'deposit_acknowledged', 'remove_suffix',
-            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote', 'unanswered_quotes', 'corrected_reply'], properties: {
+            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote', 'unanswered_quotes', ...(opening ? ['introduction_text', 'introduction_quote', 'greeting_quote'] : []), 'corrected_reply'], properties: {
+            ...(opening ? { introduction_text: { type: 'STRING' }, introduction_quote: { type: 'STRING' }, greeting_quote: { type: 'STRING' } } : {}),
             allowed: { type: 'BOOLEAN' }, evidence_id: { type: 'STRING' }, existing_acknowledged: { type: 'BOOLEAN' },
             deposit_acknowledged: { type: 'BOOLEAN' },
             remove_suffix: { type: 'STRING' }, remove_prefix: { type: 'STRING' }, claims_registration: { type: 'BOOLEAN' },
@@ -1505,6 +1533,8 @@ function createSalonHelpers(helpers, input, env, profile) {
         note('team_deferral_handoff');
         return finish('team_deferral_handoff', withHandoff(final));
       }
+      const introduced = draftHandoff ? final : withIntroduction(options, verdict, final);
+      if (introduced !== final) return finish('introduction_added', plainReply(introduced));
       const outcome = cut === draft ? 'passed' : cut.length < headless.length ? 'suffix_removed' : 'prefix_removed';
       return finish(outcome, final === draft ? response : messageResponse(response, candidate, final));
     }
