@@ -16,7 +16,8 @@
 // um lote de mensagens enviadas juntas (["oi", "tem vaga?"]). Opcional: { "nome": { "historico": [["cliente"|"empresa",
 // "texto", horas_atras], ...], "turnos": [...] } } para conversas que retomam um contato antigo. Opcional também:
 // "disponibilidade": ["14:00", ...], horários livres FICTÍCIOS devolvidos quando o motor consulta a agenda (sem ela, a
-// consulta não roda no simulador e a resposta sai sem horários).
+// consulta não roda no simulador e a resposta sai sem horários). E "pedidos": [["Nome Completo", "Serviço", horas], ...],
+// pedidos que já aguardavam a equipe, com as horas até o horário marcado (negativo é pedido vencido; só salões).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -51,10 +52,25 @@ function lerCenarios(arquivo) {
     const disponibilidade = Array.isArray(valor) ? undefined : valor?.disponibilidade;
     const disponibilidadeValida = disponibilidade === undefined
       || (Array.isArray(disponibilidade) && disponibilidade.every((h) => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h)));
-    if (!valido || !disponibilidadeValida) throw new Error('SIM_CENARIO_INVALIDO:' + nome + ' (use { "nome": ["mensagem", ["lote", "de mensagens"]] })');
-    cenarios[nome] = { turnos: turnos.map((t) => (Array.isArray(t) ? t : [t])), historico, ...(disponibilidade ? { disponibilidade } : {}) };
+    const pedidos = Array.isArray(valor) ? undefined : valor?.pedidos;
+    const pedidosValidos = pedidos === undefined || (Array.isArray(pedidos)
+      && pedidos.every((p) => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string' && Number.isFinite(p[2])));
+    if (!valido || !disponibilidadeValida || !pedidosValidos) throw new Error('SIM_CENARIO_INVALIDO:' + nome + ' (use { "nome": ["mensagem", ["lote", "de mensagens"]] })');
+    cenarios[nome] = { turnos: turnos.map((t) => (Array.isArray(t) ? t : [t])), historico, ...(disponibilidade ? { disponibilidade } : {}),
+      ...(pedidos ? { pedidos } : {}) };
   }
   return cenarios;
+}
+
+// Pedidos de agendamento que já aguardavam a equipe antes da conversa simulada, só em memória.
+function inserirPedidos(sessao, chatId, pedidos = []) {
+  for (const [nome, servico, horas] of pedidos) {
+    const criado = new Date(Date.now() - 72 * 3600000).toISOString();
+    sessao.banco.inserir('appointments', { id: 'pedido-' + Math.random().toString(36).slice(2), tenant_id: sessao.tenant.id, channel_type: 'whatsapp',
+      external_conversation_id: chatId, status: 'pending_confirmation', title: servico + ' - ' + nome, contact_name: nome, notes: null, ends_at: null,
+      starts_at: new Date(Date.now() + horas * 3600000).toISOString(), created_at: criado, updated_at: criado,
+      metadata: { services: [servico], customer_name: nome, recipient_key: nome.toLowerCase(), request_version: 1, request_key: 'turn:anterior' } });
+  }
 }
 
 // quem: "cliente", "empresa" (resposta da IA) ou "sistema" (registro interno na conversa, ex.: aviso à especialista).
@@ -190,6 +206,7 @@ async function principal() {
       const chatId = '5500' + String(90000000 + i) + '@s.whatsapp.net';
       const cenario = todos[nome];
       inserirHistorico(sessao, chatId, cenario.historico);
+      inserirPedidos(sessao, chatId, cenario.pedidos);
       escrever('\n==================== ' + nome + ' ====================');
       if (cenario.historico.length) escrever('  [histórico anterior] ' + cenario.historico.length + ' mensagens');
       for (const textos of cenario.turnos) {

@@ -35,6 +35,13 @@ test('disponibilidade opcional aceita só horários HH:mm', () => {
   assert.throws(() => lerCenarios(arquivo({ a: { turnos: ['oi'], disponibilidade: '14:00' } })), /SIM_CENARIO_INVALIDO:a/);
 });
 
+test('pedidos opcionais: [nome, serviço, horas até o horário]; negativo é pedido vencido', () => {
+  const lidos = lerCenarios(arquivo({ a: { turnos: ['oi'], pedidos: [['Maria Silva', 'Corte', -48]] } }));
+  assert.deepEqual(lidos.a.pedidos, [['Maria Silva', 'Corte', -48]]);
+  assert.throws(() => lerCenarios(arquivo({ a: { turnos: ['oi'], pedidos: [['Maria Silva', 'Corte']] } })), /SIM_CENARIO_INVALIDO:a/);
+  assert.throws(() => lerCenarios(arquivo({ a: { turnos: ['oi'], pedidos: 'Maria' } })), /SIM_CENARIO_INVALIDO:a/);
+});
+
 test('os cenários dos tenants no repositório estão no formato', () => {
   const raiz = path.join(__dirname, '../../..');
   for (const [slug, tenant] of Object.entries(require('../tenants.cjs'))) {
