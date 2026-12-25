@@ -19,6 +19,7 @@ Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por rev
 
 | Arquivo | Classificação/status pela evidência local | Evidência local | Referências diretas em scripts/testes |
 |---|---|---|---|
+| `conversation_latest_events_light_indice.sql` | Proposta de 25/12/2026, não aplicada | Lista de conversas do painel pelo índice: na NB Bronze, 212 ms contra 4,6 s só da busca no ar, com as mesmas 936 linhas. Desfazer: rodar de novo a migração `20261119143447`. | `scripts/test_conversation_latest_events_light_sql.cjs` |
 | `permissoes_politicas_e_indices.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Tira acesso de `anon`, restringe `tenants`, `users` e `tenant_settings`, remove políticas e índices repetidos. | `scripts/test_banco_permissoes_e_contatos.cjs` |
 | `unir_contatos_repetidos.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Une cadastros com o mesmo WhatsApp e cria índice único, sem a Gênesis. Só depois de publicar o roteador. | `scripts/test_banco_permissoes_e_contatos.cjs` |
 | `arquivar_tabelas_sem_uso.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Move 12 tabelas vazias para o schema `arquivo`, sem apagar. | `scripts/test_banco_permissoes_e_contatos.cjs` |

@@ -30,8 +30,9 @@ Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 te
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
-2. **Painel:** cerca de 2.150 linhas de estilo sem uso em `dashboard.css`, `dashboard-responsive.css`, `modals.css` e `kanban.css`, mais sobras menores em outros arquivos.
-3. **Banco:** cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
-4. **Roteador:** robô antigo, por último.
+2. **Lista de conversas lenta, com autorização:** em 25/12 a consulta passou de 8 s e falhou (1 em 20 em 24 horas). `conversation_latest_events_light_indice.sql` devolve o mesmo resultado em 0,2 s; falta aplicar e medir com um usuário logado.
+3. **Painel:** cerca de 2.150 linhas de estilo sem uso em `dashboard.css`, `dashboard-responsive.css`, `modals.css` e `kanban.css`, mais sobras menores em outros arquivos.
+4. **Banco:** cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
+5. **Roteador:** robô antigo, por último.
 
 Volta: `git revert` do commit correspondente; nos workflows, republicar a versão anterior; nos prompts, `node scripts/prompt_sql.cjs <cliente> --desfazer`.
