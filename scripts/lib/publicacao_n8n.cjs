@@ -41,6 +41,11 @@ function stripJsCode(item) {
   return { ...item, parameters: { ...item.parameters, jsCode: undefined } };
 }
 
+// Trava única dos publicadores: escrever no n8n exige a autorização do responsável, dada a cada execução.
+function exigirAutorizacao(env = process.env) {
+  if (env.NORIA_PUBLISH_AUTHORIZED !== '1') throw new Error('NORIA_PUBLISH_AUTHORIZED=1 é obrigatório para publicar');
+}
+
 // Compara base, local e live aplicando todas as guardas de segurança antes do PUT no n8n.
 function prepararPatch({
   base,
@@ -144,4 +149,5 @@ module.exports = {
   digest,
   nodeConnections,
   prepararPatch,
+  exigirAutorizacao,
 };

@@ -2,7 +2,25 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { prepararPatch, digest } = require('./publicacao_n8n.cjs');
+
+// A chamada real usa um n8n inexistente: a trava precisa barrar antes de qualquer leitura.
+test('nenhum publicador escreve no n8n sem NORIA_PUBLISH_AUTHORIZED=1', () => {
+  const dir = path.resolve(__dirname, '..');
+  const publishers = fs.readdirSync(dir).filter(name => /^publish_.*\.cjs$/.test(name));
+  assert.ok(publishers.length >= 4);
+  for (const name of publishers) {
+    assert.match(fs.readFileSync(path.join(dir, name), 'utf8'), /apply'?\) (?:\{\s+)?exigirAutorizacao\(\)/, name);
+  }
+  const env = { ...process.env, N8N_API_URL: 'http://127.0.0.1:9', N8N_API_KEY: 'x' };
+  delete env.NORIA_PUBLISH_AUTHORIZED;
+  const out = spawnSync(process.execPath, [path.join(dir, 'publish_nubia_v2.cjs'), '--apply'], { env, encoding: 'utf8' });
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr + out.stdout, /NORIA_PUBLISH_AUTHORIZED/);
+});
 
 // Fábrica de cenário base consistente entre base, local e live.
 function criarCenario(overrides = {}) {

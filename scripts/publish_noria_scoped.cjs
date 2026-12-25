@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { normalize, equal, prepararPatch } = require('./lib/publicacao_n8n.cjs');
+const { normalize, equal, prepararPatch, exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 const root = path.resolve(__dirname, '..');
 const [mode = 'check', specPath] = process.argv.slice(2);
 const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env'), 'utf8').split(/\r?\n/)
@@ -37,6 +37,7 @@ async function prepare(spec) {
 (async () => {
   if (!['check', 'apply'].includes(mode) || !specPath) throw Error('Usage: <check|apply> <spec.json>');
   if (mode === 'apply') {
+    exigirAutorizacao();
     // A publicação nem consulta o plano de escrita se a regressão obrigatória falhar.
     execFileSync(process.execPath, [path.join(__dirname, 'validate_noria_release.cjs')], { cwd: root, stdio: 'inherit', timeout: 65000 });
   }

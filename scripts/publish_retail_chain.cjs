@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const mode = process.argv[2] || 'check';
@@ -82,6 +83,7 @@ async function prepare(id) {
 }
 
 (async () => {
+  if (mode === 'apply') exigirAutorizacao();
   const prepared = [];
   for (const id of TARGETS) prepared.push(await prepare(id));
   console.log(JSON.stringify(prepared.map(p => p.report), null, 1));

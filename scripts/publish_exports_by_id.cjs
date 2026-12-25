@@ -1,12 +1,14 @@
 'use strict';
 // Publicação autorizada dos exports locais (n8n/workflows/*.json, nomes por ID) no n8n.
 // Uso: node scripts/publish_exports_by_id.cjs <check|apply> [--only=id1,id2] [--expect=id:versão,...] [--nodes=nome1,nome2]
+// O apply só roda com NORIA_PUBLISH_AUTHORIZED=1.
 // Travas: (1) backup completo de cada workflow publicado antes de qualquer escrita; (2) a versão ativa precisa ser igual ao
 // export de referência anterior às correções (nada mudou no n8n desde então); (3) só jsCode muda — nós, conexões e settings
 // do n8n são preservados e precisam coincidir com o export local; (4) depois do PUT, ativa e confere byte a byte.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const mode = process.argv[2] || 'check';
@@ -119,6 +121,7 @@ async function prepare(id) {
 
 (async () => {
   if (!['check', 'apply'].includes(mode)) throw Error('Uso: <check|apply>');
+  if (mode === 'apply') exigirAutorizacao();
   const backupRoot = path.join(root, '.local', 'deploy_backups', new Date().toISOString().replace(/[:.]/g, '-'));
   fs.mkdirSync(backupRoot, { recursive: true });
   const prepared = [];

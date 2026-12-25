@@ -5,17 +5,9 @@ const https = require('node:https');
 
 console.log('=== TEST SUITE: Regression — Real Inventory Fact Verification & Safe Delivery Barrier ===\n');
 
-// Safely load Gemini API key from environment without printing or exposing secrets
+// Chamada real só com NORIA_LIVE_GEMINI=1 e chave no ambiente (como em test_live_gemini_p0.cjs); sem isso, resposta simulada.
 function getSecureApiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY;
-  try {
-    const envPath = path.resolve(__dirname, '../.env');
-    if (fs.existsSync(envPath)) {
-      const match = fs.readFileSync(envPath, 'utf8').match(/^GEMINI_API_KEY=(.+)$/m);
-      if (match && match[1].trim()) return match[1].trim();
-    }
-  } catch (e) {}
-  return null;
+  return process.env.NORIA_LIVE_GEMINI === '1' ? process.env.GEMINI_API_KEY || null : null;
 }
 
 // 1. Check Gemini Live Connectivity

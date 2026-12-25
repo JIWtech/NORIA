@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 const root = path.resolve(__dirname, '..');
 const args = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ?? true]; }));
 const CORE_FILE = 'NORIA CORE _ WhatsApp + Comandos + Follow-ups _ Motor compartilhado v2.json';
@@ -99,11 +100,10 @@ function writeBackups(out, items) {
 }
 
 async function main() {
+  if (args.apply) exigirAutorizacao();
   const core = read(CORE_FILE), ext = read(EXT_FILE);
   if (args.apply) assertLegacyArchitecture(core);
   const out = path.resolve(String(args.out || path.join(root, 'dist/nubia_v2_publication')));
-  const authorized = process.env.NORIA_PUBLISH_AUTHORIZED === '1';
-  if (args.apply && !authorized) throw new Error('NORIA_PUBLISH_AUTHORIZED=1 é obrigatório para --apply');
   const found = await byName(ext.name);
   if (found.length > 1) throw new Error('AMBIGUOUS_EXT_V2: ' + found.length + ' workflows com o nome ' + ext.name);
   const liveCoreList = await byName(core.name);
