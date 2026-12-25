@@ -147,9 +147,8 @@ test('contact sync creates one canonical WhatsApp contact and reuses it on the n
   const second = await syncContact({ contactName: '.' }, { contacts });
   assert.equal(contacts.length, 1);
   assert.equal(second.json.contact_sync.contactId, contacts[0].id);
-  const identityPatches = second.calls.filter((call) => call.method === 'PATCH' && call.body?.external_handle);
-  assert.equal(identityPatches.length, 1);
-  assert.equal(identityPatches[0].body.name, undefined);
+  assert.equal(contacts[0].name, 'Guilherme Santos');
+  assert.deepEqual(second.calls.filter((call) => call.method !== 'GET'), [], 'sem novidade, nada é gravado');
 });
 test('contact sync accepts emoji-only names but rejects punctuation placeholders', async () => {
   const emoji = await syncContact({ contactName: '🧋' }, { contacts: [] });

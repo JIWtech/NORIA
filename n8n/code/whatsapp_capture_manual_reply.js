@@ -7,13 +7,22 @@ const key = $env.SUPABASE_SERVICE_ROLE_KEY;
 const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
 if (!base || !key) throw new Error('Supabase environment unavailable');
 
-function unwrap(raw = {}) {
+// >>> shared_message_envelope
+// Abre os invólucros da mensagem do WhatsApp (temporária, visualização única, documento com legenda), em qualquer ordem, e
+// devolve o conteúdo. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const MESSAGE_WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
+function unwrapWhatsappMessage(raw) {
   let message = raw?.data?.message || raw?.message || raw || {};
-  for (const wrapper of ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage']) {
-    if (message?.[wrapper]?.message) message = message[wrapper].message;
+  for (let depth = 0; depth < 5; depth += 1) {
+    const wrapper = MESSAGE_WRAPPERS.find(key => message[key]?.message);
+    if (!wrapper) break;
+    message = message[wrapper].message;
   }
   return message;
 }
+// <<< shared_message_envelope
+
 function safeProductSnapshot(message) {
   const msg = message?.productMessage;
   if (!msg || typeof msg !== 'object') return null;
@@ -49,7 +58,7 @@ function sourceMedia(message) {
 const tenantRows = await this.helpers.httpRequest({ method: 'GET', url: `${base}/rest/v1/tenants?select=id&slug=eq.${encodeURIComponent(input.tenant_slug)}&limit=1`, headers, json: true, timeout: 7000 });
 const tenantId = tenantRows?.[0]?.id;
 if (!tenantId) throw new Error('tenant_not_found');
-const message = unwrap(input.raw_payload);
+const message = unwrapWhatsappMessage(input.raw_payload);
 const media = sourceMedia(message);
 const productSnapshot = safeProductSnapshot(message);
 const originalRaw = input.raw_payload && typeof input.raw_payload === 'object' ? input.raw_payload : {};

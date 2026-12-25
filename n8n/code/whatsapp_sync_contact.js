@@ -108,11 +108,9 @@ const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Co
 const handle = normalizeWhatsappHandle(input.remoteJid);
 // Em JIDs @lid os dígitos são um identificador opaco: nunca viram telefone. Só o telefone informado vale.
 const phone = String(input.phone || (/@lid$/i.test(handle) ? '' : handle.split('@')[0]) || '').replace(/\D/g, '');
-const candidateName = String(input.contactName || '').trim();
-const now = new Date().toISOString();
+const contactsUrl = `${supabaseUrl}/rest/v1/contacts`;
+const contactColumns = 'id,name,phone,external_handle,source_channel,avatar_url,metadata';
 let sync = { status: 'skipped', avatarUrl: null, source: 'unresolved' };
-let isOwnerSaved = false;
-let ownerSavedSource = null;
 
 async function request(options) { return this.helpers.httpRequest({ ...options, json: true, timeout: 3500 }); }
 async function syncWhatsappContact() {
@@ -127,147 +125,65 @@ async function syncWhatsappContact() {
     const tenantId = Array.isArray(tenants) ? tenants[0]?.id : null;
     if (!tenantId) { sync = { status: 'skipped', avatarUrl: null, source: 'tenant_not_found' }; return; }
 
-    const filter = `&tenant_id=eq.${encodeURIComponent(tenantId)}&source_channel=eq.whatsapp&external_handle=eq.${encodeURIComponent(handle)}&deleted_at=is.null&order=created_at.asc,id.asc&limit=2`;
-    let rows = await request.call(this, {
-      method: 'GET', url: `${supabaseUrl}/rest/v1/contacts?select=id,name,phone,external_handle,source_channel,avatar_url,avatar_fetched_at,metadata${filter}`, headers,
-    });
-    let contact = Array.isArray(rows) ? rows[0] || null : null;
+    const filter = `&tenant_id=eq.${encodeURIComponent(tenantId)}&source_channel=eq.whatsapp&external_handle=eq.${encodeURIComponent(handle)}&deleted_at=is.null&order=created_at.asc,id.asc&limit=1`;
+    const findByHandle = async () => {
+      const rows = await request.call(this, { method: 'GET', url: `${contactsUrl}?select=${contactColumns}${filter}`, headers });
+      return Array.isArray(rows) ? rows[0] || null : null;
+    };
+    let contact = await findByHandle();
     // Cadastro importado da agenda tem telefone, mas não o identificador do WhatsApp: é a mesma pessoa.
     // O nome do WhatsApp prevalece, como num cadastro novo; o da agenda fica em metadata.imported_name.
     let adopted = false;
     if (!contact && phone) {
       const byPhone = await request.call(this, {
-        method: 'GET', url: `${supabaseUrl}/rest/v1/contacts?select=id,name,phone,external_handle,source_channel,avatar_url,avatar_fetched_at,metadata`
+        method: 'GET', url: `${contactsUrl}?select=${contactColumns}`
           + `&tenant_id=eq.${encodeURIComponent(tenantId)}&external_handle=is.null&phone=eq.${encodeURIComponent(phone)}&deleted_at=is.null&order=created_at.asc,id.asc&limit=1`, headers,
       });
       contact = Array.isArray(byPhone) ? byPhone[0] || null : null;
       adopted = Boolean(contact);
     }
-    const hasDuplicates = Array.isArray(rows) && rows.length > 1;
     const isOutbound = Boolean(input.is_manual_whatsapp_outbound || input.fromMe || input.direction === 'outbound');
     const candidateName = isOutbound ? '' : String(input.contactName || '').trim();
     const incomingName = usefulName(candidateName, phone, input) ? candidateName : null;
 
-    let metadata = objectValue(contact?.metadata);
-    // v2.1.3: never trust the legacy Evolution isSaved marker as an owner-saved proof.
-    if (metadata.whatsapp_owner_saved_source === 'evolution_findContacts:isSaved') {
-      metadata = { ...metadata };
-      delete metadata.whatsapp_owner_saved;
-      delete metadata.whatsapp_owner_saved_source;
-      delete metadata.whatsapp_owner_saved_at;
-    }
-    isOwnerSaved = metadata.whatsapp_owner_saved === true;
-    ownerSavedSource = metadata.whatsapp_owner_saved_source || null;
-
-    async function checkOwnerSavedFromDb(tenantId, rawPhone) {
-      const digits = String(rawPhone || '').replace(/\D/g, '');
-      if (!digits || digits.length < 8) return null;
-      const local = digits.replace(/^55/, '');
-      const candidatePhones = [...new Set([digits, local, '55' + local].filter((p) => p.length >= 8))];
-      const orFilter = candidatePhones.map((p) => `phone.eq.${p}`).join(',');
-      try {
-        const excluded = await request.call(this, {
-          method: 'GET',
-          url: `${supabaseUrl}/rest/v1/tenant_ai_excluded_contacts?select=phone,source&tenant_id=eq.${encodeURIComponent(tenantId)}&or=(${orFilter})&limit=1`,
-          headers,
-        });
-        return Array.isArray(excluded) && excluded.length > 0 ? (excluded[0].source || 'tenant_ai_excluded_contacts') : null;
-      } catch {
-        return null;
-      }
-    }
-
-    async function resolveOwnerSavedSource(tenantId, rawPhone) {
-      // Only authoritative sources may suppress AI. Evolution findContacts/isSaved
-      // means the instance knows the contact; it does NOT prove the owner saved it.
-      return await checkOwnerSavedFromDb.call(this, tenantId, rawPhone);
-    }
-
+    // Quem a IA não deve atender (tenant_ai_excluded_contacts) é decidido pelo banco no turno, não neste cadastro.
     if (!contact) {
-      const excludedSource = await resolveOwnerSavedSource.call(this, tenantId, phone || handle);
-      if (excludedSource) {
-        isOwnerSaved = true;
-        ownerSavedSource = excludedSource;
-      }
-      const initialMetadata = isOwnerSaved ? {
-        whatsapp_owner_saved: true,
-        whatsapp_owner_saved_source: ownerSavedSource,
-        whatsapp_owner_saved_at: now,
-      } : {};
       const created = await request.call(this, {
-        method: 'POST', url: `${supabaseUrl}/rest/v1/contacts`, headers: { ...headers, Prefer: 'return=representation' },
-        body: { tenant_id: tenantId, name: incomingName, phone: phone || null, external_handle: handle, source_channel: 'whatsapp', metadata: initialMetadata },
+        method: 'POST', url: contactsUrl, headers: { ...headers, Prefer: 'return=representation' },
+        body: { tenant_id: tenantId, name: incomingName, phone: phone || null, external_handle: handle, source_channel: 'whatsapp', metadata: {} },
       }).catch(() => null);
       contact = Array.isArray(created) ? created[0] || null : created || null;
       // A concurrent first message may have won a database constraint race. Reuse
       // the deterministic oldest contact if it already exists; never create again.
-      if (!contact) {
-        rows = await request.call(this, { method: 'GET', url: `${supabaseUrl}/rest/v1/contacts?select=id,name,phone,external_handle,source_channel,avatar_url,avatar_fetched_at,metadata${filter}`, headers });
-        contact = Array.isArray(rows) ? rows[0] || null : null;
-      }
+      if (!contact) contact = await findByHandle();
       if (!contact) throw new Error('contact_create_unavailable');
-    } else if (!isOwnerSaved) {
-      const excludedSource = await resolveOwnerSavedSource.call(this, tenantId, phone || contact.phone || handle);
-      if (excludedSource) {
-        isOwnerSaved = true;
-        ownerSavedSource = excludedSource;
-        const updatedMetadata = {
-          ...metadata,
-          whatsapp_owner_saved: true,
-          whatsapp_owner_saved_source: ownerSavedSource,
-          whatsapp_owner_saved_at: now,
-        };
-        await request.call(this, {
-          method: 'PATCH', url: `${supabaseUrl}/rest/v1/contacts?id=eq.${encodeURIComponent(contact.id)}&tenant_id=eq.${encodeURIComponent(tenantId)}`,
-          headers, body: { metadata: updatedMetadata },
-        }).catch(() => {});
-        contact.metadata = updatedMetadata;
-      }
     }
-
-    sync.is_owner_saved = isOwnerSaved;
-    sync.owner_saved_source = ownerSavedSource;
 
     const currentName = String(contact.name || '').trim();
-    const currentIsUseful = usefulName(currentName, contact.phone || phone, input);
-    const incomingIsUseful = Boolean(incomingName);
-    let chosenName = currentName;
-    if (adopted || (!currentIsUseful && incomingIsUseful)) {
-      chosenName = incomingName;
-    } else if (currentIsUseful) {
-      chosenName = currentName;
-    } else {
-      chosenName = incomingName || null;
-    }
-    const identityPatch = {
+    const chosenName = adopted || !usefulName(currentName, contact.phone || phone, input) ? incomingName : currentName;
+    const webhookAvatar = profilePictureFromPayload(input.raw_payload);
+    const wanted = {
       phone: phone || contact.phone || null,
       external_handle: handle,
       source_channel: 'whatsapp',
       ...((chosenName || adopted) && chosenName !== currentName ? { name: chosenName } : {}),
       ...(adopted && currentName && chosenName !== currentName ? { metadata: { ...objectValue(contact.metadata), imported_name: currentName } } : {}),
+      ...(webhookAvatar ? { avatar_url: webhookAvatar, avatar_fetched_at: new Date().toISOString() } : {}),
     };
-    if (Object.values(identityPatch).some((value) => value !== undefined)) {
+    // Só o que mudou é gravado: na maioria das mensagens o cadastro já está certo e não há gravação.
+    const patch = Object.fromEntries(Object.entries(wanted).filter(([field, value]) => value !== (contact[field] ?? null)));
+    if (Object.keys(patch).length) {
       await request.call(this, {
-        method: 'PATCH', url: `${supabaseUrl}/rest/v1/contacts?id=eq.${encodeURIComponent(contact.id)}&tenant_id=eq.${encodeURIComponent(tenantId)}`,
-        headers, body: identityPatch,
+        method: 'PATCH', url: `${contactsUrl}?id=eq.${encodeURIComponent(contact.id)}&tenant_id=eq.${encodeURIComponent(tenantId)}`,
+        headers, body: patch,
       }).catch(() => {});
-      contact = { ...contact, ...identityPatch };
     }
 
-    const webhookAvatar = profilePictureFromPayload(input.raw_payload);
-    const cachedAvatar = profilePictureFromPayload({ profilePictureUrl: contact.avatar_url });
-    if (webhookAvatar) {
-      await request.call(this, {
-        method: 'PATCH', url: `${supabaseUrl}/rest/v1/contacts?id=eq.${encodeURIComponent(contact.id)}&tenant_id=eq.${encodeURIComponent(tenantId)}`,
-        headers, body: { avatar_url: webhookAvatar, avatar_fetched_at: now },
-      }).catch(() => {});
-      sync = { status: hasDuplicates ? 'updated_historical_duplicate' : 'updated', avatarUrl: webhookAvatar, source: 'webhook', contactId: contact.id, tenantId };
-      return;
-    }
     // A foto é renovada fora do caminho da mensagem pelo worker "NORIA UTIL | WhatsApp | Fotos de Perfil"
     // (n8n/code/whatsapp_avatar_refresh.js). Aqui só repassamos a foto já cadastrada: nenhuma chamada extra à Evolution.
-    sync = { status: hasDuplicates ? 'updated_historical_duplicate' : 'updated', avatarUrl: cachedAvatar || null,
-      source: cachedAvatar ? 'cache' : 'none', contactId: contact.id, tenantId };
+    const cachedAvatar = profilePictureFromPayload({ profilePictureUrl: contact.avatar_url });
+    sync = { status: 'updated', avatarUrl: webhookAvatar || cachedAvatar || null,
+      source: webhookAvatar ? 'webhook' : cachedAvatar ? 'cache' : 'none', contactId: contact.id, tenantId };
   } catch {
     // Contacts and profile pictures are enrichment only: message persistence and
     // customer response must proceed even when this integration is unavailable.
@@ -276,22 +192,13 @@ async function syncWhatsappContact() {
 }
 
 await syncWhatsappContact.call(this);
-sync.is_owner_saved = isOwnerSaved;
-sync.owner_saved_source = ownerSavedSource;
 return { json: {
   ...input,
   remoteJid: handle || input.remoteJid,
   phone: phone || input.phone,
   tenant_id: sync.tenantId || input.tenant_id,
   contact_id: sync.contactId || input.contact_id,
-  is_owner_saved: Boolean(sync.is_owner_saved),
-  owner_saved_source: sync.owner_saved_source || null,
   contact_sync: sync,
   avatarUrl: sync.avatarUrl || input.avatarUrl || null,
-  raw_payload: {
-    ...objectValue(input.raw_payload),
-    contact_sync: sync,
-    is_owner_saved: Boolean(sync.is_owner_saved),
-    owner_saved_source: sync.owner_saved_source || null,
-  },
+  raw_payload: { ...objectValue(input.raw_payload), contact_sync: sync },
 } };

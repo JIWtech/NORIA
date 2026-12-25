@@ -3,16 +3,23 @@ const base = String($env.SUPABASE_URL || '').replace(/\/$/, '');
 const key = $env.SUPABASE_SERVICE_ROLE_KEY;
 let text = String(input.messageText || '').trim();
 
-function extractEvolutionMessage(raw = {}) {
-  let msg = raw?.data?.message || raw?.message || raw || {};
-  if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
-  if (msg.viewOnceMessage?.message) msg = msg.viewOnceMessage.message;
-  if (msg.viewOnceMessageV2?.message) msg = msg.viewOnceMessageV2.message;
-  if (msg.documentWithCaptionMessage?.message) msg = msg.documentWithCaptionMessage.message;
-  return msg;
+// >>> shared_message_envelope
+// Abre os invólucros da mensagem do WhatsApp (temporária, visualização única, documento com legenda), em qualquer ordem, e
+// devolve o conteúdo. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const MESSAGE_WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
+function unwrapWhatsappMessage(raw) {
+  let message = raw?.data?.message || raw?.message || raw || {};
+  for (let depth = 0; depth < 5; depth += 1) {
+    const wrapper = MESSAGE_WRAPPERS.find(key => message[key]?.message);
+    if (!wrapper) break;
+    message = message[wrapper].message;
+  }
+  return message;
 }
+// <<< shared_message_envelope
 
-const mediaMessage = extractEvolutionMessage(input.raw_payload);
+const mediaMessage = unwrapWhatsappMessage(input.raw_payload);
 
 function referralText(value, max = 500) {
   const text = (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) ? String(value).trim() : '';

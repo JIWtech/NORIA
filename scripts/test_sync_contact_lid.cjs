@@ -90,6 +90,22 @@ test('duas primeiras mensagens ao mesmo tempo: quem perde a corrida usa o cadast
   assert.equal(out.contact_id, 'vencedor');
 });
 
+test('contato já cadastrado e sem novidade: uma leitura só e nenhuma gravação', async () => {
+  const saved = { id: 'c1', tenant_id: 't1', name: 'Ana', phone: '5511999990000', external_handle: jid, source_channel: 'whatsapp', metadata: {} };
+  const { out, calls } = await syncWithContacts({ ...base, remoteJid: jid }, [saved]);
+  assert.deepEqual(calls.map(c => c.method), ['GET']);
+  assert.equal(out.contact_id, 'c1');
+});
+
+test('nome que faltava e foto nova do webhook entram numa gravação só', async () => {
+  const saved = { id: 'c1', tenant_id: 't1', name: null, phone: '5511999990000', external_handle: jid, source_channel: 'whatsapp', metadata: {} };
+  const { out, calls, contacts } = await syncWithContacts({ ...base, remoteJid: jid, raw_payload: { profilePictureUrl: 'https://cdn.example/a.jpg' } }, [saved]);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH']);
+  assert.equal(contacts[0].name, 'Ana');
+  assert.equal(contacts[0].avatar_url, 'https://cdn.example/a.jpg');
+  assert.equal(out.avatarUrl, 'https://cdn.example/a.jpg');
+});
+
 test('JID normal continua gravando o telefone', async () => {
   const writes = await sync({ ...base, remoteJid: '5511999990000@s.whatsapp.net' });
   assert.ok(writes.some(w => w.table === 'contacts' && w.body && w.body.phone === '5511999990000'), JSON.stringify(writes));

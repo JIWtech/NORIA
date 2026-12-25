@@ -35,16 +35,25 @@ const message = data.message || {};
 const messageType = text(data.messageType || Object.keys(message)[0] || 'conversation');
 const fromMe = key.fromMe === true || data.fromMe === true;
 
-// Extrai texto real descompactando containers (templateMessage, interactiveMessage, buttons, ephemeral, viewOnce)
-function extractMessageContent(msg = {}) {
-  let current = msg;
-  for (let depth = 0; depth < 5; depth++) {
-    if (current.ephemeralMessage?.message) current = current.ephemeralMessage.message;
-    else if (current.viewOnceMessage?.message) current = current.viewOnceMessage.message;
-    else if (current.viewOnceMessageV2?.message) current = current.viewOnceMessageV2.message;
-    else if (current.documentWithCaptionMessage?.message) current = current.documentWithCaptionMessage.message;
-    else break;
+// >>> shared_message_envelope
+// Abre os invólucros da mensagem do WhatsApp (temporária, visualização única, documento com legenda), em qualquer ordem, e
+// devolve o conteúdo. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const MESSAGE_WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
+function unwrapWhatsappMessage(raw) {
+  let message = raw?.data?.message || raw?.message || raw || {};
+  for (let depth = 0; depth < 5; depth += 1) {
+    const wrapper = MESSAGE_WRAPPERS.find(key => message[key]?.message);
+    if (!wrapper) break;
+    message = message[wrapper].message;
   }
+  return message;
+}
+// <<< shared_message_envelope
+
+// Extrai o texto real de cada tipo de mensagem (texto, legenda, modelo, botões, listas).
+function extractMessageContent(msg = {}) {
+  const current = unwrapWhatsappMessage({ message: msg });
 
   // 1. Texto direto ou legendas
   const direct = text(

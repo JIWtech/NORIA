@@ -47,7 +47,7 @@ try {
     'n8n/sources/shared/turn_audio.js',
     'n8n/sources/shared/turn_queue.js', 'n8n/sources/shared/flyers.js', 'n8n/sources/shared/loop_guard.js',
     'n8n/sources/shared/quiet_hours.js', 'n8n/sources/shared/gemini_reservation.js', 'n8n/sources/shared/dispatch_http.js', 'n8n/sources/shared/media_ingestion_error.js','n8n/sources/shared/business_contact_name.js',
-    'n8n/sources/shared/tenant_credentials.js',
+    'n8n/sources/shared/tenant_credentials.js', 'n8n/sources/shared/message_envelope.js',
     'n8n/sources/genesis_turn_dispatch.js', 'n8n/code/whatsapp_enqueue_core.js', 'n8n/code/whatsapp_select_core.js',
     'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_finalize_media_ingestion.js',
     'n8n/code/whatsapp_validate_session.js', 'n8n/code/whatsapp_send_product_media.js', 'n8n/code/whatsapp_prepare_sent.js',
