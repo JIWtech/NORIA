@@ -520,7 +520,6 @@ async function executeBusinessOperation(operation, payload = {}, context = {}) {
       const product = payload.product || null;
       const inventoryFocus = payload.inventory_focus && typeof payload.inventory_focus === 'object' ? payload.inventory_focus : null;
       const obsoleteInventoryFocus = inventoryFocus?.eligible === false;
-      const documents = payload.documents || [];
       const documentStatus = payload.documentStatus || {};
       const dialoguePlan = payload.dialogue_plan || {};
       const policy = genesisCommercialPolicy(settings, payload.tenant_id || context.tenant_id || '');

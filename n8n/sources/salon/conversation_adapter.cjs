@@ -169,7 +169,8 @@ function createSalonHelpers(helpers, input, env, profile) {
     return {
       id: row.id, status: row.status, startsAt: start.getTime(),
       nome: String(row.contact_name || row.metadata?.customer_name || '').trim(),
-      servicos: services.length ? services.join(' e ') : String(row.title || '').split(' - ', 1)[0].trim(),
+      // Pedido de avaliação presencial: o texto deixa claro que é a avaliação, como no renderAppointmentRequest do motor.
+      servicos: services.length ? (row.metadata?.evaluation_visit === true ? 'Avaliação de ' : '') + services.join(' e ') : String(row.title || '').split(' - ', 1)[0].trim(),
       servicesKey: JSON.stringify(services.map(normalize).sort()),
       data: new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
       hora: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),

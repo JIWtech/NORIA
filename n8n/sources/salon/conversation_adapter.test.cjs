@@ -1529,6 +1529,18 @@ test('revisor: relatar que a equipe recebeu o pedido pendente e ainda confirma n
   assert.ok(result.reviews[0].appointment_recipients.some(item => item.status === 'pending_confirmation'));
 });
 
+test('pedido de avaliação aparece como avaliação para a IA, igual à mensagem do motor', async () => {
+  const pending = extra => [{ id: 'p1', status: 'pending_confirmation', title: 'Mechas - Maria', contact_name: 'Maria Souza', starts_at: '2099-09-29T13:00:00Z',
+    created_at: '2026-11-01T10:00:00Z', metadata: { services: ['Mechas'], ...extra } }];
+  const seen = async extra => {
+    const result = await run({ draft: 'A equipe já recebeu seu pedido e confirma o horário por aqui.', currentText: 'tá confirmado né?',
+      verdict: okVerdict, appointments: pending(extra) });
+    return JSON.stringify(result.reviews[0].appointment_recipients);
+  };
+  assert.match(await seen({ evaluation_visit: true }), /Avaliação de Mechas/);
+  assert.doesNotMatch(await seen({}), /Avaliação/);
+});
+
 test('nome completado do pedido pendente segue ao motor, não vira "pedido repetido" (regressão Gemini real)', async () => {
   const partial = { id: 'p-joao', status: 'pending_confirmation', title: 'Corte - João Victor', contact_name: 'João Victor', starts_at: '2099-09-29T13:00:00Z',
     created_at: '2026-11-01T10:00:00Z', metadata: { services: ['Corte'] } };

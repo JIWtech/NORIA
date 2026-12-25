@@ -11,8 +11,8 @@ const path = require('node:path');
 const SOBRESCRITAS_PADRAO = Object.freeze(['supabaseGet', 'supabasePost', 'supabasePatch', 'httpJson', 'env', 'commit', 'complete', 'saveEvent',
   'sendChannelMessage', 'queueRpc', 'transcribeTurnAudio', 'usageGate']);
 // Variáveis de topo que o n8n deriva da entrada do nó: o simulador as fornece por turno.
-const GLOBAIS_DE_ENTRADA = Object.freeze(['helpers', 'ingressItem', 'inputJson', 'noriaPhase', 'tenantSlug', 'chatId', 'from', 'firstName', 'chat',
-  'message', 'update', 'rawText', 'originalTextOrCaption', 'displayMessageText', 'normalized', 'turn', 'tenantBusinessRules']);
+const GLOBAIS_DE_ENTRADA = Object.freeze(['helpers', 'ingressItem', 'inputJson', 'noriaPhase', 'tenantSlug', 'chatId', 'from', 'firstName',
+  'message', 'rawText', 'normalized', 'turn', 'tenantBusinessRules']);
 
 const cacheDeFonte = new Map();
 

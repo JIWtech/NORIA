@@ -20,12 +20,8 @@ const tenantSlug = String(inputJson.tenant_slug || '');
 const chatId = String(inputJson.remoteJid || '');
 const from = { first_name: inputJson.contactName || 'Cliente' };
 const firstName = from.first_name;
-const chat = { id: chatId };
 const message = { message_id: inputJson.messageId, text: inputJson.messageText || '' };
-const update = {};
 let rawText = String(message.text || '');
-let originalTextOrCaption = rawText;
-let displayMessageText = rawText;
 let normalized = rawText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let turn = null;
 let sendAttempted = false;
@@ -3228,6 +3224,14 @@ function salonConfiguredTemplate(context, key) {
   return text && !/[{}]/.test(text) ? text : '';
 }
 
+// Reescrita que pode sair: sem tag de agendamento e com texto visível. A que já desistiu (texto de erro do tenant) não
+// serve: o caso segue para o recurso próprio dele.
+function isUsableRewrite(context, text) {
+  const visible = cleanReplyText(text).trim();
+  return !parseAppointmentRequestAction(text) && Boolean(visible)
+    && ![salonLiteralTemplate(context, 'processing_error_template'), salonLiteralTemplate(context, 'review_handoff_template')].includes(visible);
+}
+
 function salonLiteralTemplate(context, key) {
   const configured = settingsFor(context)?.appointment_request?.[key];
   const text = typeof configured === 'string' ? configured.trim() : '';
@@ -3606,7 +3610,6 @@ async function runTurn() {
   } catch (_) { /* referral/media hydration is fail-soft; canonical event stays persisted */ }
   message.message_id = turn.messages.at(-1).id;
   setCurrentText(turn.messages.map(item => item.text).filter(Boolean).join('\n\n'));
-  originalTextOrCaption = displayMessageText = rawText;
   const controlHistory = await loadRecentHistory(context);
   if (turn.history_boundary_changed) {
     await complete('cancelled'); return { ok: true, skipped: true, reason: 'attendance_changed' };
@@ -3888,15 +3891,12 @@ async function runTurn() {
         const revised = await callGemini(context, '', history, catalog, appointments,
           '\n\nCORREÇÃO OPERACIONAL: não há pedido pendente dessa pessoa para retirar, e nenhum pedido foi cancelado neste turno. Os pedidos de outras pessoas continuam como estão. Diga isso com naturalidade, sem afirmar que retirou, cancelou ou removeu algo, e pergunte se pode ajudar em mais alguma coisa. Não emita tag de agendamento.');
         // Uma segunda tentativa antes do texto de erro (o primeiro reparo às vezes volta com tag ou vazio).
-        // A reescrita que já desistiu (texto de erro do tenant) também não serve: segue para o recurso próprio do caso.
-        const usable = text => !parseAppointmentRequestAction(text) && Boolean(cleanReplyText(text).trim())
-          && ![salonLiteralTemplate(context, 'processing_error_template'), salonLiteralTemplate(context, 'review_handoff_template')]
-            .includes(cleanReplyText(text).trim());
-        const second = usable(revised.text) ? revised : await callGemini(context, '', history, catalog, appointments,
+        const second = isUsableRewrite(context, revised.text) ? revised : await callGemini(context, '', history, catalog, appointments,
           '\n\nCORREÇÃO OPERACIONAL: não há pedido pendente dessa pessoa para retirar e nada foi cancelado. Responda em uma frase curta, sem tag, sem dizer que retirou ou cancelou algo, e pergunte se pode ajudar em mais alguma coisa.');
-        responseText = usable(second.text) ? second.text
+        const accepted = isUsableRewrite(context, second.text);
+        responseText = accepted ? second.text
           : salonConfiguredTemplate(context, 'no_pending_request_template') || salonLiteralTemplate(context, 'processing_error_template');
-        preserveLiteralReply = !usable(second.text);
+        preserveLiteralReply = !accepted;
       } else if (contextualBooking && /APPOINTMENT_REQUEST_(?:CHANGED|NOT_OPEN|BUSY)/.test(code)) {
         const current = appointmentState((await loadAppointments(context.tenant.id, false, true)).rows);
         await refreshOpenAppointmentRequests(context, current);
@@ -3927,13 +3927,9 @@ async function runTurn() {
             : 'o dia e o horário entendidos já passaram. Explique com naturalidade e pergunte qual dia e horário futuro a pessoa prefere (um dia da semana sem data é a próxima ocorrência futura).';
         // O prompt do pedido manda devolver só a tag; sem desfazer isso, o modelo repetia a tag nas duas reescritas (Gemini real 21/12).
         const instruction = '\n\nCORREÇÃO OPERACIONAL: nada foi registrado: ' + reason + ' Ignore qualquer regra anterior que mande devolver somente a tag de registro: escreva uma mensagem curta e visível à pessoa. Não diga que registrou e não emita tag de agendamento.';
-        // A reescrita que já desistiu (texto de erro do tenant) também não serve: segue para o recurso próprio do caso.
-        const usable = text => !parseAppointmentRequestAction(text) && Boolean(cleanReplyText(text).trim())
-          && ![salonLiteralTemplate(context, 'processing_error_template'), salonLiteralTemplate(context, 'review_handoff_template')]
-            .includes(cleanReplyText(text).trim());
         // Pedido de nome: além de usável, a resposta tem que pedir mesmo o sobrenome ou o nome completo (conferido pelo significado).
         const needsName = /APPOINTMENT_FULL_NAME_REQUIRED/.test(code);
-        const acceptable = async text => usable(text) && (!needsName
+        const acceptable = async text => isUsableRewrite(context, text) && (!needsName
           || await replyAsksForFullName(context, cleanReplyText(text), requestAction.customerName));
         let revised = await callGemini(context, '', history, catalog, appointments, instruction);
         let accepted = await acceptable(revised.text);

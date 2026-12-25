@@ -108,8 +108,8 @@ function criarSessao({ raiz, copia: copiaGravada, geminiHttp, gravaveis = [] }) 
     const globais = {
       // $json: o código compilado para o n8n lê a fase do nó na primeira linha.
       $json: {}, helpers: {}, ingressItem: {}, inputJson: entrada, noriaPhase: entrada.noria_phase || 'prepare', tenantSlug: tenant.slug, chatId: entrada.remoteJid,
-      from: { first_name: 'Cliente' }, firstName: 'Cliente', chat: { id: entrada.remoteJid }, message: {}, update: {},
-      rawText: texto, originalTextOrCaption: '', displayMessageText: '', normalized: texto.toLowerCase().trim(),
+      from: { first_name: 'Cliente' }, firstName: 'Cliente', message: {},
+      rawText: texto, normalized: texto.toLowerCase().trim(),
       turn: turno, tenantBusinessRules: entrada.noria_client_policy || {},
       supabaseGet: (endpoint) => banco.get(endpoint),
       supabasePost: (endpoint, linha) => banco.post(endpoint, linha),

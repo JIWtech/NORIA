@@ -16,12 +16,8 @@ const tenantSlug = String(inputJson.tenant_slug || '');
 const chatId = String(inputJson.remoteJid || '');
 const from = { first_name: inputJson.contactName || 'Cliente' };
 const firstName = from.first_name;
-const chat = { id: chatId };
 const message = { message_id: inputJson.messageId, text: inputJson.messageText || '' };
-const update = {};
 let rawText = String(message.text || '');
-let originalTextOrCaption = rawText;
-let displayMessageText = rawText;
 let normalized = rawText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let turn = null;
 let sendAttempted = false;
@@ -634,20 +630,6 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
     .trim();
 }
 // <<< shared_emoji_policy
-
-function isPureGreeting() {
-  // V4.5.1:
-  // Não tentamos mais classificar saudações por regex/whitelist.
-  // Linguagem natural (oi, coé, salve, fala tu, qual a boa, etc.)
-  // deve ser interpretada semanticamente pelo Gemini.
-  // Mantemos somente /start como comando estrutural conhecido.
-  const compact = normalizeText(rawText)
-    .replace(/[^\w\s/]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return compact === '/start';
-}
 
 // >>> shared_http_diagnostics
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
@@ -15492,7 +15474,6 @@ async function runTurn() {
   } catch (_) { /* referral/media hydration is fail-soft; canonical event stays persisted */ }
   message.message_id = turn.messages.at(-1).id;
   setCurrentText(turn.messages.map(item => item.text).filter(Boolean).join('\n\n'));
-  originalTextOrCaption = displayMessageText = rawText;
   const controlHistory = await loadRecentHistory(context);
   if (turn.history_boundary_changed) {
     await complete('cancelled'); return { ok: true, skipped: true, reason: 'attendance_changed' };

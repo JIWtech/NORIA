@@ -17,12 +17,8 @@ const tenantSlug = String(inputJson.tenant_slug || '');
 const chatId = String(inputJson.remoteJid || '');
 const from = { first_name: inputJson.contactName || 'Cliente' };
 const firstName = from.first_name;
-const chat = { id: chatId };
 const message = { message_id: inputJson.messageId, text: inputJson.messageText || '' };
-const update = {};
 let rawText = String(message.text || '');
-let originalTextOrCaption = rawText;
-let displayMessageText = rawText;
 let normalized = rawText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let turn = null;
 let sendAttempted = false;
@@ -96,10 +92,10 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_24',
-  built_at: '2026-12-24T22:57:03.685Z',
-  core_sha256: 'e6146e941501d5f92ccc4b8b79fa6f6c526b7dc0b1bc69d45b6fcd8e129084e4',
-  ext_sha256: '2047fa93c9c2da4d9ffb921276f404922b7d4da53753214ad65e1d280cb26b47',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_25',
+  built_at: '2026-12-25T06:18:44.739Z',
+  core_sha256: 'b157838ec119ff9517a8d0fcf93196bab3b7326c7591abbbbe8654dfa827677b',
+  ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
 let salesInventoryMemo = null;
@@ -635,20 +631,6 @@ function enforceEmojiPolicy(text, history = [], classification = {}) {
     .trim();
 }
 // <<< shared_emoji_policy
-
-function isPureGreeting() {
-  // V4.5.1:
-  // Não tentamos mais classificar saudações por regex/whitelist.
-  // Linguagem natural (oi, coé, salve, fala tu, qual a boa, etc.)
-  // deve ser interpretada semanticamente pelo Gemini.
-  // Mantemos somente /start como comando estrutural conhecido.
-  const compact = normalizeText(rawText)
-    .replace(/[^\w\s/]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return compact === '/start';
-}
 
 // >>> shared_http_diagnostics
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
@@ -15493,7 +15475,6 @@ async function runTurn() {
   } catch (_) { /* referral/media hydration is fail-soft; canonical event stays persisted */ }
   message.message_id = turn.messages.at(-1).id;
   setCurrentText(turn.messages.map(item => item.text).filter(Boolean).join('\n\n'));
-  originalTextOrCaption = displayMessageText = rawText;
   const controlHistory = await loadRecentHistory(context);
   if (turn.history_boundary_changed) {
     await complete('cancelled'); return { ok: true, skipped: true, reason: 'attendance_changed' };
