@@ -76,6 +76,7 @@ Antes de uma publicação autorizada, confira no n8n os IDs e as versões ativas
 | 07/12 | [Segunda pessoa no mesmo pedido e auditor de preço](operations/planos/plano_segunda_pessoa_e_auditor_2026-12-07.md) |
 | 24/12 | [Banco, código e testes: diagnóstico e plano](operations/planos/plano_banco_codigo_testes_2026-12-24.md) |
 | 25/12 | [Limpeza de duplicações e respostas da IA](operations/planos/plano_limpeza_duplicacoes_2026-12-25.md) |
+| 25/12 | [Cache dos prompts no Gemini: estudo](operations/planos/plano_cache_gemini_2026-12-25.md) |
 
 ## Auditorias e análises
 
