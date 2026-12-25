@@ -56,7 +56,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_arte_bronze_promocao_com_flyer_sql.cjs',
   'scripts/test_arte_bronze_video_combo_sql.cjs',
   'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs',
-  'scripts/test_salon_prompt_v22_sql.cjs', 'scripts/test_salon_regra_unica_sql.cjs',
+  'scripts/test_salon_prompt_v22_sql.cjs', 'scripts/test_prompt_sql.cjs',
   // Corrigidos em 24/12/2026: estavam vermelhos por fixarem contrato antigo.
   'scripts/test_all_7_fixes.cjs', 'scripts/test_genesis_fixes.cjs', 'scripts/test_genesis_rejected_brand.cjs',
   'scripts/test_noria_contextual_reply.cjs', 'scripts/test_genesis_instructions_single_source.cjs',

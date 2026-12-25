@@ -1,0 +1,16 @@
+{
+  "natal_e_domingo": ["Vocês abrem no Natal? E domingo, até que horas?"],
+  "saudacao_pura": ["Oi, boa noite"],
+  "montagem_valor": ["Vocês fazem só a montagem do biquíni? Quanto é?"],
+  "montagem_vaga": ["Tem vaga amanhã só pra montar o biquíni?"],
+  "precisa_sinal": ["Precisa dar sinal pra marcar a 360?"],
+  "horario_extra": ["Consigo fazer a 360 às 21h? Paga a mais?"],
+  "atende_homem": ["Vocês atendem homem?"],
+  "remarcar_marcado": {
+    "historico": [
+      ["cliente", "Oi, quero marcar a 360 na terça às 9h, meu nome é Patrícia Gomes Alves", 30],
+      ["empresa", "Oi, Patrícia! Seu horário da Máquina 360 na terça, às 9h, está confirmado ❤️", 29]
+    ],
+    "turnos": ["Amiga, consigo mudar pra quinta?"]
+  }
+}

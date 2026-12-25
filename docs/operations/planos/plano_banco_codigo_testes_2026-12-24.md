@@ -12,10 +12,26 @@ Tudo abaixo está só no `dev` local. Nada foi aplicado no banco, publicado no n
 | 2 e 5 | **SQL pronto e testado:** `permissoes_politicas_e_indices.sql`. O dono também deixa de gravar em `tenants`, o que protege o slug |
 | 3 | **Código pronto, falta publicar o roteador.** Instância sem cadastro para em `NORIA_CHANNEL_UNKNOWN` |
 | 4 | **Código pronto** (mesma publicação) e **SQL pronto:** `unir_contatos_repetidos.sql`, para NB Bronze, I&C e Arte Bronze. Aplicar o SQL só depois da publicação |
-| 6 | **Falta decidir o prazo.** Mídias: 1.221 MB de outubro, 499 MB de novembro e 1.276 MB de dezembro |
-| 7 | **SQL pronto:** `arquivar_tabelas_sem_uso.sql`. Em vez de apagar, tira as 12 tabelas da API, com volta simples. **Pendente:** alinhar o histórico de migrações |
-| 8 | **Triado.** Os 7 testes não apontam defeito: cobram do CORE decisões comerciais que hoje são da EXT. Podem ser apagados, se o responsável concordar. O teste de campanha não lê mais o `.env` |
+| 6 | **Prazo decidido: 3 meses para fotos e áudios.** `scripts/limpar_midias_antigas.cjs` pronto e testado, nunca executado para apagar. Hoje só 3 arquivos passaram do prazo; os de outubro vencem em janeiro. Vídeos (1.808 MB, o maior volume) e documentos não entram |
+| 7 | **SQL pronto:** `arquivar_tabelas_sem_uso.sql`. Em vez de apagar, tira as 12 tabelas da API, com volta simples. **Histórico:** 51 dos 75 registros da produção têm o mesmo SQL no repositório; o resto está em `supabase/migrations/HISTORICO.md` |
+| 8 | **Pronto.** Os 7 testes foram atualizados e voltaram à suíte. Os casos que cobram do CORE decisões que hoje são da EXT ficam pendentes, com o motivo escrito |
 | 9 | **Pronto:** `.github/workflows/testes.yml`, lint do painel e a mesma trava nos quatro publicadores. Só começa a rodar depois do envio ao GitHub |
+
+### Prompts de 7 a 8 mil caracteres
+
+Saiu dos prompts o que era repetido entre seções e o que o motor já instrui (cumprimento da hora, data de hoje, formato das tags, uma pergunta por vez). As regras de negócio ficaram. Nada foi aplicado em produção.
+
+| Cliente | No ar | Novo | Arquivo |
+| --- | --- | --- | --- |
+| Arte Bronze | 13.501 | 8.191 | `clients/arte_bronze/prompts/system_prompt_v4_0.txt` |
+| I&C Salon | 9.372 | 7.075 | `clients/ic_saloon/prompts/system_prompt_v24.txt` |
+| Joyería | 9.131 | 7.001 | `clients/joyeria/prompts/system_prompt_v4.txt` |
+| Rharo | 12.746 | 8.177 | `clients/rharo/prompts/system_prompt_v28.txt` |
+
+- **Gemini real:** 41 situações diferentes (14 na Arte Bronze, 11 no I&C, 9 na Joyería e 7 no Rharo), no máximo 3 rodadas do texto novo por situação. Os casos duvidosos também rodaram com o prompt do ar. O corte tinha piorado seis casos (saudação, imagem da montagem, "atende homem", gestante, aviso de confirmação e venda de produto); os seis foram corrigidos e repetidos. Os demais não foram repetidos depois dos últimos ajustes.
+- **Ficou aberto:** "Quanto custa um corte?" no Rharo passa do teto de 5 chamadas do simulador com o prompt novo e com o do ar. Na Arte Bronze, a resposta a gestante ainda diz que a Intensificação "deixa a cor linda", embora o prompt proíba citar benefício.
+- **Aplicar e desfazer:** `node scripts/prompt_sql.cjs <cliente>` e `--desfazer`. O SQL trava se o prompt no ar tiver mudado. Os horários de fim de ano continuam no prompt da Arte Bronze e do I&C e devem sair depois de 01/01/2027.
+- As propostas 26 (Arte Bronze, reprovada) e 34 (I&C, superada) foram removidas.
 
 **Limites:**
 
