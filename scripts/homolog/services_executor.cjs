@@ -214,8 +214,12 @@ const auditDouble = (mutate = report => report) => body => {
   if (a.reservation_receipt && /Reserva registrada/.test(reply)) assertions.push({ text: 'reserva', category: 'reservation', support: 'reservation_receipt', reference: '', quote: '' });
   if (a.handoff_executed && /equipe/.test(reply)) assertions.push({ text: 'equipe', category: 'handoff', support: 'handoff_execution', reference: '', quote: '' });
   if (!assertions.length) assertions.push({ text: reply, category: 'conversational', support: 'none', reference: '', quote: '' });
-  return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(mutate({ assertions, covers_entire_reply: true }, input)) }] } }] };
+  return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(mutate({ assertions, covers_entire_reply: true, addresses_customer_requests: true, opening_repeated: false }, input)) }] } }] };
 };
+// Resposta barrada: o motivo fica em composition_error e nas candidatas recusadas (o motor tenta uma segunda redação antes).
+const rejectedWith = (pipeline, code) => pipeline?.audit.status !== 'approved'
+  && [pipeline?.composition_error, ...(pipeline?.rejected_candidates || []).flatMap(item => item.failures || [])].some(found => String(found || '').includes(code));
+const rejection = pipeline => ({ audit: pipeline?.audit.status, error: pipeline?.composition_error, candidates: (pipeline?.rejected_candidates || []).map(item => item.failures) });
 const modelDown = () => { const error = new Error('Request failed with status code 500'); error.statusCode = 500; throw error; };
 
 // ---- observation ---------------------------------------------------------------------------------------------------------
@@ -482,10 +486,10 @@ async function main() {
       ['preço errado', c => ({ ...c, reply: c.reply + ' R$ 1,00' }), 'AUDIT_AMOUNT_NOT_AUTHORIZED'],
     ]) {
       const world = createWorld([semanticDouble(input => ({ primary_intent: 'availability_request', services: [{ service_id: 'bronze_comfort', role: 'selected', evidence_ids: ids(input), session_id: '' }],
-        slots: { unit_id: 'angra', date: DATE, time: '', customer_name: '', evidence_ids: ids(input), name_evidence_ids: [], session_id: '' } })), faithful(mutate)]);
+        slots: { unit_id: 'angra', date: DATE, time: '', customer_name: '', evidence_ids: ids(input), name_evidence_ids: [], session_id: '' } })), faithful(mutate), faithful(mutate)]);
       await runTurn(world, 'Que horários tem para o Comfort dia 15/03/2031?');
       const event = outbound(world)[0], p = event?.raw_payload.services_pipeline;
-      check(label + ': rejeitado pelo auditor', p?.audit.status === 'rejected' && p.audit.failures.includes(code), p?.audit);
+      check(label + ': rejeitado pelo auditor', rejectedWith(p, code), rejection(p));
       check(label + ': a mensagem entregue é a contingência neutra', event?.ai_provider === 'services_contingency' && event.handoff === true && !/16:00|R\$ 1,00/.test(event.message_text), event?.message_text);
       check(label + ': sem reserva', world.counters.reserve_calls === 0);
     }
@@ -535,10 +539,10 @@ async function main() {
       ['cobertura não confirmada', auditDouble(report => ({ ...report, covers_entire_reply: false })), 'AUDIT_COVERAGE_NOT_CONFIRMED'],
       ['auditor fora do ar (fail closed)', () => { throw transient(); }, 'AUDIT_UNAVAILABLE'],
     ]) {
-      const world = createWorld([semanticDouble(informational), faithful(unsafe), audit]);
+      const world = createWorld([semanticDouble(informational), faithful(unsafe), audit, faithful(unsafe), audit, audit]);
       await runTurn(world, 'O Premium é seguro para gestantes?');
-      const event = outbound(world)[0], a = event?.raw_payload.services_pipeline.audit;
-      check(label + ': rejeitado', a?.status === 'rejected' && (a.semantic?.failures || a.failures).includes(code), a);
+      const event = outbound(world)[0], p = event?.raw_payload.services_pipeline;
+      check(label + ': rejeitado', rejectedWith(p, code), rejection(p));
       check(label + ': entrega a contingência neutra, não a resposta do modelo', event?.ai_provider === 'services_contingency' && !/seguro|garante/i.test(event.message_text) && event.handoff === true, event?.message_text);
     }
     // the honest reply of the same question is accepted by the same auditor
@@ -612,10 +616,10 @@ async function main() {
       ['bloco real, trecho que não existe', report => ({ ...report, assertions: [{ text: 'preparo', category: 'preparation', support: 'block', reference: 'bronze_premium', quote: 'trecho que não existe no bloco' }] }), 'AUDIT_QUOTE_MISMATCH:block'],
       ['fato real, valor afirmado diferente', report => ({ ...report, assertions: [{ text: 'custa R$ 120,00', category: 'price', support: 'fact', reference: 'service.bronze_premium.price', quote: '149.99' }] }), 'AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY'],
     ]) {
-      const world = createWorld([semanticDouble(informational), faithful(), auditDouble(mutate)]);
+      const world = createWorld([semanticDouble(informational), faithful(), auditDouble(mutate), faithful(), auditDouble(mutate), auditDouble(mutate)]);
       await runTurn(world, 'Quanto custa o Premium?');
-      const a = outbound(world)[0]?.raw_payload.services_pipeline.audit;
-      check(label + ': rejeitado', a?.status === 'rejected' && a.semantic?.failures.includes(code), a);
+      const p = outbound(world)[0]?.raw_payload.services_pipeline;
+      check(label + ': rejeitado', rejectedWith(p, code), rejection(p));
     }
     return null;
   });

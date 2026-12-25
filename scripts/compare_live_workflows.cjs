@@ -4,6 +4,7 @@
 // Uso: node scripts/compare_live_workflows.cjs [--save=<pasta>]  (salva o JSON ativo de cada workflow)
 const fs = require('node:fs');
 const path = require('node:path');
+const { equal: same } = require('./lib/publicacao_n8n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const WORKFLOWS_DIR = path.join(root, 'n8n/workflows');
@@ -18,12 +19,6 @@ const api = async endpoint => {
 const stamp = code => String(code || '').replace(/\r\n/g, '\n').trimEnd()
   .replace(/const coreBuildMetadata = \{[\s\S]*?\};/g, 'const coreBuildMetadata = {};')
   .replace(/core_revision: '[^']*'/g, "core_revision: ''");
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])]));
-  return value;
-}
-const same = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 const shape = node => { const { webhookId, parameters, ...rest } = node; return { ...rest, parameters: { ...parameters, jsCode: undefined } }; };
 
 (async () => {
