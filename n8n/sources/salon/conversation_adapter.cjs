@@ -1403,7 +1403,8 @@ function createSalonHelpers(helpers, input, env, profile) {
       const template = requestSettings?.closed_day_template;
       if (typeof template === 'string' && template.trim()) {
         note('closed_day');
-        return finish('closed_day_template', plainReply(renderTemplate('closed_day_template')));
+        // O texto do cadastro não traz a apresentação que o salão pede na primeira resposta (Gemini real 25/12, Rharo).
+        return finish('closed_day_template', plainReply(withIntroduction(options, verdict, renderTemplate('closed_day_template'))));
       }
       return fallback('closed_day', 'A pessoa quer marcar num dia fechado. Diga que o salão não abre nesse dia e pergunte qual outro dia ela prefere. Não peça nome, não sugira data ou horário específicos e não emita tag. Fatos: ' + JSON.stringify(calendarFacts()) + '.');
     }

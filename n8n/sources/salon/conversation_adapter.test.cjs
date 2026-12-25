@@ -2839,6 +2839,12 @@ test('primeira resposta sem a apresentação que o salão exige: a frase entra d
   assert.equal(withCorrection.text, 'Boa noite! ' + intro + '. Abrimos às 9h.');
   assert.equal((await corrected('Boa noite! Aqui é a Celina. Abrimos às 9h.')).text, 'Boa noite! Aqui é a Celina. Abrimos às 9h.');
 
+  // Dia fechado: o texto do cadastro também leva a apresentação (Gemini real 25/12, Rharo).
+  const closed = await run({ draft, scope: opening(), verdict: () => missing({ closed_day: true, fact_mismatch: true }),
+    settings: { appointment_request: { closed_day_template: 'Nesse dia o salão não abre. Qual outro dia fica bom para você?' } } });
+  assert.equal(closed.diagnostics.adapter_outcome, 'closed_day_template');
+  assert.match(closed.text, /^(Bom dia|Boa tarde|Boa noite)! Sou a Celina, assistente virtual do salão\. Nesse dia o salão não abre\./);
+
   // O aviso de passagem para a equipe sai sem apresentação.
   const notice = 'Passei sua conversa para a equipe, que responde por aqui. [HUMANO_SOLICITADO]';
   const handoff = await run({ draft: notice, scope: opening(), verdict: () => missing() });
