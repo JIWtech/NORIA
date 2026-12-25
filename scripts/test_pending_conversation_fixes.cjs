@@ -75,11 +75,6 @@ test('diagnóstico de saída malformada contém só metadados e enum técnico', 
   assert.ok(!JSON.stringify(d).includes('CPF')); assert.ok(!JSON.stringify(d).includes('privado'));
 });
 
-test('projeção comercial gerada inclui a dependência do diagnóstico', () => {
-  const projection = fs.readFileSync(require.resolve('../n8n/code/whatsapp_sales.js'), 'utf8');
-  assert.match(projection, /function modelOutputDiagnostic\(/);
-});
-
 test('robô externo exige evidência atual e ausência de pedido humano; citar empresa não silencia', () => {
   const c = harness(); c.turn.messages = [{ event_id: 'now', text: 'Bem-vinda ao Estúdio Exemplo. Responderemos em breve.', raw: {} }];
   const classification = { kind: 'external_automated_contact', other_business: 'Estúdio Exemplo', evidence_ids: ['now'], quoted_or_forwarded: false, contains_customer_request: false };

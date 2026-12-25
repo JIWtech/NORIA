@@ -43,7 +43,6 @@ import './styles/pages/kanban-responsive.css';
 import './styles/components/skeletons.css';
 import './styles/components/attachments-location.css';
 
-import './styles.css';
 import './conversations.css';
 import './styles/components/stage-tones.css';
 import './styles/components/appointment-outcome.css';

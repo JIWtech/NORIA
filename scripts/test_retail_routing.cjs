@@ -35,6 +35,10 @@ test('declaração válida marca o turno como retail_v1; todas as leituras são 
   assert.ok(requests.every(req => (req.method || 'GET') === 'GET'));
 });
 
+test('empresa sem política configurada falha fechada', async () => {
+  await assert.rejects(route({ settings: {} }), /NORIA_SEM_EXTENSAO_CONFIGURADA: loja/);
+});
+
 test('piloto: só o contato autorizado entra; LID nunca casa com número', async () => {
   const pilot = { ...declared, rollout: 'pilot', pilot: { allowed_contacts: ['+55 (22) 99999-0000'] } };
   assert.equal((await route({ settings: { noria_client_policy: retailPolicy, noria_turn_pipeline: pilot } })).value.noria_pipeline, 'retail_v1');

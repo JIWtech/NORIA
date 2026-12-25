@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const assert=require('node:assert/strict');
+const {declarations,readSource}=require('./lib/core_test_harness.cjs');
 if (!process.argv.includes('--live')) throw Error('Use --live explicitly; Gemini calls consume quota.');
 if (!process.env.GEMINI_API_KEY) throw Error('GEMINI_API_KEY required');
 const root=path.join(__dirname,'..');
@@ -24,7 +25,10 @@ const ctx=vm.createContext({
     const body=await r.json();if(!r.ok)throw Error('MODEL_HTTP_'+r.status+'_'+(body.error?.status||''));return body;
   },
 });
-vm.runInContext(read('n8n/code/whatsapp_sales.js'),ctx);
+// Só as funções de venda do motor: as demais ficam as deste arquivo (settingsFor, httpJson).
+const core=readSource();
+const salesNames=[...core.matchAll(/^(?:async )?function ((?:sales|runSales|executeCommercial|commercialResult)\w*|modelOutputDiagnostic)\s*\(/gm)].map(m=>m[1]);
+vm.runInContext(declarations(core,salesNames),ctx);
 (async()=>{
   const inventory=await ctx.salesInventory({});
   console.log('Public inventory parsed: '+inventory.length+' vehicles.');

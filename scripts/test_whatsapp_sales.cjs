@@ -1,4 +1,5 @@
 const {soValem}=require('./lib/casos_pendentes.cjs');
+const {declarations,readSource}=require('./lib/core_test_harness.cjs');
 const test=soValem(require('node:test'),
   'cobra regras antigas da Gênesis no motor (estoque em planilha, registro direto); hoje são da EXT e a Gênesis está parada',[
     'financing opt-in preserves excluded contacts','new messages or human transition','locked or disabled sales',
@@ -262,7 +263,7 @@ test('split seller details are accepted and excluded brands are not registered',
 });
 test('declared amounts are parsed only when the customer states them',()=>{
   const context=vm.createContext({tenantSlug:'sales',tenantBusinessRules:{modules:{}},normalizeText:v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()});
-  vm.runInContext(fs.readFileSync(path.join(root,'n8n/code/whatsapp_sales.js'),'utf8'),context);
+  vm.runInContext(declarations(readSource()),context);
   assert.equal(context.salesAmount('Entrada de R$ 12.894,00'),1289400);
   assert.equal(context.salesAmount('Tenho 15 mil'),1500000);
   assert.equal(context.salesAmount('Nao tenho 15 mil'),null);

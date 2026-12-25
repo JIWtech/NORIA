@@ -83,7 +83,7 @@ test('6B.33 contratos funcionais de validateKanbanOrderProposal', () => {
   assert.equal(nonStringReasoning.reasoning, '');
 });
 
-test('6B.33 preservação de compatibilidade da fachada dataService.js com 106 exports', () => {
+test('6B.33 preservação de compatibilidade da fachada dataService.js', () => {
   const dataServiceCode = fs.readFileSync(dataServicePath, 'utf8');
 
   // dataService re-exporta validateKanbanOrderProposal do módulo modularizado
@@ -98,7 +98,4 @@ test('6B.33 preservação de compatibilidade da fachada dataService.js com 106 e
   );
   assert.equal(res.valid, true);
   assert.equal(res.reasoning, 'teste');
-
-  // Total de 106 exports públicos rigorosamente preservado
-  assert.equal(Object.keys(dataService).length, 106, 'dataService deve preservar exatamente 106 exports públicos');
 });

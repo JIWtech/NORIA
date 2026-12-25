@@ -689,16 +689,6 @@ new AsyncFunction('$json', '$env', avatarRefreshCode);
   saveWorkflow('avatarRefresh', workflow);
 }
 
-// 5. Generate whatsapp_sales.js projection
-const ts = require('../app/node_modules/typescript');
-const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-const sales = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter(n => /^(sales|runSales|executeCommercial|commercialResult)/.test(n.name.text) || n.name.text === 'modelOutputDiagnostic')
-  .map(n => n.getText(ast))
-  .join('\n\n');
-writeOut('n8n/code/whatsapp_sales.js', '// NORIA sales source projection; canonical source: n8n/sources/noria_core.js\n' + sales + '\n');
-
 const rawDiskSha256 = crypto.createHash('sha256').update(coreCode).digest('hex');
 // Hashes de bytes das fontes canônicas e módulos locais que participam do build.
 const sourceFiles = [
@@ -755,7 +745,6 @@ const manifest = {
     ...OWN_ENGINE_PROFILES.map(profile => profile.workflow_file),
     'n8n/sources/salon/salon_engine.js',
     'n8n/code/whatsapp_conversation_core.generated.js',
-    'n8n/code/whatsapp_sales.js',
     ...new Set(Object.values(ROUTER_NODE_SOURCES)),
     'n8n/code/whatsapp_enqueue_core.js',
     'n8n/code/whatsapp_recover_core.js',

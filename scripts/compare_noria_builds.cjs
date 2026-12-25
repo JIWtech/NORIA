@@ -52,7 +52,7 @@ for (const file of workflowFiles(baseline)) {
   }
   nodeCount += original.nodes.filter(node => typeof node.parameters?.jsCode === 'string').length;
 }
-for (const file of ['n8n/code/whatsapp_conversation_core.generated.js', 'n8n/code/whatsapp_sales.js']) {
+for (const file of ['n8n/code/whatsapp_conversation_core.generated.js']) {
   const original = read(baseline, file);
   const next = read(candidate, file);
   if (!listChanges) assert.equal(normalize(original), normalize(next), file);
