@@ -13,7 +13,13 @@ const outPath = relative => path.join(outRoot, relative);
 const writeOut = (relative, content) => {
   const target = outPath(relative);
   if (outRoot !== root) fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, content);
+  // No Windows, antivírus ou editor seguram o arquivo por um instante e a gravação falha: tenta de novo antes de desistir.
+  for (let attempt = 1; ; attempt += 1) {
+    try { fs.writeFileSync(target, content); return; } catch (error) {
+      if (attempt >= 5 || !['UNKNOWN', 'EBUSY', 'EPERM'].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200 * attempt);
+    }
+  }
 };
 const readWorkflowFile = relative => {
   const copy = outPath(relative);
