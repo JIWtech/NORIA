@@ -4,6 +4,8 @@ Conferido em 24/12/2026, só com leitura, comparando o SQL gravado em `supabase_
 
 **Regra:** o arquivo aplicado fica nesta pasta como `<versão da produção>_<nome registrado>.sql`. O que ainda não foi aplicado, e todo rollback, fica em [`migrations_pending_review`](../migrations_pending_review/README.md). Ao aplicar uma proposta, mova o arquivo para cá com a versão que a produção registrou.
 
+**Depois da conferência:** `20261225050946_conversation_latest_events_light_indice`, aplicada em 25/12/2026 (lista de conversas do painel pelo índice). Desfazer: rodar de novo `20261119143447`.
+
 ## Situação
 
 - **51 registros** têm aqui um arquivo com o mesmo conteúdo. Em 24/12, 24 deles foram renomeados para a versão da produção (11 estavam na pasta de pendentes). Saíram duas cópias idênticas: `023_kanban_column_order_rpc` (igual a `20261024143901`) e `029_self_service_tenant_onboarding` (igual a `20261024143855`).

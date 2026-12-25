@@ -1,5 +1,5 @@
 'use strict';
-// A proposta que acelera a lista de conversas tem de devolver exatamente o que a versão no ar devolve.
+// A versão que acelera a lista de conversas tem de devolver exatamente o que a anterior devolvia.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,8 +9,8 @@ const { PGlite } = require(path.join(
   '@electric-sql/pglite'
 ));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const noAr = read('supabase/migrations/20261119143447_conversation_latest_events_light_lateral.sql');
-const proposta = read('supabase/migrations_pending_review/conversation_latest_events_light_indice.sql');
+const anterior = read('supabase/migrations/20261119143447_conversation_latest_events_light_lateral.sql');
+const noAr = read('supabase/migrations/20261225050946_conversation_latest_events_light_indice.sql');
 
 async function banco() {
   const db = new PGlite();
@@ -51,24 +51,23 @@ const ler = async db => {
 
 test('a versão pelo índice devolve as mesmas linhas, na mesma ordem, em todas as janelas', async () => {
   const db = await banco();
-  await db.exec(noAr);
+  await db.exec(anterior);
   const antes = await ler(db);
-  await db.exec(proposta);
+  await db.exec(noAr);
   const depois = await ler(db);
   assert.deepEqual(depois, antes);
   assert.ok(antes[0].length > 40 && antes[1].length > 0 && antes[1].length < antes[0].length, 'a massa exercita as janelas');
   assert.equal(antes[4].length, 7);
   assert.equal(antes[8].length, 0);
   assert.ok(!depois[0].some(row => row.external_conversation_id === 'so bastidor' || row.raw_payload?.grounding || row.ai_usage));
-  // Desfazer é rodar de novo a migração no ar.
-  await db.exec(noAr);
+  // Desfazer é rodar de novo a migração anterior.
+  await db.exec(anterior);
   assert.deepEqual(await ler(db), antes);
 });
 
 test('a RLS continua valendo e visitante não executa', async () => {
   const db = await banco();
   await db.exec(noAr);
-  await db.exec(proposta);
   await db.exec("set role authenticated; set teste.cliente = 'outro'");
   assert.equal((await db.query("select * from conversation_latest_events_light('cliente', 2000)")).rows.length, 0);
   assert.ok((await db.query("select * from conversation_latest_events_light('outro', 2000)")).rows.length > 0);

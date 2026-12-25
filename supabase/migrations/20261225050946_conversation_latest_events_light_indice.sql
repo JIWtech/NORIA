@@ -1,5 +1,5 @@
--- PROPOSTA, NÃO APLICADA (25/12/2026). Mesma função, mesmo contrato, mesmo resultado; muda só como o banco procura.
--- Em 25/12 a lista de conversas da NB Bronze passou do limite de 8 s (erro 500). A versão no ar lê todas as mensagens
+-- Aplicada em 25/12/2026. Mesma função, mesmo contrato, mesmo resultado; muda só como o banco procura.
+-- Em 25/12 a lista de conversas da NB Bronze passou do limite de 8 s (erro 500). A versão anterior lia todas as mensagens
 -- do cliente (37.226) para achar a última de cada conversa (1.888): 4,6 s sem contar a RLS. Aqui o banco pula de uma
 -- conversa para a próxima pelo índice e busca só a última mensagem de cada uma: 0,09 s na mesma base.
 -- Usa índices que já existem (channel_events_external_conversation_idx e channel_events_conversation_latest_idx).
