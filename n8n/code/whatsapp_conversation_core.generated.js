@@ -93,8 +93,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_25',
-  built_at: '2026-12-25T15:06:21.079Z',
-  core_sha256: '51ac45575959a435e8f58dea055e117c62e224d4421e93958c2101723b476f82',
+  built_at: '2026-12-25T23:45:09.734Z',
+  core_sha256: '8613e31449353eec234715f6053415a3bf5fcc8bc75f541cce098309093c7a28',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -202,6 +202,10 @@ function turnStaleMessages(messages = [], settings = {}, now = Date.now()) {
 // backoff and an exhausted budget still ends in review. A daily quota does not recover within that budget.
 function turnFailureIsTransient(diagnostic = {}) {
   if (diagnostic.limit_dimension === 'rpd' || ['rpd_exceeded', 'tenant_daily_limit_exceeded'].includes(diagnostic.reason)) return false;
+  // The database did not answer the quota reservation. A missing configuration or tenant identity does not recover alone.
+  if (diagnostic.category === 'rate_control_unavailable') {
+    return ['distributed_controller_unavailable', 'tenant_budget_unavailable'].includes(diagnostic.reason);
+  }
   return ['rate_limit', 'upstream_server', 'network_or_timeout', 'circuit_breaker', 'local_backpressure', 'internal_rate_limit']
     .includes(diagnostic.category);
 }

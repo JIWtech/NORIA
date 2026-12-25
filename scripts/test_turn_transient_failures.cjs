@@ -54,6 +54,24 @@ test('corpo arbitrário do provedor não é convertido em token de autorização
   assert.doesNotMatch(world.log.failures[0].error, /privado|cliente/);
 });
 
+// 19 e 21/12/2026: o banco não respondeu à reserva de cota em 3 s e a conversa ficou travada em revisão.
+test('banco sem resposta na reserva de cota: retry pela fila, sem envio', async () => {
+  const world = await run({ rpcOverrides: { magia_gemini_reserve: () => { throw new Error('timeout of 3000ms exceeded'); } } });
+  assert.deepEqual(world.log.failures.map(f => [f.error, f.retryable]), [['GEMINI_RATE_CONTROL_UNAVAILABLE', true]]);
+  assert.equal(world.log.simulated_sends.length, 0);
+});
+
+test('reserva de cota sem configuração ou sem cliente identificado continua em revisão', () => {
+  for (const file of ['n8n/sources/noria_core.js', 'n8n/sources/salon/salon_engine.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const start = source.indexOf('function turnFailureIsTransient');
+    const isTransient = new Function(source.slice(start, source.indexOf('\n}', start) + 2) + '; return turnFailureIsTransient;')();
+    const verdict = reason => isTransient({ category: 'rate_control_unavailable', reason });
+    for (const reason of ['distributed_controller_unavailable', 'tenant_budget_unavailable']) assert.equal(verdict(reason), true, file + ' ' + reason);
+    for (const reason of ['distributed_controller_not_configured', 'tenant_budget_context_missing', 'denied']) assert.equal(verdict(reason), false, file + ' ' + reason);
+  }
+});
+
 test('Gemini 429 na geração: retry pela fila, nenhuma mensagem pronta enviada ao cliente', async () => {
   const geminiOverride = (body, schema) => {
     if (!schema.properties?.semantic_intent) return undefined;

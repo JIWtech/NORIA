@@ -186,6 +186,10 @@ function turnStaleMessages(messages = [], settings = {}, now = Date.now()) {
 // backoff and an exhausted budget still ends in review. A daily quota does not recover within that budget.
 function turnFailureIsTransient(diagnostic = {}) {
   if (diagnostic.limit_dimension === 'rpd' || ['rpd_exceeded', 'tenant_daily_limit_exceeded'].includes(diagnostic.reason)) return false;
+  // The database did not answer the quota reservation. A missing configuration or tenant identity does not recover alone.
+  if (diagnostic.category === 'rate_control_unavailable') {
+    return ['distributed_controller_unavailable', 'tenant_budget_unavailable'].includes(diagnostic.reason);
+  }
   return ['rate_limit', 'upstream_server', 'network_or_timeout', 'circuit_breaker', 'local_backpressure', 'internal_rate_limit']
     .includes(diagnostic.category);
 }
