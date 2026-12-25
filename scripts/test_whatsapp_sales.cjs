@@ -1,4 +1,8 @@
-const test=require('node:test');
+const {soValem}=require('./lib/casos_pendentes.cjs');
+const test=soValem(require('node:test'),
+  'cobra regras antigas da Gênesis no motor (estoque em planilha, registro direto); hoje são da EXT e a Gênesis está parada',[
+    'financing opt-in preserves excluded contacts','new messages or human transition','locked or disabled sales',
+    'declared amounts are parsed','selector:','queue preserves transport-provided phone','media queue markers']);
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');

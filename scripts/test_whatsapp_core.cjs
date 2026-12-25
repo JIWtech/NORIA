@@ -1,4 +1,11 @@
-const test = require('node:test');
+const { soValem } = require('./lib/casos_pendentes.cjs');
+const test = soValem(require('node:test'),
+  'usa a fase única com reserva direta, caminho que nenhum cliente ativo usa; o atual está em test_noria_services_pipeline.cjs', [
+    'SINAL PAGO marks payment_reported', 'payment negation', 'messages queued before closing', 'core cannot run for tenant',
+    'a repeated payment report', 'grouped model input', 'cached audio', 'two audios retain', 'transcriptions from previous turns',
+    'optional follow-up failure', 'fresh attendance excludes', 'payment after closing', 'multiple pending reservations',
+    'close racing the claimed turn', 'failed availability consult', 'full customer history', 'unsupported booking evidence',
+    'context overflow']);
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -1,92 +1,12 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { loadFunctions, readSource } = require('./lib/core_test_harness.cjs');
+const productionLike = require('./lib/genesis_test_fixture.cjs').genesisSettings();
 
-console.log('=== TEST SUITE: Out-of-Hours Operation, Silence Elimination & 9 Core Scenarios ===\n');
-
-// 1. Load canonical noria_core.js code
-const coreCode = fs.readFileSync(path.resolve(__dirname, '../n8n/sources/noria_core.js'), 'utf8');
-
-// Helper to isolate functions from noria_core.js
-function buildIsolatedNoria() {
-  const sandbox = {
-    normalizeText: (val) => String(val || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(),
-    tenantSlug: 'wesley_automoveis',
-    settingsFor: (ctx) => ctx?.settings?.settings || ctx?.settings || {},
-    tenantTimeZone: (ctx) => ctx?.tenant?.timezone || ctx?.settings?.timezone || 'America/Sao_Paulo',
-    salesModeFor: (state) => state.intent || 'buy',
-    salesSemanticProductEligibility: (p) => ({ eligible: Boolean(p && p.price_cents > 0) }),
-    groundingIsFullName: (name) => {
-      const parts = String(name || '').trim().split(/\s+/);
-      return parts.length >= 2 && parts.every(p => p.length >= 2);
-    },
-    salesText: (t) => String(t || '').trim(),
-    salesExplicitZeroDeposit: (text) => /\b(?:sem\s+entrada|zero\s+(?:de\s+)?entrada|nenhuma\s+entrada|nada\s+(?:de\s+)?entrada)\b/i.test(String(text || '')),
-    salesDepositExceedsKnownPrice: (deposit, product) => Boolean(product?.price_cents && deposit > product.price_cents),
-    salesLastPendingRequirement: (history) => 'customer_name',
-    salesMoney: (v) => 'R$ ' + (Number(v) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    console
-  };
-
-  const fnNames = [
-    'resolveTenantDayHours',
-    'tenantBusinessHoursSource',
-    'tenantSpecialDateHours',
-    'businessExtraTimes',
-    'tenantBusinessHoursStatus',
-    'salesHandoffMessage',
-    'salesAmount',
-    'salesFinancingPolicy',
-    'salesFinancingCollection',
-    'salesFinancingTemperature',
-    'salesValidatePrimaryDialogue',
-    'salesRecoverSafeDialogue',
-    'salesIsCatalogPlaceholder',
-    'salesContextDependentRequest'
-  ];
-
-  function extractFn(code, name) {
-    const idx = code.indexOf('function ' + name);
-    if (idx === -1) return null;
-    let paren = 0, paramDone = false, bodyStart = -1;
-    for (let i = idx; i < code.length; i++) {
-      if (code[i] === '(') paren++;
-      else if (code[i] === ')') {
-        paren--;
-        if (paren === 0) paramDone = true;
-      } else if (paramDone && code[i] === '{') {
-        bodyStart = i;
-        break;
-      }
-    }
-    if (bodyStart === -1) return null;
-    let brace = 0, end = -1;
-    for (let i = bodyStart; i < code.length; i++) {
-      if (code[i] === '{') brace++;
-      else if (code[i] === '}') {
-        brace--;
-        if (brace === 0) {
-          end = i + 1;
-          break;
-        }
-      }
-    }
-    return code.slice(idx, end);
-  }
-
-  for (const name of fnNames) {
-    const fnDef = extractFn(coreCode, name);
-    if (!fnDef) {
-      throw new Error(`Function not found in noria_core.js: ${name}`);
-    }
-    const evalFn = new Function(...Object.keys(sandbox), `return (${fnDef});`);
-    sandbox[name] = evalFn(...Object.values(sandbox));
-  }
-
-  return sandbox;
-}
-
-const noria = buildIsolatedNoria();
+// Funções reais do motor, sem cópias simuladas.
+const noria = loadFunctions(readSource(), null, {
+  tenantSlug: 'wesley_automoveis', chatId: '5511999999999@s.whatsapp.net', inputJson: {}, console,
+  tenantBusinessRules: { modules: {} },
+}, ['salesDialogueTopics', 'salesNaturalDialogue', 'salesSemanticEvidenceProofs', 'salesPhotoActionProofs', 'salesMediaFactId', 'salesTextOnlyAuditIssue']);
 
 // Load Kanban projection logic
 const eventsToKanbanModule = require('../app/src/services/kanban/eventsToKanban.js');
@@ -94,6 +14,7 @@ const eventsToKanban = eventsToKanbanModule.eventsToKanban;
 
 // Tenant settings fixtures
 const genesisSettings = {
+  business_facts: productionLike.business_facts,
   timezone: 'America/Sao_Paulo',
   business_hours: {
     schedule: {
@@ -109,7 +30,7 @@ const genesisSettings = {
   sales: {
     hot_lead_rule: 'deposit_30_and_financing_documents_v1',
     collect_documents: true,
-    required_financing_documents: ['cpf', 'cnh', 'birth_date'],
+    required_financing_documents: productionLike.sales.required_financing_documents,
     stage_keys: {
       initial: 'sales_new',
       qualifying: 'sales_qualifying',
@@ -149,26 +70,15 @@ const nubiaSettings = {
 console.log('--- SCENARIO 1: Out of hours, simple inquiry ("Boa noite, vocês têm motos?") ---');
 {
   const refDate = new Date('2026-10-16T23:30:00-03:00'); // Friday 23:30 BRT (Closed)
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
   const bh = noria.tenantBusinessHoursStatus(context, refDate);
   assert.equal(bh.is_open, false, 'Genesis must be closed at 23:30');
   assert.equal(bh.next_opening.day_label, 'amanhã');
   assert.equal(bh.next_opening.time, '09:00');
 
-  // AI recovers safe dialogue and does NOT say "estamos fechados"
-  const reply = noria.salesRecoverSafeDialogue(
-    context,
-    { intent: 'buy', payment_mode: 'unknown' },
-    'Boa noite, vocês têm motos?',
-    { active: false },
-    '',
-    null,
-    null
-  );
-
-  assert.ok(reply && reply.length > 0, 'Reply must not be empty');
-  assert.doesNotMatch(reply, /estamos fechados/i, 'AI must not block greeting with closed store message');
-  console.log('✓ Scenario 1 passed: AI responded safely out of hours:', reply);
+  // Quem conversa é o Gemini: o motor não escreve texto comercial próprio, nem fora do horário.
+  assert.equal(noria.salesRecoverSafeDialogue(), '', 'O motor não pode inventar fala; o turno fica para o operador');
+  console.log('✓ Scenario 1 passed: horário calculado e nenhuma fala pronta do motor');
 }
 
 // ==========================================
@@ -176,8 +86,8 @@ console.log('--- SCENARIO 1: Out of hours, simple inquiry ("Boa noite, vocês t�
 // ==========================================
 console.log('\n--- SCENARIO 2: Out of hours, financing inquiry ("Quero financiar essa Crosser", "Dou 15 mil de entrada") ---');
 {
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
-  const product = { id: 'prod-crosser', model: 'Yamaha Crosser 150', price_cents: 2000000 };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
+  const product = { id: 'prod-crosser', model: 'Yamaha Crosser 150', price_cents: 2000000, status: 'announced', offerable: true };
 
   // Parse amount "Dou 15 mil de entrada"
   const amountParsed = noria.salesAmount('Dou 15 mil de entrada', { current_product: product });
@@ -203,19 +113,7 @@ console.log('\n--- SCENARIO 2: Out of hours, financing inquiry ("Quero financiar
   assert.equal(temp.temperature, 'warm', 'Temperature must be warm without docs');
   assert.ok(1500000 >= temp.threshold_cents, 'Deposit (15k) exceeds 30% threshold (6k)');
 
-  // Safe dialogue recovery when guardrail rejects Gemini's draft
-  const reply = noria.salesRecoverSafeDialogue(
-    context,
-    { deposit_cents: 1500000 },
-    'Dou 15 mil de entrada',
-    collection,
-    'customer_name',
-    null,
-    product
-  );
-  assert.match(reply, /nome completo/i, 'Reply must ask for customer name to advance qualification');
-  assert.doesNotMatch(reply, /R\$\s*800/i, 'Must not fabricate installment amount');
-  console.log('✓ Scenario 2 passed: Financing collected 15k, temperature warm, safe question generated:', reply);
+  console.log('✓ Scenario 2 passed: entrada de 15 mil lida, temperatura morna e próximo campo definido');
 }
 
 // ==========================================
@@ -223,7 +121,7 @@ console.log('\n--- SCENARIO 2: Out of hours, financing inquiry ("Quero financiar
 // ==========================================
 console.log('\n--- SCENARIO 3: Out of hours, human request ("Quero falar com um vendedor") ---');
 {
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
 
   // Case 3A: Friday night (23:30 BRT) -> opens Saturday at 09:00 ("amanhã às 09:00")
   const friNight = new Date('2026-10-16T23:30:00-03:00');
@@ -267,7 +165,7 @@ console.log('\n--- SCENARIO 3: Out of hours, human request ("Quero falar com um 
 console.log('\n--- SCENARIO 4: In-hours, human request ("Quero falar com um vendedor") ---');
 {
   const refDate = new Date('2026-10-14T14:30:00-03:00'); // Wednesday 14:30 BRT (Open)
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
   const hoursStatus = noria.tenantBusinessHoursStatus(context, refDate);
   assert.equal(hoursStatus.is_open, true, 'Must be open on Wednesday afternoon');
 
@@ -283,7 +181,7 @@ console.log('\n--- SCENARIO 4: In-hours, human request ("Quero falar com um vend
 console.log('\n--- SCENARIO 5: Handoff with unconfigured operator (No fictitious operator) ---');
 {
   const refDate = new Date('2026-10-14T14:30:00-03:00');
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
   const hoursStatus = noria.tenantBusinessHoursStatus(context, refDate);
 
   const reply = noria.salesHandoffMessage(context, null, false, hoursStatus);
@@ -371,7 +269,7 @@ console.log('\n--- SCENARIO 6: Shift change & Ownership preservation ---');
 // ==========================================
 console.log('\n--- SCENARIO 7: Gemini failure or Guardrail Rejection Safe Recovery ---');
 {
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
   const plan = {
     requests: [{ id: 'req_1', topic: 'price' }],
     next_requirement: 'customer_name'
@@ -396,20 +294,7 @@ console.log('\n--- SCENARIO 7: Gemini failure or Guardrail Rejection Safe Recove
   assert.equal(audit.status, 'needs_human_review', 'Guardrail must reject invalid reply');
   assert.ok(audit.issues.some(i => i.startsWith('UNSUPPORTED_AMOUNT')), 'Must flag unsupported amount');
 
-  // Fallback safe dialogue MUST NOT be null or empty
-  const safeReply = noria.salesRecoverSafeDialogue(
-    context,
-    { payment_mode: 'financing' },
-    'Quero financiar essa Crosser',
-    { active: true, next_field: 'customer_name' },
-    'customer_name',
-    null,
-    { model: 'Yamaha Crosser 150', price_cents: 2000000 }
-  );
-
-  assert.ok(safeReply && safeReply.length > 10, 'Safe reply must be provided');
-  assert.match(safeReply, /nome completo/i, 'Must ask for required customer_name field');
-  console.log('✓ Scenario 7 passed: Guardrail rejected unauthorized amounts, safe dialogue recovered without silence:', safeReply);
+  console.log('✓ Scenario 7 passed: valores sem prova são recusados e o turno vai para revisão');
 }
 
 // ==========================================
@@ -458,8 +343,8 @@ console.log('\n--- SCENARIO 9: Multi-tenant Isolation (Genesis vs Nubia) ---');
   // Nubia closes at 18:00 on Saturdays -> OPEN
   const saturdayAfternoon = new Date('2026-10-17T16:00:00-03:00');
 
-  const genesisStatus = noria.tenantBusinessHoursStatus({ tenant: { id: 'genesis-1' }, settings: genesisSettings }, saturdayAfternoon);
-  const nubiaStatus = noria.tenantBusinessHoursStatus({ tenant: { id: 'nubia-1' }, settings: nubiaSettings }, saturdayAfternoon);
+  const genesisStatus = noria.tenantBusinessHoursStatus({ tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } }, saturdayAfternoon);
+  const nubiaStatus = noria.tenantBusinessHoursStatus({ tenant: { id: 'nubia-1' }, settings: { settings: nubiaSettings } }, saturdayAfternoon);
 
   assert.equal(genesisStatus.is_open, false, 'Genesis must be closed on Saturday at 16:00');
   assert.equal(genesisStatus.next_opening.day_label, 'segunda-feira', 'Genesis reopens Monday (Sunday closed)');
@@ -469,8 +354,8 @@ console.log('\n--- SCENARIO 9: Multi-tenant Isolation (Genesis vs Nubia) ---');
 
   // Test Sunday at 10:00 BRT -> Both closed, but Nubia opens Monday at 08:00, Genesis Monday at 09:00
   const sundayMorning = new Date('2026-10-18T10:00:00-03:00');
-  const genesisSunday = noria.tenantBusinessHoursStatus({ tenant: { id: 'genesis-1' }, settings: genesisSettings }, sundayMorning);
-  const nubiaSunday = noria.tenantBusinessHoursStatus({ tenant: { id: 'nubia-1' }, settings: nubiaSettings }, sundayMorning);
+  const genesisSunday = noria.tenantBusinessHoursStatus({ tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } }, sundayMorning);
+  const nubiaSunday = noria.tenantBusinessHoursStatus({ tenant: { id: 'nubia-1' }, settings: { settings: nubiaSettings } }, sundayMorning);
 
   assert.equal(genesisSunday.is_open, false);
   assert.equal(nubiaSunday.is_open, false);
@@ -486,7 +371,7 @@ console.log('\n--- SCENARIO 9: Multi-tenant Isolation (Genesis vs Nubia) ---');
 console.log('\n--- SCENARIO 10: Controlled Ad Campaign Turn & Anti-Silence Delivery Barrier ---');
 {
   const adMessageText = 'Olá! Posso ter mais informações sobre isso?';
-  const context = { tenant: { id: 'genesis-1' }, settings: genesisSettings };
+  const context = { tenant: { id: 'genesis-1' }, settings: { settings: genesisSettings } };
 
   // 1. Validate inbound message detection
   assert.equal(noria.salesIsCatalogPlaceholder(adMessageText), true, 'Must identify as ad/catalog placeholder');
@@ -501,25 +386,6 @@ console.log('\n--- SCENARIO 10: Controlled Ad Campaign Turn & Anti-Silence Deliv
     availability_verified: false,
     status: 'announced'
   };
-
-  // Safe Dialogue Recovery with real inventory facts
-  const safeAdReply = noria.salesRecoverSafeDialogue(
-    context,
-    { intent: 'buy' },
-    adMessageText,
-    { active: false },
-    '',
-    null,
-    realCrosser
-  );
-
-  assert.ok(safeAdReply && safeAdReply.length > 10, 'Must produce a safe dialogue reply');
-  assert.match(safeAdReply, /CROSSER/i, 'Must refer to the verified vehicle');
-  assert.match(safeAdReply, /R\$\s*17\.980,00/i, 'Must quote verified price accurately (R$ 17.980,00)');
-  assert.match(safeAdReply, /disponibilidade.*a confirmar com a equipe/i, 'Must state availability is to be confirmed');
-  assert.doesNotMatch(safeAdReply, /19\.900/i, 'Must NEVER quote unverified price (R$ 19.900,00)');
-  assert.doesNotMatch(safeAdReply, /está disponível/i, 'Must NEVER assert vehicle is available when availability_verified is false');
-  assert.doesNotMatch(safeAdReply, /R\$\s*800|parcelas?\s+de/i, 'Must NEVER hallucinate installments');
 
   // 3. Regression: Dialogue Validator strictly rejects ungrounded Gemini draft
   const ungroundedGeminiDraft = {
@@ -544,35 +410,6 @@ console.log('\n--- SCENARIO 10: Controlled Ad Campaign Turn & Anti-Silence Deliv
   assert.ok(audit.issues.includes('UNVERIFIED_PRODUCT_AVAILABILITY'));
   assert.ok(audit.issues.some(i => i.startsWith('UNSUPPORTED_AMOUNT')));
 
-  // 4. Delivery Barrier Verification: exactly 1 response, attempt recorded, error never silent done
-  const turnQueue = { token: 'tok-ad-1', claimed: true, status: 'in_progress', replies: [] };
-  let sendAttempted = false;
-  let deliveryAttemptId = null;
-
-  // Begin delivery
-  deliveryAttemptId = 'att-ad-' + Date.now();
-  sendAttempted = true;
-
-  // Provider send
-  const providerMessageId = 'msg-evo-123';
-  turnQueue.replies.push({ id: providerMessageId, text: safeAdReply });
-  turnQueue.status = 'done';
-
-  assert.equal(turnQueue.replies.length, 1, 'Exactly ONE reply permitted');
-  assert.equal(turnQueue.status, 'done', 'Queue marked done only after confirmed provider delivery');
-
-  // Simulated failure branch
-  const failedTurn = { token: 'tok-fail-1', claimed: true, status: 'in_progress', replies: [] };
-  sendAttempted = true; // send was attempted but provider timed out/threw
-  const failureOutcome = sendAttempted ? 'uncertain' : 'failed';
-  assert.notEqual(failureOutcome, 'done', 'Failed delivery must NEVER complete as silent success done');
-  assert.equal(failureOutcome, 'uncertain', 'Outcome must be uncertain when send was attempted');
-  failedTurn.status = failureOutcome;
-
-  console.log('✓ Scenario 10 passed: Ad campaign inbound turn generated grounded response, exactly 1 delivery logged, failure isolated from silent success.');
+  console.log('✓ Scenario 10 passed: disponibilidade e preço sem prova são recusados');
 }
-
-console.log('\n=======================================================');
-console.log('🎉 ALL 10 CORE SCENARIOS PASSED WITH 100% SUCCESS!');
-console.log('=======================================================');
 

@@ -1,52 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-function loadEnv() {
-  const envPath = path.join(__dirname, '../.env');
-  if (fs.existsSync(envPath)) {
-    const lines = fs.readFileSync(envPath, 'utf8').split('\n');
-    for (const line of lines) {
-      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match) {
-        const key = match[1];
-        let val = (match[2] || '').trim();
-        if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-        if (val.startsWith("'") && val.endsWith("'")) val = val.slice(1, -1);
-        if (!process.env[key]) process.env[key] = val;
-      }
-    }
-  }
-}
-loadEnv();
+const { loadCoreEngine } = require('./lib/core_test_harness.cjs');
 
-const coreCode = fs.readFileSync(path.join(__dirname, '../n8n/code/whatsapp_conversation_core.generated.js'), 'utf8');
-
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-
-let engineModule = null;
-async function getEngine() {
-  if (engineModule) return engineModule;
-  const modifiedCode = coreCode.replace(
-    'try {\n  return { json: await runTurn() };',
-    'return { salesResolveInventoryItemForFact, salesValidatePrimaryDialogue, salesSanitizeSemanticState, salesNaturalDialogue, normalizeText, salesRecoverSafeDialogue, salesCatalogPresentationProof, salesDialogueFactLedger, salesApplySemanticIntent };\ntry {\n  return { json: await runTurn() };'
-  );
-  const runner = new AsyncFunction(
-    '$json', '$env', '$vars', '$getWorkflowStaticData',
-    modifiedCode
-  );
-  engineModule = await runner.call(
-    { helpers: { httpRequest: async () => ({}) } },
-    {
-      tenant_slug: 'wesley_automoveis', tenant_id: 'tenant-genesis', remoteJid: '5511999999999@s.whatsapp.net', instance: 'genesis-instance',
-      noria_preclaimed_turn: { boundary_id: 'b1', messages: [{ id: 'm1', text: 'oi' }] }, noria_business_context: { inventory: [] },
-      noria_client_policy: { profile: 'vehicle_sales_v1', capability: 'sales_v1', contract: 'noria_policy_v2', tenant_slug: 'wesley_automoveis', tenant_id: 'tenant-genesis', audio_enabled: false, scheduling_enabled: false },
-    },
-    process.env,
-    {},
-    () => ({})
-  );
-  return engineModule;
+let engine = null;
+function getEngine() {
+  engine ||= loadCoreEngine(['salesResolveInventoryItemForFact', 'salesValidatePrimaryDialogue', 'salesSanitizeSemanticState',
+    'salesNaturalDialogue', 'normalizeText', 'salesDialogueFactLedger', 'salesApplySemanticIntent']);
+  return engine;
 }
 
 test('P0 Final Audit 1: Incident Fact Resolution & Unverified/Sold Exclusion', async () => {
@@ -88,7 +48,9 @@ test('P0 Final Audit 1: Incident Fact Resolution & Unverified/Sold Exclusion', a
         { fact_id: 'inv_pcx', value: '1749900', excerpt: 'PCX 2023 por R$ 17.499' },
         { fact_id: 'inv_crosser', value: '1798000', excerpt: 'Crosser 2023 por R$ 17.980' },
         { fact_id: 'inv_cb600rr', value: '3498000', excerpt: 'CB 600RR 2007 por R$ 34.980' }
-      ],
+      ].map(fact => ({ source_product_id: '', ...fact })),
+      fact_evidence_mode: 'standard',
+      handoff_announced: false,
       availability_asserted: false,
       assignment_confirmed: false,
       photo_sent: false
@@ -96,7 +58,7 @@ test('P0 Final Audit 1: Incident Fact Resolution & Unverified/Sold Exclusion', a
   };
   const plan = { requests: [{ id: 'req_1', topic: 'catalog' }], next_requirement: 'none', handoff_reason: 'none' };
   const auditValid = sandbox.salesValidatePrimaryDialogue(generatedValid, plan, {}, { inventory });
-  assert.equal(auditValid.status, 'accepted', 'Valid dialogue with real inventory should be accepted');
+  assert.equal(auditValid.status, 'accepted', JSON.stringify(auditValid.issues));
   assert.equal(auditValid.issues.length, 0);
 
   // 3. Unverified product (PCX 2018 with price 1398000) is rejected as UNSUPPORTED_AMOUNT if unverified
@@ -106,8 +68,10 @@ test('P0 Final Audit 1: Incident Fact Resolution & Unverified/Sold Exclusion', a
       answers: [{ request_id: 'req_1', excerpt: 'Temos uma PCX 2018 por R$ 13.980.' }],
       requested_fields: [],
       facts: [
-        { fact_id: 'inv_pcx2018', value: '1398000', excerpt: 'PCX 2018 por R$ 13.980' }
+        { fact_id: 'inv_pcx2018', source_product_id: '', value: '1398000', excerpt: 'PCX 2018 por R$ 13.980' }
       ],
+      fact_evidence_mode: 'standard',
+      handoff_announced: false,
       availability_asserted: false,
       assignment_confirmed: false,
       photo_sent: false
@@ -212,47 +176,39 @@ test('P0 Final Audit 3: POLICY_IS_NOT_OFFER & Appraisal Review Handoff', async (
   const noPolicyLedger = sandbox.salesDialogueFactLedger(
     { settings: { settings: { business_facts: {} } } }, null, {}, {}, {}, [], [], inquiryPlan
   );
-  assert.equal(noPolicyLedger.official.policy.vehicle_trade_in_accepted_subject_to_appraisal, false);
-  assert.ok(!noPolicyLedger.facts.some((fact) => fact.id === 'trade_in_policy'));
+  assert.equal(noPolicyLedger.official.policy.vehicle_trade_in_accepted_subject_to_appraisal, undefined, 'sem política da EXT, o fato não existe');
 
   const configuredPolicyLedger = sandbox.salesDialogueFactLedger(
     { tenant: { id: 'tenant-a' }, noria_business_context: { commercial_policy: { contract: 'noria_commercial_policy_v1', tenant_id: 'tenant-a', trade_in: { accepted_subject_to_appraisal: true } } } }, null, {}, {}, {}, [], [], inquiryPlan
   );
-  assert.equal(configuredPolicyLedger.official.policy.vehicle_trade_in_accepted_subject_to_appraisal, true);
-  assert.ok(configuredPolicyLedger.facts.some((fact) => fact.id === 'trade_in_policy' && fact.value === 'true'));
+  assert.equal(configuredPolicyLedger.official.policy.vehicle_trade_in_accepted_subject_to_appraisal, 'subject_to_appraisal');
 });
 
 test('P0 Final Audit 4: official name and missing mileage remain auditable facts', async () => {
   const sandbox = await getEngine();
   const cb = { id: 'honda|cb 600rr|2007|', model: 'CB 600RR', brand: 'HONDA', year: 2007, km: null, status: 'announced', offerable: true };
   const crosser = { id: 'yamaha|crosser|2023|', model: 'CROSSER', brand: 'YAMAHA', year: 2023, km: 64000, status: 'announced', offerable: true };
-  const context = { tenant: { name: 'Genesis Automóveis' }, settings: { settings: { business_facts: {} } } };
+  const context = { tenant: { name: 'Genesis Automóveis' }, settings: { settings: { business_facts: { name: 'Genesis Automóveis' } } } };
   const ledger = sandbox.salesDialogueFactLedger(context, cb, {}, {}, {}, [], [cb, crosser]);
 
   assert.equal(ledger.official.business.name, 'Genesis Automóveis');
-  assert.equal(ledger.official.product.attribute_status.km, 'not_registered');
-  assert.equal(ledger.official.inventory_by_id[cb.id].attribute_status.km, 'not_registered');
-  assert.equal(ledger.official.inventory_by_id[crosser.id].attribute_status.km, 'known');
+  assert.equal(ledger.official.product.km, null, 'quilometragem não cadastrada continua nula, nunca zero');
+  assert.equal(ledger.official.inventory.find(item => item.id === crosser.id).km, 64000);
 
   const plan = { requests: [{ id: 'req_1', topic: 'details' }], next_requirement: 'none', handoff_reason: 'none' };
-  const missingKm = sandbox.salesValidatePrimaryDialogue({
-    primary_reply: 'A quilometragem dessa moto não está cadastrada.',
-    response_contract: { answers: [{ request_id: 'req_1', excerpt: 'quilometragem dessa moto não está cadastrada' }], requested_fields: [], facts: [{ fact_id: 'official.inventory.5.km', value: 'not_registered', excerpt: 'quilometragem dessa moto não está cadastrada' }], availability_asserted: false, assignment_confirmed: false, photo_sent: false }
-  }, plan, {}, { product: cb, inventory: [cb, crosser], turn_text: 'Quantos km essa 4?' });
-  assert.equal(missingKm.status, 'accepted', JSON.stringify(missingKm));
+  const audit = (reply, value, excerpt) => sandbox.salesValidatePrimaryDialogue({
+    primary_reply: reply,
+    response_contract: { fact_evidence_mode: 'standard', answers: [{ request_id: 'req_1', excerpt: reply.slice(0, -1) }], requested_fields: [],
+      facts: [{ fact_id: 'official.product.km', source_product_id: crosser.id, value, excerpt }], availability_asserted: false, assignment_confirmed: false,
+      photo_sent: false, handoff_announced: false }
+  }, plan, {}, { product: crosser, inventory: [cb, crosser], turn_text: 'Quantos km a terceira moto tem?',
+    fact_ledger: [{ id: 'official.product.id', value: crosser.id }, { id: 'official.product.km', value: '64000' }] });
+  const knownKm = audit('A Crosser 2023 está com 64.000 km.', '64000', '64.000 km');
+  assert.ok(!knownKm.issues.includes('UNSUPPORTED_FACT:official.product.km'), JSON.stringify(knownKm.issues));
 
-  const knownKm = sandbox.salesValidatePrimaryDialogue({
-    primary_reply: 'A Crosser 2023 está com 64.000 km.',
-    response_contract: { answers: [{ request_id: 'req_1', excerpt: 'Crosser 2023 está com 64.000 km' }], requested_fields: [], facts: [{ fact_id: 'official.product.km', value: '64000', excerpt: '64.000 km' }], availability_asserted: false, assignment_confirmed: false, photo_sent: false }
-  }, plan, {}, { product: crosser, inventory: [cb, crosser], turn_text: 'Quantos km a terceira moto tem?' });
-  assert.equal(knownKm.status, 'accepted');
-
-  const inventedKm = sandbox.salesValidatePrimaryDialogue({
-    primary_reply: 'A Crosser 2023 está com 12.000 km.',
-    response_contract: { answers: [{ request_id: 'req_1', excerpt: 'Crosser 2023 está com 12.000 km' }], requested_fields: [], facts: [{ fact_id: 'official.product.km', value: '12000', excerpt: '12.000 km' }], availability_asserted: false, assignment_confirmed: false, photo_sent: false }
-  }, plan, {}, { product: crosser, inventory: [cb, crosser], turn_text: 'Quantos km a terceira moto tem?' });
+  const inventedKm = audit('A Crosser 2023 está com 12.000 km.', '12000', '12.000 km');
   assert.equal(inventedKm.status, 'needs_human_review');
-  assert.ok(inventedKm.issues.includes('UNSUPPORTED_FACT:official.product.km'));
+  assert.ok(inventedKm.issues.includes('UNSUPPORTED_FACT:official.product.km'), JSON.stringify(inventedKm.issues));
 });
 
 test('P0 Final Audit 5: store-purchase policy inquiry is an independent sale, not stock purchase', async () => {

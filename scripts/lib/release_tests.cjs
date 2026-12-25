@@ -70,12 +70,15 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_whatsapp_media_atomic_confirmation.cjs', 'scripts/test_whatsapp_media_ingestion.cjs',
   'scripts/lib/publicacao_n8n.test.cjs', 'clients/joyeria/catalogo_pdf/gerar_carga_catalogo.test.cjs',
   'clients/joyeria/configuracao/configuracao.test.cjs',
-  'scripts/test_banco_permissoes_e_contatos.cjs'];
+  'scripts/test_banco_permissoes_e_contatos.cjs',
+  // Atualizados em 24/12/2026. Os casos de regra antiga aparecem como "todo", com o motivo (lib/casos_pendentes.cjs).
+  'scripts/test_genesis_p0_trade_in.cjs', 'scripts/test_joao_victor_incident_repro.cjs',
+  'scripts/test_out_of_hours_and_silence.cjs', 'scripts/test_p0_final_audit.cjs',
+  'scripts/test_raphael_financing_p0_repro.cjs', 'scripts/test_whatsapp_core.cjs', 'scripts/test_whatsapp_sales.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
 const NETWORK = 'consulta a rede ou o Supabase real: falha com a rede bloqueada (24/12)';
 const BROWSER = 'exige o Playwright, que não é dependência do projeto';
-const RED = 'obsoleto (triado em 24/12): cobra do CORE decisões comerciais que hoje são da EXT; não aponta defeito. Ver docs/operations/planos/plano_banco_codigo_testes_2026-12-24.md';
 
 const outsideRelease = Object.fromEntries([
   ...['ad_campaign_turn', 'live_gemini_p0']
@@ -84,9 +87,6 @@ const outsideRelease = Object.fromEntries([
     .map(name => [name, NETWORK]),
   ...['panel_loading_ui', 'sales_ui']
     .map(name => [name, BROWSER]),
-  ...['genesis_p0_trade_in', 'joao_victor_incident_repro', 'out_of_hours_and_silence', 'p0_final_audit',
-    'raphael_financing_p0_repro', 'whatsapp_core', 'whatsapp_sales']
-    .map(name => [name, RED]),
 ].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
 
 // Leem n8n/workflows/*.json, que fica fora do git. No GitHub não há esses arquivos; na publicação eles são obrigatórios.
