@@ -61,7 +61,7 @@ O Postgres não registrou leitura de disco. A explicação provável, ainda não
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
 2. **Primeira leitura lenta:** conferir memória e swap no Supabase; se confirmar, decidir sobre um servidor com mais memória.
-3. **Revisor da IA:** testar o `medium` no I&C e no Rharo antes de decidir. A Arte Bronze já voltou.
+3. **Revisor da IA:** testado em 25/12 no I&C e no Rharo, no Gemini real (3.5 Flash-Lite), com 8 rascunhos errados e 2 certos por cliente, uma rodada por nível. No I&C, nenhum erro chegou à cliente em nenhum dos dois níveis: manter `low`. No Rharo, o `low` deixou sair 3 de 8 erros (10% no Pix, atendimento aos 10 anos, marca L'Oréal) e, ao corrigir outro, falou em horário disponível; o `medium` corrigiu os 8. Recomendação: `medium` só no Rharo. A revisão passa de cerca de 1,4 s para 4,7 s e gasta umas cinco vezes mais tokens de saída. Amostra pequena; aplicar depende de autorização.
 4. **Banco:** índice das mensagens (`indices_de_mensagens.sql`), cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
 5. **Roteador:** robô antigo, por último.
 6. **Duplicações que ficaram:** o painel busca duas vezes a equipe e a configuração do cliente ao abrir; há regras de cliente fixas no código do painel, que precisam ir para a configuração; o salão ainda compara a instância do WhatsApp letra por letra, diferente do CORE.
