@@ -31,6 +31,16 @@ Existe `marcar_horario` e ela tem um bug.
 - Apague o que ficar sem uso: funções, parâmetros, flags, arquivos e testes do comportamento removido.
 - Para trocar um comportamento, troque e teste. Uma flag que deixa os dois caminhos vivos só se justifica numa transição com data para acabar, e o commit registra essa data.
 
+## Cópias de prompt no banco
+
+`tenant_settings.settings` guarda a configuração em uso, não o histórico. Decisão do João em 24/12/2026:
+
+- Fica no máximo **uma** cópia de segurança por prompt de cada cliente: a mais recente. As outras saem de `settings`.
+- Uma proposta SQL que grava uma cópia nova (`*_backup`, `*_rollback`) arquiva a anterior em `audit_logs` na mesma transação. Nunca acumule.
+- Antes de tirar uma cópia, procure com `git grep` se algum script de volta (`*_rollback.sql`) ainda a lê.
+- Nenhuma IA deve ler uma cópia como se fosse o prompt atual. O que vale é `settings.system_prompt`.
+- A limpeza do que já existe está em [`arquivar_copias_antigas_de_prompt.sql`](../../supabase/migrations_pending_review/arquivar_copias_antigas_de_prompt.sql). Ela só pode ser aplicada com autorização explícita.
+
 ## Quando uma versão é legítima
 
 Há versões que precisam existir. Nesses casos o número faz parte do contrato, não é um atalho para não corrigir o original:
