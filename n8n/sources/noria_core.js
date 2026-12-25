@@ -1264,42 +1264,6 @@ async function composeMediaNotice(context, history, situation, fallback, options
 }
 // <<< shared_media_notice
 
-function mediaFallbackText(media = {}, reason = '') {
-  if (media.category === 'audio') {
-    if (reason === 'media_too_large') {
-      return 'Recebi seu áudio ✨ Ele ficou grande demais para eu processar por aqui. Pode me enviar um áudio menor ou escrever a mensagem?';
-    }
-
-    if (reason === 'audio_too_long') {
-      return 'Recebi seu áudio ✨ Para eu conseguir processar direitinho, pode me mandar um áudio mais curto ou escrever a mensagem?';
-    }
-
-    if (reason === 'media_audio_unintelligible') {
-      return 'Recebi seu áudio ✨ Não consegui entender a fala com segurança. Pode enviar novamente ou escrever a mensagem?';
-    }
-
-    return 'Recebi seu áudio ✨ Tive uma dificuldade para processá-lo agora. Se puder, envie novamente ou escreva a mensagem.';
-  }
-
-  if (media.category === 'image') {
-    if (reason === 'media_too_large') {
-      return 'Recebi sua imagem ✨ Ela ficou grande demais para eu analisar por aqui. Se puder, envie uma versão menor ou me explique em texto o que deseja saber.';
-    }
-
-    if (media.kind === 'sticker') {
-      return 'Recebi sua figurinha 😄 Se quiser, me conta em texto como posso te ajudar.';
-    }
-
-    return 'Recebi sua imagem ✨ Tive uma dificuldade para analisá-la agora. Se puder, envie novamente ou me diga em texto o que gostaria de saber.';
-  }
-
-  if (media.category === 'video') {
-    return 'Recebi seu vídeo ✨ Por enquanto consigo entender mensagens de texto, áudios e imagens. Se puder, envie uma foto do que quer mostrar ou me explique em texto.';
-  }
-
-  return 'Recebi seu arquivo ✨ Por enquanto consigo entender mensagens de texto, áudios e imagens.';
-}
-
 // >>> shared_supabase_rest
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Chamadas REST ao Supabase com a chave de serviço; usa env e httpJson.
@@ -5009,8 +4973,9 @@ function servicesTerminal(result, pipeline) {
     remoteJid: chatId, noria_extension: inputJson.noria_extension, noria_contract_version: inputJson.noria_contract_version };
 }
 
-async function runServicesTurnPrepare(context, pipeline, history, event, control) {
-  const identity = pipelineIdentity(context);
+// Portões comuns dos pipelines em fases (serviços e varejo), antes de qualquer interpretação: reset, IA desligada ou travada
+// por humano, laço, áudio e limite diário. Devolve o resultado terminal, ou null quando o turno pode seguir.
+async function pipelinePrepareGates(context, pipeline, history, event, control, disabledProvider) {
   const settings = settingsFor(context);
   if (normalized === '/reset' || normalized === 'reset') {
     if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
@@ -5022,13 +4987,26 @@ async function runServicesTurnPrepare(context, pipeline, history, event, control
   if (settings.ai_enabled !== true || control.lockedByHuman) {
     if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
     Object.assign(event, { handoff: control.lockedByHuman === true, stage: control.lockEvent?.stage || 'Atendimento humano',
-      service: control.lockEvent?.service || 'atendimento_humano', ai_provider: control.lockedByHuman ? 'human_lock' : 'services_ai_disabled' });
+      service: control.lockEvent?.service || 'atendimento_humano', ai_provider: control.lockedByHuman ? 'human_lock' : disabledProvider });
     await saveEvent(event); await complete('done');
     return servicesTerminal({ ok: true, skipped: true, human_lock: control.lockedByHuman === true }, pipeline);
   }
   const loopTrip = await pipelineLoopGuardTrip(context, history);
   if (loopTrip) return pipelineStopForLoopGuard(context, event, loopTrip, pipeline);
-  await transcribeTurnAudio(context);
+  // Áudio que não pode ser transcrito (desligado no tenant, ilegível ou falha) não derruba o turno: a cliente recebe um
+  // aviso e a equipe assume, como no caminho padrão.
+  try {
+    await transcribeTurnAudio(context);
+  } catch (error) {
+    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
+    Object.assign(event, { ai_provider: 'audio_handoff', handoff: true, stage: 'Atendimento humano', service: 'atendimento_humano',
+      ai_error: String(error?.message || error).slice(0, 160) });
+    recordTeamReviewWithoutTransfer(context, event);
+    await saveEvent(event);
+    const sent = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_failed_handoff',
+      'Recebi seu áudio, mas não consegui ouvir por aqui. Só um momentinho, vou chamar a equipe para continuar com você.', { handoff: true }), event);
+    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
+  }
   const gate = usageGate(context);
   if (!gate.allowed) {
     if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
@@ -5038,6 +5016,14 @@ async function runServicesTurnPrepare(context, pipeline, history, event, control
     const sent = await sendChannelMessage(context, sessionHandoffMessage(context), event);
     await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
   }
+  return null;
+}
+
+async function runServicesTurnPrepare(context, pipeline, history, event, control) {
+  const identity = pipelineIdentity(context);
+  const settings = settingsFor(context);
+  const stopped = await pipelinePrepareGates(context, pipeline, history, event, control, 'services_ai_disabled');
+  if (stopped) return stopped;
   const catalog = await loadCatalogContext(context);
   if (catalog.error || !catalog.matches?.length) throw new Error('Service catalog unavailable');
   const currentIds = new Set(turn.messages.map(item => item.event_id));
@@ -5075,7 +5061,11 @@ async function runServicesTurnPrepare(context, pipeline, history, event, control
     if (ignoredContact) ignoredModel = generated.model;
     semantic = generated.value && typeof generated.value === 'object' ? { ...interpreted, contract: pipeline.semantic_contract } : null;
     model = generated.model; usage = generated.usage;
-  } catch (error) { semanticFailure = commandEvidence ? '' : String(error?.message || error).slice(0, 120); }
+  } catch (error) {
+    // Limite, timeout ou erro do servidor é passageiro: nada foi enviado, então a fila tenta de novo em vez de passar à equipe.
+    if (!commandEvidence && turnFailureIsTransient(salesSafeFailureDiagnostics(error, 'services_semantic'))) throw error;
+    semanticFailure = commandEvidence ? '' : String(error?.message || error).slice(0, 120);
+  }
   // Fora do try: falha da RPC não pode virar "falha de interpretação" e seguir para a EXT.
   if (ignoredContact) return servicesTerminal(await ignoreAutomatedContact(context, { model: ignoredModel, ignored_contact: ignoredContact }), pipeline);
   return {
@@ -5271,8 +5261,8 @@ function servicesAudit({ composition, decision, execution, proof, semantic, bloc
   if (paymentForwarded && !reportedPayment) failures.push('AUDIT_PAYMENT_FORWARD_NOT_REPORTED');
   // Technical parsing of the prose (formats, not meaning): amounts, times and dates must come from an authority.
   const known = new Set([...facts.values()].map(Number).filter(Number.isFinite).map(n => n.toFixed(2)));
-  for (const match of composition.reply.matchAll(/R\$\s*(\d+(?:[.,]\d{2})?)/g)) {
-    if (!known.has(Number(match[1].replace(',', '.')).toFixed(2))) failures.push('AUDIT_AMOUNT_NOT_AUTHORIZED');
+  for (const amount of servicesAmountsIn(composition.reply)) {
+    if (!known.has(amount)) failures.push('AUDIT_AMOUNT_NOT_AUTHORIZED');
   }
   const times = new Set([...(proof?.available_starts || []), semantic?.slots?.time, receipt?.requested_time].filter(Boolean));
   for (const [factId, value] of facts) {
@@ -5313,6 +5303,12 @@ const SERVICES_SUPPORT_RULES = {
   reservation: ['reservation_receipt'], payment: ['payment_forward', 'fact', 'block'], handoff: ['handoff_execution'], preparation: ['block', 'fact'],
   conditions: ['fact', 'block'], health_safety: ['fact', 'block'], result_promise: ['fact', 'block'], attachment_notice: ['attached_block'], conversational: SERVICES_SUPPORT_KINDS,
 };
+
+// Valores em reais citados num texto, com duas casas ("R$ 1.200,00" → "1200.00"). Usada pelas duas auditorias.
+function servicesAmountsIn(text) {
+  return [...String(text ?? '').matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:[.,](\d{2}))?/g)]
+    .map(match => Number(match[1].replace(/\./g, '') + '.' + (match[2] || '00')).toFixed(2));
+}
 
 // Horas escritas num texto, só pelo formato: "8h", "08h30" e "08:00" viram HH:MM. `minutes` existe quando a escrita também
 // serve para duração ("1h30"); com dois-pontos ou depois de "às/das/pelas" é hora do relógio. `before` é a palavra anterior,
@@ -5377,7 +5373,6 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
   const norm = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
   const factValue = new Map((decision.facts || []).map(fact => [fact.fact_id, String(fact.value)]));
   const blockText = new Map((blocks || []).map(block => [block.key, norm(block.text)]));
-  const amountsIn = text => [...String(text).matchAll(/R\$\s*(\d+(?:[.,]\d{2})?)/g)].map(match => Number(match[1].replace(',', '.')).toFixed(2));
   const timesIn = text => new Set(servicesTimeMentions(text).map(mention => mention.time));
   const knownAmounts = new Set([...factValue.values()].map(Number).filter(Number.isFinite).map(n => n.toFixed(2)));
   // Diagnóstico: qual afirmação reprovou, com referência e citação (até 5, truncadas). Sem isso, um AUDIT_QUOTE_MISMATCH em
@@ -5427,8 +5422,8 @@ function servicesVerifySemanticReport(report, { decision, execution, proof, sema
     }
     // Promessa de equipe promovida: o fato ou bloco que o auditor citou ainda sustenta valores e horários (ex.: retorno às 08:00).
     const citedSupport = item.cited_support || item.support;
-    const blockAmounts = citedSupport === 'block' ? new Set(amountsIn(blocks.find(block => block.key === ref)?.text || '')) : new Set();
-    if (amountsIn(item.text).some(amount => !knownAmounts.has(amount) && !blockAmounts.has(amount))) failures.push('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY');
+    const blockAmounts = citedSupport === 'block' ? new Set(servicesAmountsIn(blocks.find(block => block.key === ref)?.text || '')) : new Set();
+    if (servicesAmountsIn(item.text).some(amount => !knownAmounts.has(amount) && !blockAmounts.has(amount))) failures.push('AUDIT_ASSERTED_AMOUNT_NOT_IN_AUTHORITY');
     // Horário que está no próprio fato ou bloco citado (ex.: horário de funcionamento "08:00 às 18:00") é sustentado por ele.
     const authorityTimes = citedSupport === 'fact' ? timesIn(factValue.get(item.reference))
       : citedSupport === 'block' ? timesIn(blocks.find(block => block.key === item.reference)?.text) : new Set();
@@ -5942,45 +5937,8 @@ async function retailLoadMediaState(context, sessionId) {
 async function runRetailTurnPrepare(context, pipeline, history, event, control) {
   const identity = pipelineIdentity(context);
   const settings = settingsFor(context);
-  if (normalized === '/reset' || normalized === 'reset') {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
-    event.ai_provider = 'conversation_reset'; event.service = 'conversation_closed'; event.stage = 'Reset';
-    await saveEvent(event);
-    const sent = await sendChannelMessage(context, 'Conversa reiniciada. Pode mandar sua próxima mensagem.', event);
-    await complete('done'); return servicesTerminal({ ok: true, ...sent }, pipeline);
-  }
-  if (settings.ai_enabled !== true || control.lockedByHuman) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
-    Object.assign(event, { handoff: control.lockedByHuman === true, stage: control.lockEvent?.stage || 'Atendimento humano',
-      service: control.lockEvent?.service || 'atendimento_humano', ai_provider: control.lockedByHuman ? 'human_lock' : 'retail_ai_disabled' });
-    await saveEvent(event); await complete('done');
-    return servicesTerminal({ ok: true, skipped: true, human_lock: control.lockedByHuman === true }, pipeline);
-  }
-  const loopTrip = await pipelineLoopGuardTrip(context, history);
-  if (loopTrip) return pipelineStopForLoopGuard(context, event, loopTrip, pipeline);
-  // Áudio que não pode ser transcrito (desligado no tenant, ilegível ou falha) não derruba o turno: a cliente recebe um
-  // aviso e a equipe assume, como no caminho padrão.
-  try {
-    await transcribeTurnAudio(context);
-  } catch (error) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
-    Object.assign(event, { ai_provider: 'audio_handoff', handoff: true, stage: 'Atendimento humano', service: 'atendimento_humano',
-      ai_error: String(error?.message || error).slice(0, 160) });
-    recordTeamReviewWithoutTransfer(context, event);
-    await saveEvent(event);
-    const sent = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_failed_handoff',
-      'Recebi seu áudio, mas não consegui ouvir por aqui. Só um momentinho, vou chamar a equipe para continuar com você.', { handoff: true }), event);
-    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
-  }
-  const gate = usageGate(context);
-  if (!gate.allowed) {
-    if (!await commit()) return servicesTerminal({ ok: true, skipped: true }, pipeline);
-    Object.assign(event, { ai_provider: 'fallback_daily_limit', handoff: true, stage: 'Atendimento humano', ai_error: sessionUsageDiagnostic(gate).reason });
-    event.raw_payload = { ...(event.raw_payload || {}), ai_availability: sessionUsageDiagnostic(gate) };
-    await saveEvent(event);
-    const sent = await sendChannelMessage(context, sessionHandoffMessage(context), event);
-    await complete('done'); return servicesTerminal({ ok: true, handoff: true, ...sent }, pipeline);
-  }
+  const stopped = await pipelinePrepareGates(context, pipeline, history, event, control, 'retail_ai_disabled');
+  if (stopped) return stopped;
   const limit = Number.isInteger(settings.retail_policy?.candidate_limit) ? settings.retail_policy.candidate_limit : RETAIL_DEFAULT_CANDIDATES;
   const candidates = retailCandidates(await supabaseGet('/rest/v1/' + retailCandidatePath(context.tenant.id, limit)), context.tenant.id, limit);
   const mediaState = await retailLoadMediaState(context, identity.session_id);
@@ -12664,7 +12622,7 @@ async function runSalesTurnPrepare(context, history, event, control) {
       });
       await saveEvent(event);
       const sentAudioReply = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_unintelligible',
-        mediaFallbackText({ category: 'audio' }, 'media_audio_unintelligible')), event);
+        'Recebi seu áudio ✨ Não consegui entender a fala com segurança. Pode enviar novamente ou escrever a mensagem?'), event);
       await complete('done');
       return { ok: true, audio_unintelligible: true, ...sentAudioReply };
     }

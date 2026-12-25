@@ -345,9 +345,9 @@ test('EXT com erro estruturado: o finalize recusa antes de qualquer efeito (o CO
   assert.equal(h.log.inserts.length, 0);
 });
 
-test('áudio que não pode ser transcrito no retail: avisa a cliente, chama a equipe e fecha o turno (não derruba)', async () => {
+for (const prepare of ['runRetailTurnPrepare', 'runServicesTurnPrepare']) test(prepare + ': áudio que não pode ser transcrito avisa a cliente, chama a equipe e fecha o turno (não derruba)', async () => {
   const log = { sent: [], events: [], completed: null };
-  const core = loadCore(['runRetailTurnPrepare'], {
+  const core = loadCore([prepare, 'pipelinePrepareGates'], {
     normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: '[audio]' }] }, chatId: '5522999990000@s.whatsapp.net',
     pipelineIdentity: () => ({ session_id: 's1' }), settingsFor: () => ({ ai_enabled: true, whatsapp_audio_enabled: false }),
     transcribeTurnAudio: async () => { throw new Error('audio_disabled_for_tenant'); },
@@ -357,7 +357,7 @@ test('áudio que não pode ser transcrito no retail: avisa a cliente, chama a eq
     complete: async status => { log.completed = status; }, servicesTerminal: value => ({ ...value, noria_terminal: true }),
     usageGate: () => { throw new Error('não deveria seguir'); }, pipelineLoopGuardTrip: async () => null,
   });
-  const result = await core.runRetailTurnPrepare({ tenant: { id: 't' } }, {}, [], { raw_payload: {} }, {});
+  const result = await core[prepare]({ tenant: { id: 't' } }, {}, [], { raw_payload: {} }, {});
   assert.equal(result.noria_terminal, true);
   assert.equal(result.handoff, true);
   assert.equal(log.completed, 'done');
@@ -365,8 +365,11 @@ test('áudio que não pode ser transcrito no retail: avisa a cliente, chama a eq
   assert.equal(log.events[0].ai_provider, 'audio_handoff');
 });
 
-test('falha passageira do Gemini na interpretação retail volta para a fila; falha definitiva segue para a EXT recusar', async () => {
-  const build = transient => loadCore(['runRetailTurnPrepare'], {
+for (const prepare of ['runRetailTurnPrepare', 'runServicesTurnPrepare']) test(prepare + ': falha passageira do Gemini na interpretação volta para a fila; falha definitiva segue para a EXT recusar', async () => {
+  const build = transient => loadCore([prepare, 'pipelinePrepareGates'], {
+    loadCatalogContext: async () => ({ matches: [{ external_id: 'svc1', name: 'Serviço' }] }), servicesLoadReservations: async () => [],
+    servicesPaymentCommand: () => null, buildDateContext: () => ({}), servicesMessageLocalDate: () => '2026-12-04', turnAdContext: () => null,
+    SERVICES_SEMANTIC_RULES: [], servicesSemanticSchema: () => ({}),
     normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: 'quero a prisma' }] }, chatId: '5522999990000@s.whatsapp.net',
     tenantSlug: 'loja', tenantBusinessRules: {}, inputJson: { noria_extension: 'loja' }, RETAIL_DEFAULT_CANDIDATES: 250,
     pipelineIdentity: () => ({ session_id: 's1', tenant_id: T, instance: 'loja', request_id: 'm1:tok', turn_token: 'tok' }),
@@ -383,8 +386,8 @@ test('falha passageira do Gemini na interpretação retail volta para a fila; fa
     pipelineLoopGuardConfig: () => ({ window_minutes: 30 }), pipelineAutomatedContact: () => ({ verdict: null, unconfirmed: null }),
   });
   const pipeline = { semantic_vocabulary: { intents: ['x'], roles: ['x'], materials: ['x'], decisions: ['x'], confidence: ['x'] }, semantic_contract: 'c', contract_version: '1.0' };
-  await assert.rejects(build(true).runRetailTurnPrepare({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {}), /GEMINI_RATE_LIMIT/);
-  const out = await build(false).runRetailTurnPrepare({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {});
+  await assert.rejects(build(true)[prepare]({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {}), /GEMINI_RATE_LIMIT/);
+  const out = await build(false)[prepare]({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {});
   assert.equal(out.semantic_intent, null);
   assert.match(out.semantic_failure, /GEMINI_SCHEMA_REJECTED/);
 });

@@ -36,7 +36,7 @@ const RETAIL_PIPE = { capability: 'retail_v1', contract_version: '1.0', semantic
 const SERVICES_PIPE = { capability: 'services_v1', contract_version: '2.0', semantic_contract: 'sem_s',
   semantic_vocabulary: { intents: ['a'], roles: ['b'], topics: ['c'], dispositions: ['d'], ambiguity_kinds: ['e'], confidence: ['f'] } };
 
-const MOTOR = ['groundingAutomatedContactVerdict', 'ignoreAutomatedContact', 'pipelineWithContactContext', 'pipelineSemanticMessage',
+const MOTOR = ['pipelinePrepareGates', 'groundingAutomatedContactVerdict', 'ignoreAutomatedContact', 'pipelineWithContactContext', 'pipelineSemanticMessage',
   'pipelineLoopGuardConfig', 'pipelineLoopGuardTrip', 'pipelineStopForLoopGuard', 'pipelineContactRepetition', 'pipelineAutomatedContact',
   'pipelineRecentlyIgnoredBusinesses'];
 const minutesAgo = n => new Date(Date.now() - n * 60000).toISOString();

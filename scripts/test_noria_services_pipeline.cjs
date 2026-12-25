@@ -33,8 +33,8 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 // Carrega funções REAIS do CORE (por nome, via AST) em um escopo controlado.
 function loadCore(names, globals) {
   const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  // As duas auditorias leem horas e durações pelas mesmas funções de formato.
-  const wanted = names.some(name => ['servicesAudit', 'servicesVerifySemanticReport'].includes(name)) ? [...names, 'servicesTimeMentions', 'servicesFactMinutes'] : names;
+  // As duas auditorias leem horas, durações e valores pelas mesmas funções de formato.
+  const wanted = names.some(name => ['servicesAudit', 'servicesVerifySemanticReport'].includes(name)) ? [...names, 'servicesTimeMentions', 'servicesFactMinutes', 'servicesAmountsIn'] : names;
   const source = ast.statements.filter(ts.isFunctionDeclaration).filter(n => wanted.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
   const keys = Object.keys(globals);
   return new Function(...keys, source + '\nreturn {' + names.join(',') + '};')(...keys.map(key => globals[key]));
@@ -262,7 +262,7 @@ test('o request_id emitido pelo despachante é aceito pela identidade da EXT Nú
 test('preparação não reserva nem altera pagamento; só responde (após commit) em ramos terminais', () => {
   const ast = ts.createSourceFile('core.js', coreCode, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const fn = name => ast.statements.filter(ts.isFunctionDeclaration).find(n => n.name.text === name).getText(ast);
-  const prepare = fn('runServicesTurnPrepare'), availability = fn('runServicesAvailability');
+  const prepare = fn('pipelinePrepareGates') + fn('runServicesTurnPrepare'), availability = fn('runServicesAvailability');
   for (const forbidden of ['schedulingReserve', 'servicesMarkPaymentReported', 'guardFutureAppointment', 'supabasePatch', 'cancelPendingFollowUps', 'magia_reserve']) {
     assert.ok(!prepare.includes(forbidden) && !availability.includes(forbidden), forbidden);
   }
@@ -1526,7 +1526,7 @@ test('runServicesTurnPrepare inclui orientação de booking_rules somente quando
 
   const captured = [];
   const baseRules = ['regra_base'];
-  const core = loadCore(['runServicesTurnPrepare', 'servicesSemanticSchema'], {
+  const core = loadCore(['runServicesTurnPrepare', 'pipelinePrepareGates', 'servicesSemanticSchema'], {
     SERVICES_SEMANTIC_RULES: baseRules,
     normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: 'oi' }], token: 'tok-1' },
     chatId: '5500@s.whatsapp.net', tenantSlug: 'nubia', tenantBusinessRules: {},
@@ -1563,6 +1563,13 @@ test('runServicesTurnPrepare inclui orientação de booking_rules somente quando
   assert.match(catalogRule, /aceitar o envio do menu/);
   assert.match(catalogRule, /topico price/);
   assert.equal(captured[0].some(line => /topico catalog/.test(line)), false, 'sem catalog no vocabulário, sem a regra');
+});
+
+test('valor com ponto de milhar é lido inteiro pelas auditorias', () => {
+  const { servicesAmountsIn } = loadCore(['servicesAmountsIn'], {});
+  assert.deepEqual(servicesAmountsIn('R$ 1.200,00, R$ 1.000 ou R$ 1200,00. O outro sai por R$ 99,90 e a taxa é R$ 10.'),
+    ['1200.00', '1000.00', '1200.00', '99.90', '10.00']);
+  assert.deepEqual(servicesAmountsIn('Sai por R$ 45.50.'), ['45.50']);
 });
 
 // Resumo de preço (EXT Núbia, reason PRICE_OVERVIEW): a redação responde curto, com nome e preço dos serviços autorizados, e oferece o
