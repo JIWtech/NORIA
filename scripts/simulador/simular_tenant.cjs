@@ -132,7 +132,11 @@ function aplicarParesDaMigracao(conteudo, promptAtual) {
 function lerPromptCandidato(arquivo, promptAtual = null) {
   const conteudo = fs.readFileSync(path.resolve(arquivo), 'utf8').replace(/\r\n/g, '\n');
   if (!conteudo.includes('$prompt$') && /\bv_pairs\b/.test(conteudo)) return aplicarParesDaMigracao(conteudo, promptAtual);
-  if (!conteudo.includes('$prompt$')) return conteudo.trim();
+  if (!conteudo.includes('$prompt$')) {
+    // Sem os marcadores nem v_pairs, o SQL inteiro viraria o prompt e o teste sairia inválido sem avisar.
+    if (/\.sql$/i.test(arquivo)) throw new Error('SIM_PROMPT_SQL_INVALIDO: ' + path.basename(arquivo) + ' não tem $prompt$ nem v_pairs');
+    return conteudo.trim();
+  }
   const trecho = /\$prompt\$([\s\S]*?)\$prompt\$/.exec(conteudo);
   if (!trecho) throw new Error('SIM_PROMPT_SQL_INVALIDO: marcadores $prompt$ sem par em ' + path.basename(arquivo));
   return trecho[1].trim();

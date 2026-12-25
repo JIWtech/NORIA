@@ -218,6 +218,9 @@ test('--prompt aceita a proposta SQL e usa só o texto entre os marcadores $prom
   assert.equal(lerPromptCandidato(txt), 'Texto simples');
   fs.writeFileSync(sql, "'system_prompt', $prompt$sem fim");
   assert.throws(() => lerPromptCandidato(sql), /SIM_PROMPT_SQL_INVALIDO/);
+  // Caso real (24/12): SQL sem marcador nem v_pairs virava o prompt inteiro, e o teste no Gemini saía inválido sem aviso.
+  fs.writeFileSync(sql, "update tenant_settings set settings = replace('antigo', 'novo');");
+  assert.throws(() => lerPromptCandidato(sql, 'antigo'), /SIM_PROMPT_SQL_INVALIDO/);
 });
 
 test('--prompt aceita a migração com v_pairs e aplica os pares ao prompt atual, como o banco', () => {
