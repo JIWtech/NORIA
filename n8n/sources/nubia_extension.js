@@ -549,11 +549,14 @@ function addGuidanceHomeService(id) {
 }
 // Orientações por modalidade vindas de business_facts.service_guidance + catálogo ativo. O que levar e o preparo entram quando não há
 // bloco único aprovado; as respostas do tenant (answers), em toda pergunta sobre o serviço, porque o bloco pode não tratar do ponto.
+// Os cuidados posteriores (after) não têm bloco nem tópico próprio: vão nas dúvidas gerais e de preparo do serviço citado.
 const GUIDANCE_LIST_FIELD = { what_to_bring: 'bring', preparation: 'before' };
 const GUIDANCE_ANSWER_TOPICS = ['presentation', 'general_info', 'preparation', 'what_to_bring'];
-function addGuidanceFactsForGroups(listField, targetServiceIds = []) {
+const GUIDANCE_AFTER_TOPICS = ['general_info', 'preparation'];
+const lacksPreparationBlock = group => !validBlocks.has(String(group.before_message || ''));
+function addGuidanceFactsForGroups(listField, targetServiceIds = [], groupFilter = () => true) {
   for (const [groupId, group] of Object.entries(guidance)) {
-    if (!isObj(group) || !Array.isArray(group.services)) continue;
+    if (!isObj(group) || !Array.isArray(group.services) || !groupFilter(group)) continue;
     if (targetServiceIds.length && !group.services.some(id => targetServiceIds.includes(id))) continue;
     const activeNames = group.services.filter(id => services.get(id)?.active).map(id => services.get(id).name).filter(Boolean);
     const items = asStrings(group[listField]);
@@ -681,6 +684,9 @@ if (informational) {
       for (const block of resolved.picked) if (!decision.approved_blocks.some(b => b.key === block.key)) decision.approved_blocks.push(block);
       A.present_information.notes.push(...resolved.notes);
       if (GUIDANCE_LIST_FIELD[request.topic] && !resolved.picked.length) addGuidanceFactsForGroups(GUIDANCE_LIST_FIELD[request.topic], usable);
+      // Sem bloco de preparo no grupo, o bloco escolhido é a lista do que levar: o preparo cadastrado vai como fato.
+      else if (request.topic === 'preparation' && usable.length) addGuidanceFactsForGroups('before', usable, lacksPreparationBlock);
+      if (GUIDANCE_AFTER_TOPICS.includes(request.topic) && usable.length) addGuidanceFactsForGroups('after', usable);
       if (GUIDANCE_ANSWER_TOPICS.includes(request.topic)) addGuidanceFactsForGroups('answers', usable);
     }
   }

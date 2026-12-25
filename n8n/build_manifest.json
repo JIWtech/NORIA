@@ -65,7 +65,7 @@
     "n8n/code/broadcast_campaign_worker.js": "d7570c488232c1c982a52a081387ddad5e9ab07c4d226cfd9c2862999360ed5b",
     "n8n/sources/genesis_turn_dispatch.js": "24d04a10889c9ccf105433b125c4c1c0225bb5406284520e0bfa72a4919e8290",
     "n8n/code/whatsapp_enqueue_core.js": "0bde558aec930196fc1b8f1cefca491faf95e74504cb43f1a88d0f5b91fb2f41",
-    "n8n/sources/nubia_extension.js": "27721fb07f787c10af8b15cf774a30bae2aa07459eafee71f7f0b833c666c23a",
+    "n8n/sources/nubia_extension.js": "4ff5825601179e83563a1b55912194dc2bb21d2cec28029acb260b6952b4b7c8",
     "n8n/sources/noria_extension.js": "6eb51daca29a015291185436ea98268a6453c2e91dc4fb3ff22d1496ebf90af3",
     "n8n/sources/joyeria_extension.js": "5e24131f499d74281a2a9410323dd429c7a7db130ac334d492ee7240f1007f9a",
     "n8n/sources/salon/salon_engine.js": "c47e5da159ccb5974990b1b46b9b56580194f6255895b1d0c743129e6222020b",

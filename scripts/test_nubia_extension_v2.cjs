@@ -831,6 +831,33 @@ test('respostas do tenant por modalidade (answers) viram fato nas perguntas sobr
   assert.ok(!(await run({ semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic: 'general_info', service_ids: ['svc_a'], evidence_ids: ['m1'] }] } })).commercial_decision.facts.some(f => f.fact_id.endsWith('.answers')), 'sem configuração, sem fato');
 });
 
+// Auditoria de 24/12: o tenant tinha cadastrado os cuidados posteriores (after) e o preparo (before) de modalidades sem bloco de preparo,
+// mas o primeiro não era lido e o segundo sumia quando a lista do que levar respondia no lugar.
+test('cuidados posteriores e preparo sem bloco próprio viram fato só para o serviço perguntado', async () => {
+  const settings = baseSettings();
+  settings.approved_messages.blocks.blk_solar = { text: 'Itens do sol', service_ids: [] };
+  settings.business_facts.service_guidance = {
+    g_ai: { services: ['svc_a'], before: ['Pele seca'], after: ['Sem banho por 8 horas', 'Evite suar'], before_message: 'blk_prep' },
+    g_human: { services: ['svc_sun'], before: ['Chegar 15 min antes', 'Pele limpa'], bring_message: 'blk_solar' },
+  };
+  const ask = async (topic, service_ids) => (await run({ settings, semantic: { primary_intent: 'info_inquiry', info_requests: [{ topic, service_ids, evidence_ids: ['m1'] }] } })).commercial_decision;
+  const fact = (d, id) => d.facts.find(f => f.fact_id === id)?.value;
+
+  for (const topic of ['general_info', 'preparation']) {
+    const d = await ask(topic, ['svc_a']);
+    assert.equal(fact(d, 'guidance.g_ai.after'), 'Sem banho por 8 horas; Evite suar', topic);
+    assert.equal(fact(d, 'guidance.g_ai.before'), undefined, topic + ': o bloco de preparo já responde');
+  }
+  for (const topic of ['price', 'presentation', 'what_to_bring']) assert.equal(fact(await ask(topic, ['svc_a']), 'guidance.g_ai.after'), undefined, topic);
+  assert.equal(fact(await ask('general_info', []), 'guidance.g_ai.after'), undefined, 'sem serviço citado, não vai o cuidado de todas as modalidades');
+
+  const sun = await ask('preparation', ['svc_sun']);
+  assert.ok(sun.actions.present_information.block_keys.includes('blk_solar'), 'a lista do que levar continua indo');
+  assert.equal(fact(sun, 'guidance.g_human.before'), 'Chegar 15 min antes; Pele limpa');
+  assert.equal(fact(sun, 'guidance.g_ai.after'), undefined, 'só o grupo do serviço citado');
+  assert.equal(fact(await ask('what_to_bring', ['svc_sun']), 'guidance.g_human.before'), undefined);
+});
+
 // Produção (01 a 23/12): 14 respostas reprovadas citavam fatos com valor técnico em inglês, que a auditoria compara com o texto em português.
 test('estado técnico vira rótulo legível só no fato; a decisão continua com o valor técnico', async () => {
   const settings = baseSettings();
