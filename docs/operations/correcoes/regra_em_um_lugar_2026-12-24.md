@@ -91,7 +91,7 @@ Tamanho do prompt no ar, em caracteres: Gênesis 19.169; Arte Bronze 13.501; Rha
 
 - **NB Bronze:** os cuidados depois do Bronze a Jato e o preparo do Bronze de Sol estavam cadastrados, mas não chegavam à IA. Agora vão como fato, só para o serviço perguntado.
 
-**Propostas prontas, não aplicadas** (todas com rollback e testadas em banco de memória; os textos não foram validados com o Gemini)
+**Propostas prontas, não aplicadas** (todas com rollback e testadas em banco de memória; os textos passaram no Gemini real, veja abaixo)
 
 - **Joyería, prompt** (`proposta_prompt_sem_conflito_motor.sql`): em troca e reclamação o prompt mandava perguntar, mas a extensão passa para a equipe na hora; e a IA oferecia ver uma agenda que não enxerga. Aplicar depois de `proposta_horario.sql`, que confere o prompt atual.
 - **Joyería, follow-up** (`proposta_follow_up_numeracao.sql`, ampliada para os três passos): saem numeração e "mais escolhidas pelos casais".
@@ -108,7 +108,19 @@ Tamanho do prompt no ar, em caracteres: Gênesis 19.169; Arte Bronze 13.501; Rha
 
 **Rharo (só teste):** aplicar a proposta 04 antes de publicar o motor, que passa a usar a coluna de horário, hoje copiada da I&C.
 
-**Validação:** release com 1.557 aprovados, 0 falhas e 11 pulados. Sem chamada ao Gemini, publicação ou escrita no banco.
+**Validação:** release com 1.557 aprovados, 0 falhas e 11 pulados. Sem publicação nem escrita no banco.
+
+**Textos novos no Gemini real** (no máximo 3 mensagens por problema)
+
+| Cliente | Caso | Resultado |
+| --- | --- | --- |
+| Joyería | Troca de aliança apertada | Certo: acolhe e passa para a equipe, sem perguntar |
+| Joyería | Visita ao showroom | Na primeira, perguntou se podia ver um horário já passando para a equipe. Texto ajustado; na segunda, certo |
+| Joyería | Atendimento em casa | Certo: pede só bairro e cidade |
+| Joyería | Follow-up de 3h, 24h e 15 dias | Certo: sem numeração nem "mais escolhidas" |
+| NORIA | Recursos, atendente e preço | Certo. Chamada direta ao modelo, sem o caminho completo do workflow |
+
+Uma primeira rodada da Joyería foi descartada: o simulador aceitou um SQL sem marcador e usou o arquivo inteiro como prompt. Agora ele recusa com `SIM_PROMPT_SQL_INVALIDO`.
 
 ## 6. Publicação (só com autorização explícita)
 

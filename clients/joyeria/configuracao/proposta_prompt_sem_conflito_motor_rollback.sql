@@ -9,7 +9,7 @@ begin
   select replace(replace(s.settings->>'system_prompt',
       '- Troca, ajuste ou reclamação: a equipe assume; acolha, sem perguntar nem prometer troca, prazo ou custo. Atendimento em casa: não prometa visita, prazo nem custo; pergunte só bairro e cidade, se ainda não foram ditos.',
       '- Troca, ajuste, reclamação ou atendimento em casa: não prometa troca, visita, prazo nem custo; pergunte apenas o essencial que ainda não foi dito.'),
-      '"Quer que a equipe veja um horário para você?"',
+      '"Quer que a equipe veja um horário para você?"; se a pessoa já pediu a visita, diga que a equipe vai ver o horário, sem perguntar',
       '"Quer que eu veja os horários disponíveis?"')
   into previous from public.tenant_settings s
   where s.tenant_id = '1dc637b1-2f4f-4bd0-a88b-5ccd516dcf74' for update;
