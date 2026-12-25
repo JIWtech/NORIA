@@ -74,6 +74,7 @@ Antes de uma publicação autorizada, confira no n8n os IDs e as versões ativas
 | 07/12 | [Pendências para as equipes](operations/pendencias_equipes_2026-12-07.md) |
 | 07/12 | [O que o registro deixa de fora e o registro com dia trocado](operations/planos/plano_pergunta_do_registro_2026-12-07.md) |
 | 07/12 | [Segunda pessoa no mesmo pedido e auditor de preço](operations/planos/plano_segunda_pessoa_e_auditor_2026-12-07.md) |
+| 24/12 | [Banco, código e testes: diagnóstico e plano](operations/planos/plano_banco_codigo_testes_2026-12-24.md) |
 
 ## Auditorias e análises
 
