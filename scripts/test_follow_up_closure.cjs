@@ -62,6 +62,13 @@ test('despachante: usa a chave do Gemini do cliente, senão a geral', async () =
   assert.equal((await run({ env: { GEMINI_API_KEY_OUTRO: 'de-outro' } })).geminiKey, 'fake');
 });
 
+test('despachante: a conversa lida para a retomada não traz registros internos do sistema', async () => {
+  const { calls } = await run();
+  const history = calls.find(call => call.url.includes('channel_events?select=direction,message_text,created_at'));
+  assert.match(history.url, /&sender_type=neq\.system&/);
+  assert.match(history.url, /tenant_id=eq\.tenant/);
+});
+
 test('despachante: cliente encerrou ou recusou na conversa de origem → cancela sem gerar nem enviar', async () => {
   for (const value of ['closed', 'declined']) {
     const r = await run({ anchor: { grounding: { customer_disposition: { value, evidence_ids: ['in-1'] } } } });

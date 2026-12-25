@@ -354,8 +354,9 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
       continue;
     }
     aiResume = sales && await resumesAfterDeferral(job, settings);
+    // Registros do sistema (versão do atendimento, avisos internos) não são conversa e tomavam lugar das falas no limite.
     const [history, channelRows] = await Promise.all([
-      sales && !aiResume ? [] : get('channel_events?select=direction,message_text,created_at&tenant_id=eq.' + encodeURIComponent(job.tenant_id)
+      sales && !aiResume ? [] : get('channel_events?select=direction,message_text,created_at&sender_type=neq.system&tenant_id=eq.' + encodeURIComponent(job.tenant_id)
         + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeURIComponent(job.external_conversation_id)
         + '&order=created_at.desc&limit=16'),
       get('channels?select=external_id,config&tenant_id=eq.' + encodeURIComponent(job.tenant_id)
