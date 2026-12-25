@@ -28,6 +28,19 @@ function turnFailureIsTransient(diagnostic = {}) {
     .includes(diagnostic.category);
 }
 
+// Devolve à fila o turno que falhou. Com o envio recusado pelo provedor, avisa a RPC, que então não o trata como incerto.
+async function failClaimedTurn(failArgs, deliveryRejected, failure) {
+  if (!deliveryRejected) return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  try {
+    return await supabasePost('/rest/v1/rpc/magia_fail_turn', { ...failArgs, p_delivery_rejected: true });
+  } catch (rpcError) {
+    // Migração turn_fail_provider_rejected_v1 ainda não aplicada: a RPC antiga mantém o turno em reconciliação (uncertain).
+    if (!/PGRST202/.test(supabaseErrorText(rpcError) + ' ' + String(rpcError?.noria_http?.code || ''))) throw rpcError;
+    failure.delivery_rejected_rpc = 'unsupported';
+    return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  }
+}
+
 // The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
 // call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
 function supabaseRaisedToken(error) {

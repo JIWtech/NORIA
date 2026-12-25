@@ -368,6 +368,12 @@ async function releaseGeminiCall(rpc, lease, outcome) {
     await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
   } catch (_) { }
 }
+// Limite de uma resposta curta: o raciocínio conta em maxOutputTokens, e nos gemini-3.* ele não desliga; com pouco
+// espaço, a resposta parava no meio (MAX_TOKENS).
+function geminiShortReplyConfig(model) {
+  return /^gemini-3\./.test(model) ? { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'low' } }
+    : { maxOutputTokens: 512, thinkingConfig: { thinkingBudget: 0 } };
+}
 function httpErrorStatus(error) {
   const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
   return Number.isInteger(status) && status > 0 ? status : null;
@@ -396,7 +402,7 @@ async function reviewOptOut(review, leaseToken) {
     const payload = {
       system_instruction: { parts: [{ text: OPT_OUT_INSTRUCTION }] },
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 200, responseMimeType: 'application/json', responseSchema: OPT_OUT_SCHEMA },
+      generationConfig: { temperature: 0, ...geminiShortReplyConfig(model), responseMimeType: 'application/json', responseSchema: OPT_OUT_SCHEMA },
     };
     const quota = await reserveGeminiCall({ env, rpc, tenantId: review.tenant_id, dailyLimit: settings.gemini_daily_limit, model,
       operation: 'broadcast_opt_out:' + review.event_id, payload });

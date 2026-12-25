@@ -70,13 +70,26 @@ if (!base || !key) throw new Error('JOYERIA_EXT_CREDENCIAIS_AUSENTES');
 const enc = encodeURIComponent;
 const get = endpoint => this.helpers.httpRequest({ method: 'GET', url: base + '/rest/v1/' + endpoint,
   headers: { apikey: key, Authorization: 'Bearer ' + key }, json: true, timeout: 7000 });
-const channelKey = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
+function normalizeInstanceKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
+function channelMatchesInstance(channel, instance) {
+  const expected = normalizeInstanceKey(instance);
+  if (!expected) return false;
+  const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
+  return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
+    .filter(Boolean).map(normalizeInstanceKey).includes(expected);
+}
+// <<< shared_tenant_identity
 
 const tenants = await get('tenants?select=id,slug,status&id=eq.' + enc(tenantId) + '&slug=eq.' + enc(EXPECTED_SLUG) + '&limit=1');
 if (!Array.isArray(tenants) || tenants.length !== 1 || tenants[0].id !== tenantId || tenants[0].status !== 'active') throw new Error('JOYERIA_EXT_TENANT_INVALIDO');
 const channels = await get('channels?select=external_id,config,status&tenant_id=eq.' + enc(tenantId) + '&type=eq.whatsapp&status=eq.active&limit=25');
-if (!Array.isArray(channels) || !channels.some(c => [c.external_id, c.config?.instance_name, c.config?.instance, c.config?.evolution_instance, c.config?.instance_id, c.config?.instanceId]
-  .filter(Boolean).map(channelKey).includes(channelKey(instance)))) throw new Error('JOYERIA_EXT_INSTANCIA_NAO_PERTENCE');
+if (!Array.isArray(channels) || !channels.some(c => channelMatchesInstance(c, instance))) throw new Error('JOYERIA_EXT_INSTANCIA_NAO_PERTENCE');
 const settingsRows = await get('tenant_settings?select=settings&tenant_id=eq.' + enc(tenantId) + '&limit=1');
 const settings = Array.isArray(settingsRows) && isObj(settingsRows[0]?.settings) ? settingsRows[0].settings : null;
 if (!settings) throw new Error('JOYERIA_EXT_SETTINGS_AUSENTES');

@@ -1,11 +1,14 @@
 // Runs after the native HTTP Request node. Storage is considered available only
 // after a 2xx upload and a scoped HEAD whose exact length matches the bytes sent.
+// >>> shared_media_ingestion_error
+// Erro de mídia gravado no evento: curto, em uma linha e sem URL.
 function compactMediaError(error, fallback) {
   return String(error?.message || error || fallback)
     .replace(/https?:\/\/\S+/gi, '[url]')
     .replace(/[\r\n]+/g, ' ')
     .slice(0, 180);
 }
+// <<< shared_media_ingestion_error
 
 function responseStatus(value) {
   return Number(value?.statusCode || value?.status || value?.body?.statusCode || 0);

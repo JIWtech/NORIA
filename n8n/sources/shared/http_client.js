@@ -1,6 +1,6 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares mediaError, tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
+// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
 // e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
@@ -162,12 +162,6 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   const wrapped = new Error('HTTP_REQUEST_FAILED');
   wrapped.diagnostic = lastDiagnostic;
   throw wrapped;
-}
-
-function mediaError(message, code = 'media_processing_error') {
-  const error = new Error(message);
-  error.code = code;
-  return error;
 }
 
 function tenantEnvSuffix(value) {

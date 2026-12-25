@@ -84,6 +84,29 @@ function shouldIgnoreBecauseOwnerSavedContact(contact, turn = null) {
   return !!turn?.suppression_evidence?.owner_saved_contact;
 }
 
+// Número comercial ou contato salvo pelo dono: a IA não responde. Registra o motivo, cancela as retomadas e encerra o turno.
+// Devolve null quando a conversa segue. Lê do motor: turn, commit e complete.
+async function suppressExcludedContact(context, contact, event) {
+  let excluded = null;
+  if (isCommercialContact(contact, turn)) {
+    excluded = { reason: 'commercial_number', provider: 'non_customer_suppression', stage: 'Número comercial', service: 'non_customer',
+      payload: { is_commercial: true, contact_category: 'commercial', contact_category_label: 'Número comercial' } };
+  } else if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
+    const authority = turn.suppression_evidence.owner_saved_contact;
+    excluded = { reason: 'owner_saved_contact', provider: 'owner_saved_suppression', stage: 'Atendimento humano', service: 'atendimento_humano',
+      payload: { is_owner_saved: true, contact_category: 'saved', contact_category_label: 'Contato salvo',
+        owner_saved_source: authority.source, owner_saved_authority: authority } };
+  }
+  if (!excluded) return null;
+  if (!await commit()) return { ok: true, skipped: true };
+  Object.assign(event, { ai_provider: excluded.provider, handoff: false, stage: excluded.stage, service: excluded.service,
+    raw_payload: { ...(event.raw_payload || {}), ai_suppressed: true, ai_suppressed_reason: excluded.reason, ...excluded.payload } });
+  await cancelPendingFollowUps(context, excluded.reason);
+  await saveEvent(event);
+  await complete('done');
+  return { ok: true, skipped: true, ai_suppressed: true, reason: excluded.reason };
+}
+
 async function refreshTurnSuppressionEvidence() {
   let result;
   try {

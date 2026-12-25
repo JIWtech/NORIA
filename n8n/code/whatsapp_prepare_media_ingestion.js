@@ -16,12 +16,15 @@ function mediaNumber(value) {
   return 0;
 }
 
-function mediaError(error, fallback) {
+// >>> shared_media_ingestion_error
+// Erro de mídia gravado no evento: curto, em uma linha e sem URL.
+function compactMediaError(error, fallback) {
   return String(error?.message || error || fallback)
     .replace(/https?:\/\/\S+/gi, '[url]')
     .replace(/[\r\n]+/g, ' ')
     .slice(0, 180);
 }
+// <<< shared_media_ingestion_error
 
 function extensionFor(kind, mimeType, fileName = '') {
   const fromName = String(fileName).match(/\.([a-z0-9]{1,12})$/i)?.[1];
@@ -113,7 +116,7 @@ const base = {
 };
 
 function failed(status, error) {
-  return { json: { ...input, media_ingestion: { present: true, should_upload: false, event_id: eventId, external_message_id: messageId, media: { ...base, status, error: mediaError(error, status) } } } };
+  return { json: { ...input, media_ingestion: { present: true, should_upload: false, event_id: eventId, external_message_id: messageId, media: { ...base, status, error: compactMediaError(error, status) } } } };
 }
 
 if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(bucket)) return failed('storage_error', 'media_storage_bucket_invalid');

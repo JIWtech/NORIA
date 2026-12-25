@@ -19,6 +19,8 @@ function geminiKeyFor(tenantSlug) {
   return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
 // <<< shared_tenant_credentials
+// >>> shared_dispatch_http
+// Acesso HTTP dos disparadores agendados: chamada genérica e atalhos do Supabase. Usa o env e o this do nó.
 async function request(method, url, headers = {}, body = undefined) {
   return this.helpers.httpRequest({ method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
 }
@@ -30,6 +32,7 @@ const headers = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Co
 const rpc = (name, payload) => request.call(this, 'POST', supabaseUrl + '/rest/v1/rpc/' + name, headers, payload);
 const get = path => request.call(this, 'GET', supabaseUrl + '/rest/v1/' + path, headers);
 const post = (path, body) => request.call(this, 'POST', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
+// <<< shared_dispatch_http
 const httpPost = (url, extraHeaders, body) => request.call(this, 'POST', url, extraHeaders, body);
 const enc = encodeURIComponent;
 
@@ -216,6 +219,12 @@ async function releaseGeminiCall(rpc, lease, outcome) {
     await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
   } catch (_) { }
 }
+// Limite de uma resposta curta: o raciocínio conta em maxOutputTokens, e nos gemini-3.* ele não desliga; com pouco
+// espaço, a resposta parava no meio (MAX_TOKENS).
+function geminiShortReplyConfig(model) {
+  return /^gemini-3\./.test(model) ? { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'low' } }
+    : { maxOutputTokens: 512, thinkingConfig: { thinkingBudget: 0 } };
+}
 function httpErrorStatus(error) {
   const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
   return Number.isInteger(status) && status > 0 ? status : null;
@@ -296,12 +305,10 @@ async function writeMessage(job, input) {
   const model = geminiModel(context);
   const apiKey = geminiKeyFor(job.tenant_slug);
   if (!apiKey || !model) throw new GenerationError('gemini:not_configured');
-  const thinking = /^gemini-3\./.test(model);
   const payload = {
     system_instruction: { parts: [{ text: WRITER_INSTRUCTIONS }] },
     contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
-    generationConfig: { temperature: 0.6, maxOutputTokens: thinking ? 2048 : 512,
-      thinkingConfig: thinking ? { thinkingLevel: 'low' } : { thinkingBudget: 0 },
+    generationConfig: { temperature: 0.6, ...geminiShortReplyConfig(model),
       responseMimeType: 'application/json',
       responseSchema: { type: 'OBJECT', properties: { message: { type: 'STRING' } }, required: ['message'] } },
   };

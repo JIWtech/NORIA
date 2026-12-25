@@ -22,7 +22,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_build_noria_workflows.cjs', 'scripts/test_noria_handoff_announcement.cjs',
   'scripts/test_noria_photo_promise.cjs', 'scripts/test_prompt_backups_archive_sql.cjs',
   'scripts/test_shared_tenant_identity.cjs', 'scripts/test_shared_text_jid.cjs', 'scripts/test_shared_regions.cjs', 'scripts/test_gemini_billing_diagnostic.cjs', 'scripts/test_gemini_usage_cost.cjs',
-  'scripts/test_gemini_key_per_tenant.cjs',
+  'scripts/test_gemini_key_per_tenant.cjs', 'clients/wesley_automoveis/test_onboarding.cjs',
   'scripts/test_generic_approved_service_contract.cjs', 'scripts/test_nubia_previous_service.cjs',
   'scripts/test_salon_reschedule_invite.cjs', 'scripts/test_human_request_tenant_names.cjs',
   'scripts/test_whatsapp_normalize_entry.cjs', 'scripts/test_channel_instance_isolation_database.cjs',

@@ -129,6 +129,8 @@ test('despachante: o gerador é instruído a retomar, nunca a se despedir ou res
   // Produção JOYERÍA, dez/2026: quem esperava fotos prometidas recebeu "Ficou alguma dúvida sobre as alianças?".
   assert.match(rules, /irritacao[^']*esperando algo que o negocio prometeu[^']*action skip/);
   assert.deepEqual(r.prompt.generationConfig.responseSchema.properties.action.enum, ['send', 'skip']);
+  // O raciocínio gasta o mesmo limite da resposta: sem controlar os dois juntos, a retomada parava no meio.
+  assert.ok(r.prompt.generationConfig.thinkingConfig && r.prompt.generationConfig.maxOutputTokens >= 512);
 });
 
 test('despachante: resposta no formato antigo (só reply) continua enviando', async () => {

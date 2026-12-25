@@ -155,6 +155,23 @@ function sharedRetailText(value) {
     .replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-z0-9.]+/g, ' ').trim();
 }
 // <<< text_variants
+
+function salesRedactPersonalData(value = '') {
+  return String(value || '')
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento informado]')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '[data pessoal informada]')
+    .replace(/\b\d{2}[/ .\-]\d{2}[/ .\-]\d{4}\b/g, '[data pessoal informada]')
+    .replace(/\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g, '[data pessoal informada]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email informado]')
+    .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}\b/g, '[telefone informado]');
+}
+
+// Resposta vazia ou que termina no meio (abertura, vírgula, traço): sinal de geração cortada.
+function hasSuspiciousEnding(value) {
+  const text = String(value || '').trim();
+  if (!text) return true;
+  return /(?:\(|\[|\{|:|,|;|\\|\*\*|-)\s*$/.test(text);
+}
 // <<< shared_text_utils
 
 // >>> shared_turn_failure
@@ -186,6 +203,19 @@ function turnFailureIsTransient(diagnostic = {}) {
   if (diagnostic.limit_dimension === 'rpd' || ['rpd_exceeded', 'tenant_daily_limit_exceeded'].includes(diagnostic.reason)) return false;
   return ['rate_limit', 'upstream_server', 'network_or_timeout', 'circuit_breaker', 'local_backpressure', 'internal_rate_limit']
     .includes(diagnostic.category);
+}
+
+// Devolve à fila o turno que falhou. Com o envio recusado pelo provedor, avisa a RPC, que então não o trata como incerto.
+async function failClaimedTurn(failArgs, deliveryRejected, failure) {
+  if (!deliveryRejected) return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  try {
+    return await supabasePost('/rest/v1/rpc/magia_fail_turn', { ...failArgs, p_delivery_rejected: true });
+  } catch (rpcError) {
+    // Migração turn_fail_provider_rejected_v1 ainda não aplicada: a RPC antiga mantém o turno em reconciliação (uncertain).
+    if (!/PGRST202/.test(supabaseErrorText(rpcError) + ' ' + String(rpcError?.noria_http?.code || ''))) throw rpcError;
+    failure.delivery_rejected_rpc = 'unsupported';
+    return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  }
 }
 
 // The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
@@ -1047,7 +1077,7 @@ async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnos
 // >>> shared_http_client
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares mediaError, tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
+// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
 // e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
@@ -1209,12 +1239,6 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   const wrapped = new Error('HTTP_REQUEST_FAILED');
   wrapped.diagnostic = lastDiagnostic;
   throw wrapped;
-}
-
-function mediaError(message, code = 'media_processing_error') {
-  const error = new Error(message);
-  error.code = code;
-  return error;
 }
 
 function tenantEnvSuffix(value) {
@@ -2280,15 +2304,9 @@ ${bookingRules}
   let generated = await generate(maxOutputTokens, repairInstruction);
   let retriedForTruncation = false;
 
-  const suspiciousEnding = (value) => {
-    const text = String(value || '').trim();
-    if (!text) return true;
-    return /(?:\(|\[|\{|:|,|;|\\|\*\*|-)\s*$/.test(text);
-  };
-
   if (
     generated.finishReason.toUpperCase() === 'MAX_TOKENS'
-    || suspiciousEnding(generated.text)
+    || hasSuspiciousEnding(generated.text)
   ) {
     retriedForTruncation = true;
 
@@ -2436,6 +2454,29 @@ function isCommercialContact(contact, turn = null) {
 
 function shouldIgnoreBecauseOwnerSavedContact(contact, turn = null) {
   return !!turn?.suppression_evidence?.owner_saved_contact;
+}
+
+// Número comercial ou contato salvo pelo dono: a IA não responde. Registra o motivo, cancela as retomadas e encerra o turno.
+// Devolve null quando a conversa segue. Lê do motor: turn, commit e complete.
+async function suppressExcludedContact(context, contact, event) {
+  let excluded = null;
+  if (isCommercialContact(contact, turn)) {
+    excluded = { reason: 'commercial_number', provider: 'non_customer_suppression', stage: 'Número comercial', service: 'non_customer',
+      payload: { is_commercial: true, contact_category: 'commercial', contact_category_label: 'Número comercial' } };
+  } else if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
+    const authority = turn.suppression_evidence.owner_saved_contact;
+    excluded = { reason: 'owner_saved_contact', provider: 'owner_saved_suppression', stage: 'Atendimento humano', service: 'atendimento_humano',
+      payload: { is_owner_saved: true, contact_category: 'saved', contact_category_label: 'Contato salvo',
+        owner_saved_source: authority.source, owner_saved_authority: authority } };
+  }
+  if (!excluded) return null;
+  if (!await commit()) return { ok: true, skipped: true };
+  Object.assign(event, { ai_provider: excluded.provider, handoff: false, stage: excluded.stage, service: excluded.service,
+    raw_payload: { ...(event.raw_payload || {}), ai_suppressed: true, ai_suppressed_reason: excluded.reason, ...excluded.payload } });
+  await cancelPendingFollowUps(context, excluded.reason);
+  await saveEvent(event);
+  await complete('done');
+  return { ok: true, skipped: true, ai_suppressed: true, reason: excluded.reason };
 }
 
 async function refreshTurnSuppressionEvidence() {
@@ -5593,6 +5634,10 @@ async function servicesMarkPaymentReported(context, appointmentId, batchKeys, re
 // letras nem números logo depois sai junto. Devolve { reply, removed } ou null quando não há como remover com segurança: falha
 // que não é de afirmação, lista de reprovadas incompleta, afirmação curta ou parafraseada, ou nada aproveitável sobra. Quem chama
 // audita de novo o que sobrou; resposta só com blocos aprovados vale sem nova auditoria apenas sem falha da resposta como um todo.
+function servicesPlainText(value) {
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function servicesStripRejectedSentences(reply, audit, { hasBlocks = false } = {}) {
   // Falhas de uma afirmação (removíveis) e falhas da resposta como um todo (a nova auditoria confere de novo).
   const SERVICES_STRIPPABLE_FAILURE = /^AUDIT_(UNSUPPORTED_ASSERTION|ASSERTION_NOT_GROUNDED|SUPPORT_NOT_FOUND|QUOTE_MISMATCH|ASSERTED_AMOUNT_NOT_IN_AUTHORITY|ASSERTED_TIME_NOT_IN_AUTHORITY|REPEATED_UNSUPPORTED_ASSERTION)(:|$)/;
@@ -5602,18 +5647,17 @@ function servicesStripRejectedSentences(reply, audit, { hasBlocks = false } = {}
   if (!failures.some(code => SERVICES_STRIPPABLE_FAILURE.test(code))
     || !failures.every(code => SERVICES_STRIPPABLE_FAILURE.test(code) || SERVICES_REPLY_LEVEL_FAILURE.test(code))) return null;
   if (!failed.length || (Number.isInteger(audit.failed_assertion_count) && audit.failed_assertion_count !== failed.length)) return null;
-  const plain = value => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   // Frase: termina em . ! ? ou … seguido de espaço, ou numa quebra de linha. Os separadores ficam para remontar o texto.
   const parts = String(reply || '').split(/((?<=[.!?…])[ \t]+|[ \t]*\n[ \t\n]*)/);
   const segments = [];
-  for (let i = 0; i < parts.length; i += 2) segments.push({ text: parts[i], sep: parts[i + 1] || '', plain: plain(parts[i]), removed: false, start: -1, end: -1 });
+  for (let i = 0; i < parts.length; i += 2) segments.push({ text: parts[i], sep: parts[i + 1] || '', plain: servicesPlainText(parts[i]), removed: false, start: -1, end: -1 });
   let joined = '';
   for (const segment of segments.filter(s => s.plain)) {
     if (joined) joined += ' ';
     segment.start = joined.length; joined += segment.plain; segment.end = joined.length;
   }
   for (const item of failed) {
-    const target = plain(item?.text);
+    const target = servicesPlainText(item?.text);
     if (target.length < 8 || !joined.includes(target)) return null;
     for (let at = joined.indexOf(target); at >= 0; at = joined.indexOf(target, at + target.length)) {
       for (const segment of segments) if (segment.plain && segment.start < at + target.length && segment.end > at) segment.removed = true;
@@ -5631,7 +5675,7 @@ function servicesStripRejectedSentences(reply, audit, { hasBlocks = false } = {}
   }
   if (group.trim()) removed.push(group.trim());
   if (!removed.length) return null;
-  if (!plain(remaining)) {
+  if (!servicesPlainText(remaining)) {
     return hasBlocks && !failures.some(code => SERVICES_REPLY_LEVEL_FAILURE.test(code)) ? { reply: '', removed } : null;
   }
   return { reply: remaining.trim(), removed };
@@ -5732,10 +5776,9 @@ async function servicesComposeAudited(context, { decision, execution, blocks, pr
       semanticAudit = tolerateOpeningOnly(await auditProse());
       // Salvaguarda técnica contra falso negativo do auditor (caso real de 04/12): comparação de texto, não de significado. Se a
       // revisão ainda contém uma frase reprovada como afirmação sem fonte, ela não pode voltar aprovada na segunda passada.
-      const plainText = value => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-      const revisedReply = plainText(composed.value.reply);
+      const revisedReply = servicesPlainText(composed.value.reply);
       const repeatedUnsupported = failedForRevision.filter(item => item.failures.some(code => /^AUDIT_UNSUPPORTED_ASSERTION/.test(code))
-        && plainText(item.text).length >= 12 && revisedReply.includes(plainText(item.text)));
+        && servicesPlainText(item.text).length >= 12 && revisedReply.includes(servicesPlainText(item.text)));
       if (repeatedUnsupported.length) {
         // As reprovadas da segunda passada continuam listadas: a remoção de frases precisa de todas.
         const listed = semanticAudit.status === 'approved' ? [] : (semanticAudit.failed_assertions || []);
@@ -6904,19 +6947,6 @@ function salesCashPurchase(text = '') {
 
 function salesFinancingInterest(text = '') {
   return /\b(?:entrada|financia|financiam|financiar|financiamento|parcelar|parcela|credito|crédito)\b/i.test(String(text || ''));
-}
-
-// Answer a financing QUESTION before asking for a financing INPUT. The
-// SDR hot-lead percentage is a ranking rule, never a bank's minimum deposit.
-
-function salesRedactPersonalData(value = '') {
-  return String(value || '')
-    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento informado]')
-    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '[data pessoal informada]')
-    .replace(/\b\d{2}[/ .\-]\d{2}[/ .\-]\d{4}\b/g, '[data pessoal informada]')
-    .replace(/\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g, '[data pessoal informada]')
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email informado]')
-    .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}\b/g, '[telefone informado]');
 }
 
 function salesAlbumEnvelope(message) {
@@ -11398,6 +11428,10 @@ function salesResolveInventoryItemForFact(factId, stock = []) {
 // fields accept that exact amount written as cents or BRL; the free-text
 // observations field accepts only literal fragments of the authorized text.
 // No other field is relaxed and no value is inferred, rounded or computed.
+function salesNormalizeFactValue(value) {
+  return String(value ?? '').toLowerCase().trim().replace(/\s+/g, ' ').replace(/^anunciado$/, 'announced').replace(/^disponivel$/, 'listed');
+}
+
 function salesFactValueMatches(factId, ledgerValue, claimValue) {
   if (ledgerValue === undefined || ledgerValue === null || claimValue === undefined || claimValue === null) return false;
   const ledgerText = String(ledgerValue), claimText = String(claimValue);
@@ -11405,8 +11439,7 @@ function salesFactValueMatches(factId, ledgerValue, claimValue) {
   // A substring can remove a negation or qualifier. No linguistic rewriting or
   // fragment equivalence is provable for an unstructured source value.
   if (/(?:^|\.)observations$/.test(id)) return ledgerText === claimText;
-  const norm = v => String(v ?? '').toLowerCase().trim().replace(/\s+/g, ' ').replace(/^anunciado$/, 'announced').replace(/^disponivel$/, 'listed');
-  if (ledgerText === claimText || norm(ledgerText) === norm(claimText)) return true;
+  if (ledgerText === claimText || salesNormalizeFactValue(ledgerText) === salesNormalizeFactValue(claimText)) return true;
   if (/_cents$/.test(id) && /^\d+$/.test(ledgerText.trim())) {
     // The unit decides the reading; there is never a second interpretation.
     // "R$" means reais. A bare integer follows the fact contract (cents).
@@ -11983,7 +12016,6 @@ function salesValidatePrimaryDialogue(generated, plan, collection = {}, executio
       issues.push('SEMANTIC_FACT_AUDIT_REQUIRED');
     }
   }
-  const normFact = v => String(v ?? '').toLowerCase().trim().replace(/\s+/g, ' ').replace(/^anunciado$/, 'announced').replace(/^disponivel$/, 'listed');
   const normTurnText = normalizeText(execution.turn_text || '');
   for (const claim of contract.facts) {
     const ledgerVal = factValue(claim.fact_id);
@@ -12009,8 +12041,8 @@ function salesValidatePrimaryDialogue(generated, plan, collection = {}, executio
         const normItemModel = normalizeText(invItem.model || '');
         const normItemBrand = normalizeText(invItem.brand || '');
         const normItemName = normalizeText(invItem.commercial_name || invItem.name || '');
-        const normItemStatus = normFact(invItem.status);
-        const normClaimStatus = normFact(claim.value);
+        const normItemStatus = salesNormalizeFactValue(invItem.status);
+        const normClaimStatus = salesNormalizeFactValue(claim.value);
 
         const matchesModel = cleanClaimVal && normItemModel && (normItemModel.includes(cleanClaimVal) || cleanClaimVal.includes(normItemModel));
         const matchesBrand = cleanClaimVal && normItemBrand && normItemBrand === cleanClaimVal;
@@ -12543,46 +12575,8 @@ function salesApplyCatalogChoice(generated, catalogChoice, choiceEvidence) {
 async function runSalesTurnPrepare(context, history, event, control) {
   await salesLoadConfirmedOutboundIds(context);
   const contact = await loadContact(context);
-  if (isCommercialContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'non_customer_suppression';
-    event.handoff = false;
-    event.stage = 'Número comercial';
-    event.service = 'non_customer';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'commercial_number',
-      is_commercial: true,
-      contact_category: 'commercial',
-      contact_category_label: 'Número comercial',
-    };
-    await cancelPendingFollowUps(context, 'commercial_number');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'commercial_number' };
-  }
-  if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'owner_saved_suppression';
-    event.handoff = false;
-    event.stage = 'Atendimento humano';
-    event.service = 'atendimento_humano';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'owner_saved_contact',
-      is_owner_saved: true,
-      contact_category: 'saved',
-      contact_category_label: 'Contato salvo',
-      owner_saved_source: turn.suppression_evidence.owner_saved_contact.source,
-      owner_saved_authority: turn.suppression_evidence.owner_saved_contact,
-    };
-    await cancelPendingFollowUps(context, 'owner_saved_contact');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'owner_saved_contact' };
-  }
+  const excludedContact = await suppressExcludedContact(context, contact, event);
+  if (excludedContact) return excludedContact;
   const settings = settingsFor(context), cfg = settings.sales, rules = settings.sdr_rules || {};
   const hoursStatus = tenantBusinessHoursStatus(context);
   let lead = await salesLoadLead(context);
@@ -14426,21 +14420,8 @@ async function runSalesTurnFinalize(context, history, event, control, intermedia
         assignment_result: assignmentResult,
         ...(leadPatchError ? { lead_patch_error: leadPatchError } : {})
       },
-      ...(handoffReason === 'trade_in_review' ? {
-        trade_in_handoff: {
-          ...humanDispatchData,
-          lead_persisted: currentAttemptPersisted,
-          current_attempt_persisted: currentAttemptPersisted,
-          existing_assignment_preserved: existingAssignmentPreserved,
-          assignment_result: assignmentResult,
-          documents_complete: financing?.documents_complete === true,
-          temperature: financing?.temperature || 'unknown',
-          ...(assignmentError ? { assignment_error: assignmentError } : {}),
-          ...(leadPatchError ? { lead_patch_error: leadPatchError } : {})
-        }
-      } : {}),
-      ...(handoffReason === 'financing_review' ? {
-        financing_handoff: {
+      ...(['trade_in_review', 'financing_review'].includes(handoffReason) ? {
+        [handoffReason === 'trade_in_review' ? 'trade_in_handoff' : 'financing_handoff']: {
           ...humanDispatchData,
           lead_persisted: currentAttemptPersisted,
           current_attempt_persisted: currentAttemptPersisted,
@@ -14947,6 +14928,19 @@ function salesValidCpf(value) {
   return digits;
 }
 
+// Arquivo da mensagem na Evolution do cliente, em base64.
+async function salesDownloadMessageMedia(messageId) {
+  const suffix = tenantEnvSuffix(tenantSlug);
+  const body = await helpers.httpRequest({
+    method: 'POST', url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '')
+      + '/chat/getBase64FromMediaMessage/' + encodeFilter(env('EVOLUTION_INSTANCE_' + suffix)),
+    headers: { apikey: env('EVOLUTION_API_KEY_' + suffix) }, json: true, timeout: 10000,
+    body: { message: { key: { id: messageId, remoteJid: chatId, fromMe: false } }, convertToMp4: false }
+  });
+  return { mime: String(body.mimetype || body.mimeType || '').split(';')[0],
+    base64: String(body.base64 || '').replace(/^data:[^;]+;base64,/, '') };
+}
+
 async function salesClassifyImages(context, rows, history = []) {
   const prepared = [];
   const pending = salesLastPendingRequirement(history);
@@ -15013,7 +15007,6 @@ async function salesClassifyImages(context, rows, history = []) {
           continue;
         }
       } else {
-        const suffix = tenantEnvSuffix(tenantSlug);
         const original = await supabaseGet('/rest/v1/channel_events?select=id,external_message_id,raw_payload&tenant_id=eq.' + encodeFilter(context.tenant.id)
           + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&id=eq.' + encodeFilter(row.event_id) + '&limit=1');
         if (original[0]?.external_message_id !== row.id) throw new Error('SALES_MEDIA_SCOPE_MISMATCH');
@@ -15023,14 +15016,7 @@ async function salesClassifyImages(context, rows, history = []) {
           continue;
         }
         isStored = original[0]?.raw_payload?.media?.status ? original[0].raw_payload.media.status === 'stored' : true;
-        const body = await helpers.httpRequest({
-          method: 'POST', url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '')
-            + '/chat/getBase64FromMediaMessage/' + encodeFilter(env('EVOLUTION_INSTANCE_' + suffix)),
-          headers: { apikey: env('EVOLUTION_API_KEY_' + suffix) }, json: true, timeout: 10000,
-          body: { message: { key: { id: row.id, remoteJid: chatId, fromMe: false } }, convertToMp4: false }
-        });
-        mime = String(body.mimetype || body.mimeType || '').split(';')[0];
-        base64 = String(body.base64 || '').replace(/^data:[^;]+;base64,/, '');
+        ({ mime, base64 } = await salesDownloadMessageMedia(row.id));
       }
       if (!supportedImageMime(mime) || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
         || base64.length % 4 !== 0 || base64.length > 7000000 || Buffer.from(base64, 'base64').length > 5 * 1024 * 1024) throw new Error('SALES_MEDIA_INVALID');
@@ -15241,15 +15227,7 @@ async function salesReadMedia(context, history = [], lead = null) {
       const original = await supabaseGet('/rest/v1/channel_events?select=id,external_message_id&tenant_id=eq.' + encodeFilter(context.tenant.id)
         + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&id=eq.' + encodeFilter(row.event_id) + '&limit=1');
       if (original[0]?.external_message_id !== row.id) throw new Error('SALES_MEDIA_SCOPE_MISMATCH');
-      const suffix = tenantEnvSuffix(tenantSlug);
-      const body = await helpers.httpRequest({
-        method: 'POST', url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '')
-          + '/chat/getBase64FromMediaMessage/' + encodeFilter(env('EVOLUTION_INSTANCE_' + suffix)),
-        headers: { apikey: env('EVOLUTION_API_KEY_' + suffix) }, json: true, timeout: 10000,
-        body: { message: { key: { id: row.id, remoteJid: chatId, fromMe: false } }, convertToMp4: false }
-      });
-      mime = String(body.mimetype || body.mimeType || '').split(';')[0];
-      base64 = String(body.base64 || '').replace(/^data:[^;]+;base64,/, '');
+      ({ mime, base64 } = await salesDownloadMessageMedia(row.id));
     }
     if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(mime)
       || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0 || base64.length > 7000000
@@ -15493,46 +15471,8 @@ async function runTurn() {
   }
 
   const contact = await loadContact(context);
-  if (isCommercialContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'non_customer_suppression';
-    event.handoff = false;
-    event.stage = 'Número comercial';
-    event.service = 'non_customer';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'commercial_number',
-      is_commercial: true,
-      contact_category: 'commercial',
-      contact_category_label: 'Número comercial',
-    };
-    await cancelPendingFollowUps(context, 'commercial_number');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'commercial_number' };
-  }
-  if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'owner_saved_suppression';
-    event.handoff = false;
-    event.stage = 'Atendimento humano';
-    event.service = 'atendimento_humano';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'owner_saved_contact',
-      is_owner_saved: true,
-      contact_category: 'saved',
-      contact_category_label: 'Contato salvo',
-      owner_saved_source: turn.suppression_evidence.owner_saved_contact.source,
-      owner_saved_authority: turn.suppression_evidence.owner_saved_contact,
-    };
-    await cancelPendingFollowUps(context, 'owner_saved_contact');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'owner_saved_contact' };
-  }
+  const excludedContact = await suppressExcludedContact(context, contact, event);
+  if (excludedContact) return excludedContact;
 
   if (salesEnabled(context)) {
     if (noriaPhase === 'prepare') {
@@ -15926,19 +15866,8 @@ try {
     const deliveryRejected = turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted, deliveryConfirmed });
     failure.delivery_rejected = deliveryRejected;
     const failArgs = { p_tenant: inputJson.tenant_id, p_chat: chatId, p_token: turn.token, p_error: errorCode, p_retryable: retryable };
-    const failTurn = async () => {
-      if (!deliveryRejected) return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
-      try {
-        return await supabasePost('/rest/v1/rpc/magia_fail_turn', { ...failArgs, p_delivery_rejected: true });
-      } catch (rpcError) {
-        // Migração turn_fail_provider_rejected_v1 ainda não aplicada: a RPC antiga mantém o turno em reconciliação (uncertain).
-        if (!/PGRST202/.test(supabaseErrorText(rpcError) + ' ' + String(rpcError?.noria_http?.code || ''))) throw rpcError;
-        failure.delivery_rejected_rpc = 'unsupported';
-        return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
-      }
-    };
     try {
-      const result = deliveryConfirmed ? await complete('done') : await failTurn();
+      const result = deliveryConfirmed ? await complete('done') : await failClaimedTurn(failArgs, deliveryRejected, failure);
       if (result?.finished !== true || result.contract !== 'noria_turn_lifecycle_v1') {
         throw new Error('TURN_FAILURE_NOT_PERSISTED:' + String(result?.reason || 'rpc_contract_mismatch'));
       }

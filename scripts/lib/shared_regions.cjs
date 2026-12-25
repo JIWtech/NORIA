@@ -21,6 +21,8 @@ const ROUTER_NODE_SHARED_MODULES = {
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
   tenant_credentials: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
+  dispatch_http: ['n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
+  media_ingestion_error: ['n8n/code/whatsapp_finalize_media_ingestion.js', 'n8n/code/whatsapp_prepare_media_ingestion.js'],
   business_contact_name: ['n8n/code/whatsapp_capture_manual_reply.js', 'n8n/code/whatsapp_sync_contact.js',
     'n8n/sources/whatsapp_normalize_entry.js'],
 };

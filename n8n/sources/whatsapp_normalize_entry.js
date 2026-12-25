@@ -5,6 +5,21 @@ function text(value) { return String(value || '').trim(); }
 function normalizeSlug(value) { return text(value).toLowerCase().replace(/[^a-z0-9_-]/g, ''); }
 function normalizeEvent(value) { return text(value).toLowerCase().replace(/_/g, '.'); }
 
+// >>> shared_tenant_identity
+// Funções puras projetadas nos nós n8n; manter autocontidas.
+function normalizeInstanceKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
+function channelMatchesInstance(channel, instance) {
+  const expected = normalizeInstanceKey(instance);
+  if (!expected) return false;
+  const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
+  return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
+    .filter(Boolean).map(normalizeInstanceKey).includes(expected);
+}
+// <<< shared_tenant_identity
+
 const input = typeof $json.body === 'string' ? JSON.parse($json.body || '{}') : ($json.body || $json);
 const eventRaw = text(input.event || input.type);
 const event = normalizeEvent(eventRaw);
@@ -171,12 +186,7 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
   // Falha, ambiguidade ou instância sem cadastro param aqui: não existe tenant padrão,
   // e nada pode chegar à gravação do contato.
   if (!Array.isArray(rows)) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
-  const expected = normalizeSlug(instance);
-  const matches = rows.filter(channel => {
-    const config = channel?.config && typeof channel.config === 'object' ? channel.config : {};
-    return [channel?.external_id, config.instance_name, config.instance, config.evolution_instance, config.instance_id, config.instanceId]
-      .filter(Boolean).map(normalizeSlug).includes(expected);
-  });
+  const matches = rows.filter(channel => channelMatchesInstance(channel, instance));
   if (matches.length > 1) throw new Error('NORIA_CHANNEL_AMBIGUOUS');
   const match = matches[0];
   if (!match) throw new Error('NORIA_CHANNEL_UNKNOWN');

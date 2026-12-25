@@ -150,6 +150,23 @@ function sharedRetailText(value) {
     .replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-z0-9.]+/g, ' ').trim();
 }
 // <<< text_variants
+
+function salesRedactPersonalData(value = '') {
+  return String(value || '')
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento informado]')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '[data pessoal informada]')
+    .replace(/\b\d{2}[/ .\-]\d{2}[/ .\-]\d{4}\b/g, '[data pessoal informada]')
+    .replace(/\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g, '[data pessoal informada]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email informado]')
+    .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}\b/g, '[telefone informado]');
+}
+
+// Resposta vazia ou que termina no meio (abertura, vírgula, traço): sinal de geração cortada.
+function hasSuspiciousEnding(value) {
+  const text = String(value || '').trim();
+  if (!text) return true;
+  return /(?:\(|\[|\{|:|,|;|\\|\*\*|-)\s*$/.test(text);
+}
 // <<< shared_text_utils
 
 // >>> shared_turn_failure
@@ -181,6 +198,19 @@ function turnFailureIsTransient(diagnostic = {}) {
   if (diagnostic.limit_dimension === 'rpd' || ['rpd_exceeded', 'tenant_daily_limit_exceeded'].includes(diagnostic.reason)) return false;
   return ['rate_limit', 'upstream_server', 'network_or_timeout', 'circuit_breaker', 'local_backpressure', 'internal_rate_limit']
     .includes(diagnostic.category);
+}
+
+// Devolve à fila o turno que falhou. Com o envio recusado pelo provedor, avisa a RPC, que então não o trata como incerto.
+async function failClaimedTurn(failArgs, deliveryRejected, failure) {
+  if (!deliveryRejected) return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  try {
+    return await supabasePost('/rest/v1/rpc/magia_fail_turn', { ...failArgs, p_delivery_rejected: true });
+  } catch (rpcError) {
+    // Migração turn_fail_provider_rejected_v1 ainda não aplicada: a RPC antiga mantém o turno em reconciliação (uncertain).
+    if (!/PGRST202/.test(supabaseErrorText(rpcError) + ' ' + String(rpcError?.noria_http?.code || ''))) throw rpcError;
+    failure.delivery_rejected_rpc = 'unsupported';
+    return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
+  }
 }
 
 // The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
@@ -1073,7 +1103,7 @@ async function reserveGeminiExtraCall(model, estimatedTokens) {
 // >>> shared_http_client
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares mediaError, tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
+// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
 // e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
@@ -1235,12 +1265,6 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   const wrapped = new Error('HTTP_REQUEST_FAILED');
   wrapped.diagnostic = lastDiagnostic;
   throw wrapped;
-}
-
-function mediaError(message, code = 'media_processing_error') {
-  const error = new Error(message);
-  error.code = code;
-  return error;
 }
 
 function tenantEnvSuffix(value) {
@@ -2658,15 +2682,9 @@ ${bookingRules}
   let generated = await generate(maxOutputTokens, repairInstruction);
   let retriedForTruncation = false;
 
-  const suspiciousEnding = (value) => {
-    const text = String(value || '').trim();
-    if (!text) return true;
-    return /(?:\(|\[|\{|:|,|;|\\|\*\*|-)\s*$/.test(text);
-  };
-
   if (
     generated.finishReason.toUpperCase() === 'MAX_TOKENS'
-    || (generated.text && suspiciousEnding(generated.text)) // resposta vazia tem tentativa própria, mais abaixo
+    || (generated.text && hasSuspiciousEnding(generated.text)) // resposta vazia tem tentativa própria, mais abaixo
   ) {
     retriedForTruncation = true;
 
@@ -2832,6 +2850,29 @@ function isCommercialContact(contact, turn = null) {
 
 function shouldIgnoreBecauseOwnerSavedContact(contact, turn = null) {
   return !!turn?.suppression_evidence?.owner_saved_contact;
+}
+
+// Número comercial ou contato salvo pelo dono: a IA não responde. Registra o motivo, cancela as retomadas e encerra o turno.
+// Devolve null quando a conversa segue. Lê do motor: turn, commit e complete.
+async function suppressExcludedContact(context, contact, event) {
+  let excluded = null;
+  if (isCommercialContact(contact, turn)) {
+    excluded = { reason: 'commercial_number', provider: 'non_customer_suppression', stage: 'Número comercial', service: 'non_customer',
+      payload: { is_commercial: true, contact_category: 'commercial', contact_category_label: 'Número comercial' } };
+  } else if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
+    const authority = turn.suppression_evidence.owner_saved_contact;
+    excluded = { reason: 'owner_saved_contact', provider: 'owner_saved_suppression', stage: 'Atendimento humano', service: 'atendimento_humano',
+      payload: { is_owner_saved: true, contact_category: 'saved', contact_category_label: 'Contato salvo',
+        owner_saved_source: authority.source, owner_saved_authority: authority } };
+  }
+  if (!excluded) return null;
+  if (!await commit()) return { ok: true, skipped: true };
+  Object.assign(event, { ai_provider: excluded.provider, handoff: false, stage: excluded.stage, service: excluded.service,
+    raw_payload: { ...(event.raw_payload || {}), ai_suppressed: true, ai_suppressed_reason: excluded.reason, ...excluded.payload } });
+  await cancelPendingFollowUps(context, excluded.reason);
+  await saveEvent(event);
+  await complete('done');
+  return { ok: true, skipped: true, ai_suppressed: true, reason: excluded.reason };
 }
 
 async function refreshTurnSuppressionEvidence() {
@@ -3432,16 +3473,6 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
 }
 // <<< shared_turn_audio
 
-function salesRedactPersonalData(value = '') {
-  return String(value || '')
-    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento informado]')
-    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '[data pessoal informada]')
-    .replace(/\b\d{2}[/ .\-]\d{2}[/ .\-]\d{4}\b/g, '[data pessoal informada]')
-    .replace(/\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g, '[data pessoal informada]')
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email informado]')
-    .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}\b/g, '[telefone informado]');
-}
-
 // Version contract between the CORE and the EXT. Both sides must agree before any commercial decision is applied:
 // the EXT echoes the version it declared, and the CORE accepts it only if listed in SUPPORTED_COMMERCIAL_CONTRACTS.
 // Refusals caused by a CORE and an EXT published at different contract versions. The EXT identity of a previous publication
@@ -3665,46 +3696,8 @@ async function runTurn() {
   }
 
   const contact = await loadContact(context);
-  if (isCommercialContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'non_customer_suppression';
-    event.handoff = false;
-    event.stage = 'Número comercial';
-    event.service = 'non_customer';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'commercial_number',
-      is_commercial: true,
-      contact_category: 'commercial',
-      contact_category_label: 'Número comercial',
-    };
-    await cancelPendingFollowUps(context, 'commercial_number');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'commercial_number' };
-  }
-  if (shouldIgnoreBecauseOwnerSavedContact(contact, turn)) {
-    if (!await commit()) return { ok: true, skipped: true };
-    event.ai_provider = 'owner_saved_suppression';
-    event.handoff = false;
-    event.stage = 'Atendimento humano';
-    event.service = 'atendimento_humano';
-    event.raw_payload = {
-      ...(event.raw_payload || {}),
-      ai_suppressed: true,
-      ai_suppressed_reason: 'owner_saved_contact',
-      is_owner_saved: true,
-      contact_category: 'saved',
-      contact_category_label: 'Contato salvo',
-      owner_saved_source: turn.suppression_evidence.owner_saved_contact.source,
-      owner_saved_authority: turn.suppression_evidence.owner_saved_contact,
-    };
-    await cancelPendingFollowUps(context, 'owner_saved_contact');
-    await saveEvent(event);
-    await complete('done');
-    return { ok: true, skipped: true, ai_suppressed: true, reason: 'owner_saved_contact' };
-  }
+  const excludedContact = await suppressExcludedContact(context, contact, event);
+  if (excludedContact) return excludedContact;
 
   if (normalized === '/reset' || normalized === 'reset') {
     if (!await commit()) return { ok: true, skipped: true };
@@ -4059,19 +4052,8 @@ try {
     const deliveryRejected = turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted, deliveryConfirmed });
     failure.delivery_rejected = deliveryRejected;
     const failArgs = { p_tenant: inputJson.tenant_id, p_chat: chatId, p_token: turn.token, p_error: errorCode, p_retryable: retryable };
-    const failTurn = async () => {
-      if (!deliveryRejected) return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
-      try {
-        return await supabasePost('/rest/v1/rpc/magia_fail_turn', { ...failArgs, p_delivery_rejected: true });
-      } catch (rpcError) {
-        // Migração turn_fail_provider_rejected_v1 ainda não aplicada: a RPC antiga mantém o turno em reconciliação (uncertain).
-        if (!/PGRST202/.test(supabaseErrorText(rpcError) + ' ' + String(rpcError?.noria_http?.code || ''))) throw rpcError;
-        failure.delivery_rejected_rpc = 'unsupported';
-        return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
-      }
-    };
     try {
-      const result = deliveryConfirmed ? await complete('done') : await failTurn();
+      const result = deliveryConfirmed ? await complete('done') : await failClaimedTurn(failArgs, deliveryRejected, failure);
       if (result?.finished !== true || result.contract !== 'noria_turn_lifecycle_v1') {
         throw new Error('TURN_FAILURE_NOT_PERSISTED:' + String(result?.reason || 'rpc_contract_mismatch'));
       }

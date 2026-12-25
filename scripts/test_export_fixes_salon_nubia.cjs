@@ -54,7 +54,7 @@ function servicesIntentInput(code) {
 }
 
 function topFunction(code, name) {
-  const i = code.indexOf('\nfunction ' + name + '(');
+  const i = Math.max(code.indexOf('\nfunction ' + name + '('), code.indexOf('\nasync function ' + name + '('));
   assert.ok(i >= 0, 'função ausente: ' + name);
   return code.slice(i, code.indexOf('\n}\n', i) + 3);
 }
@@ -116,7 +116,7 @@ for (const [label, file] of Object.entries(ENGINES)) {
     }
   });
 
-  test(`[${label}] envio rejeitado pela Evolution (4xx) é sinalizado à fila como não entregue`, () => {
+  test(`[${label}] envio rejeitado pela Evolution (4xx) é sinalizado à fila como não entregue`, async () => {
     const rejected = new Function(topFunction(code, 'turnDeliveryRejectedByProvider') + ';return turnDeliveryRejectedByProvider')();
     const http = (status, route = '/message/sendText/{id}', provider = 'external') => ({ noria_http: { provider, route, status } });
     const state = { sendAttempted: true, providerAccepted: false, deliveryConfirmed: false };
@@ -132,8 +132,23 @@ for (const [label, file] of Object.entries(ENGINES)) {
     assert.equal(rejected(http(400), { ...state, sendAttempted: false }), false);
     assert.equal(rejected(http(400), { ...state, deliveryConfirmed: true }), false);
     const failCall = slice(code, '    failure.failure_retryable = retryable;', '      failure.finish_persisted = true;');
-    assert.match(failCall, /p_delivery_rejected: true/);
-    assert.match(failCall, /PGRST202/, 'sem a migração aplicada, repete a chamada sem o parâmetro');
+    assert.match(failCall, /await failClaimedTurn\(failArgs, deliveryRejected, failure\)/);
+    const failWith = async (deliveryRejected, firstError = null) => {
+      const calls = [], failure = {};
+      const fail = new Function('supabasePost', 'supabaseErrorText', topFunction(code, 'failClaimedTurn') + ';return failClaimedTurn')(
+        async (route, args) => { calls.push({ route, args }); if (firstError && calls.length === 1) throw firstError; return { finished: true }; },
+        error => String(error?.message || ''));
+      await fail({ p_token: 't' }, deliveryRejected, failure);
+      return { calls, failure };
+    };
+    const rpc = '/rest/v1/rpc/magia_fail_turn';
+    assert.deepEqual((await failWith(false)).calls, [{ route: rpc, args: { p_token: 't' } }]);
+    assert.deepEqual((await failWith(true)).calls, [{ route: rpc, args: { p_token: 't', p_delivery_rejected: true } }]);
+    const old = await failWith(true, new Error('PGRST202'));
+    assert.deepEqual(old.calls.map(call => call.args), [{ p_token: 't', p_delivery_rejected: true }, { p_token: 't' }],
+      'sem a migração aplicada, repete a chamada sem o parâmetro');
+    assert.equal(old.failure.delivery_rejected_rpc, 'unsupported');
+    await assert.rejects(failWith(true, new Error('outra falha')), /outra falha/);
     assert.match(code, /result\.reason !== 'provider_rejected_delivery'/);
   });
 

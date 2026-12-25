@@ -67,15 +67,12 @@ const textVariantsFrom = textUtilsSource.indexOf(textVariantsStart), textVariant
 if (textVariantsFrom < 0 || textVariantsTo < textVariantsFrom) throw new Error('SHARED_TEXT_VARIANTS_INVALID');
 const textVariantsSource = textUtilsSource.slice(textVariantsFrom + textVariantsStart.length, textVariantsTo).trim();
 const whatsappJidSource = readSource(path.join(root, 'n8n/sources/shared/whatsapp_jid.js'));
-const tenantIdentitySource = readSource(path.join(root, 'n8n/sources/shared/tenant_identity.js')).trimEnd();
-function projectTenantIdentity(code) {
-  const start = '// >>> shared_tenant_identity';
-  const end = '// <<< shared_tenant_identity';
-  if (code.split(start).length !== 2 || code.split(end).length !== 2) throw new Error('SHARED_TENANT_IDENTITY_MARKERS_INVALID');
-  const from = code.indexOf(start), to = code.indexOf(end, from);
-  if (to < from) throw new Error('SHARED_TENANT_IDENTITY_MARKERS_INVALID');
-  return code.slice(0, from) + start + '\n' + tenantIdentitySource + '\n' + end + code.slice(to + end.length);
-}
+const projectTenantIdentity = projectShared(sharedSources(['tenant_identity']));
+// Nó "if" booleano das cadeias de serviços e de varejo.
+const ifNode = (expression, notes) => ({ type: 'n8n-nodes-base.if', typeVersion: 2.2, notes, parameters: {
+  conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+    conditions: [{ leftValue: expression, rightValue: true, operator: { type: 'boolean', operation: 'equals' } }], combinator: 'and' },
+  options: {} } });
 let coreCode = readSource(coreSourcePath);
 coreCode = projectTenantIdentity(coreCode);
 coreCode = projectEngineShared(coreCode);
@@ -91,7 +88,7 @@ const extCode = projectSharedRegion(readSource(extSourcePath), 'text_variants', 
 const genesisIdentityCode = projectTenantIdentity(readSource(genesisIdentitySourcePath));
 // The Núbia v2 EXT remains an isolated, inactive workflow for future work; it is no longer embedded in the CORE.
 const nubiaExtCode = projectSharedRegion(projectTenantIdentity(readSource(path.join(root, 'n8n/sources/nubia_extension.js'))), 'text_variants', textVariantsSource);
-const noriaExtCode = readSource(path.join(root, 'n8n/sources/noria_extension.js'));
+const noriaExtCode = projectTenantIdentity(readSource(path.join(root, 'n8n/sources/noria_extension.js')));
 // Router of the CORE: selects the services pipeline (Núbia v2) only from a validated, enabled declaration in
 // tenant_settings.noria_turn_pipeline; without it every tenant routes exactly as before. Gênesis and the SaaS tenants never
 // read the declaration. The services chain below is reachable only through this selection.
@@ -267,10 +264,6 @@ function configureServicesChain(workflow) {
     .find(id => id && id !== SERVICES_EXT_PLACEHOLDER);
   const extId = process.env.NORIA_NUBIA_V2_EXT_WORKFLOW_ID || configured || SERVICES_EXT_PLACEHOLDER;
   const terminal = "={{ $json.noria_terminal === true || $json.skipped === true }}";
-  const ifNode = (expression, notes) => ({ type: 'n8n-nodes-base.if', typeVersion: 2.2, notes, parameters: {
-    conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
-      conditions: [{ leftValue: expression, rightValue: true, operator: { type: 'boolean', operation: 'equals' } }], combinator: 'and' },
-    options: {} } });
   const extCall = () => ({ type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.2, notes: 'EXT de serviços v2.',
     parameters: { workflowId: { __rl: true, value: extId, mode: 'id' }, mode: 'each', options: { waitForSubWorkflow: true } } });
   // Os nós de fase recebem a fonte canônica em configureParentEngine.
@@ -340,10 +333,6 @@ function configureRetailChain(workflow) {
   if (!find(noriaGate) || !find(servicesSelector)) throw new Error('MISSING_RETAIL_ANCHORS');
   const configured = find(RETAIL_PREFIX + 'Executar EXT decisão')?.parameters?.workflowId?.value;
   const extId = process.env.NORIA_RETAIL_EXT_WORKFLOW_ID || (configured && configured !== RETAIL_EXT_PLACEHOLDER ? configured : RETAIL_EXT_PLACEHOLDER);
-  const ifNode = (expression, notes) => ({ type: 'n8n-nodes-base.if', typeVersion: 2.2, notes, parameters: {
-    conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
-      conditions: [{ leftValue: expression, rightValue: true, operator: { type: 'boolean', operation: 'equals' } }], combinator: 'and' },
-    options: {} } });
   const engineCall = () => ({ type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.2, notes: 'Fase do Motor conversacional.',
     parameters: { workflowId: { __rl: true, value: ENGINE_WORKFLOW_ID, mode: 'id', cachedResultUrl: '/workflow/' + ENGINE_WORKFLOW_ID },
       mode: 'each', options: { waitForSubWorkflow: true } } });
@@ -429,7 +418,7 @@ function configureRoyalRoute(workflow, enabled = ROYAL_ENABLED) {
 // Núbia v1 is served by its own EXT (NORIA EXT | NB Bronze | Política de negócio v2), as in production since 16/10,
 // and then by the engine in single phase. Routing her turns to "Responder Evento Ignorado" consumed queued customer
 // messages without any reply, so a Núbia turn always goes through her EXT.
-const NUBIA_EXT_WORKFLOW_ID = process.env.NORIA_NUBIA_EXT_WORKFLOW_ID || 'vCDXJLqIBCZJRTVv';
+const NUBIA_EXT_WORKFLOW_ID = process.env.NORIA_NUBIA_EXT_WORKFLOW_ID || WORKFLOW_IDS.nubiaPolicy;
 function configureNubiaExtRoute(workflow) {
   const gate = 'CORE - É Núbia?';
   const execute = 'CORE | Executar EXT Núbia';
@@ -592,7 +581,7 @@ saveWorkflow('noriaExt', noriaExtWorkflow);
 // no n8n; depois de criado, o ID entra em NORIA_RETAIL_EXT_WORKFLOW_ID para a cadeia retail do roteador apontar para ele.
 const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
 {
-  const joyeriaExtCode = fs.readFileSync(path.join(root, 'n8n/sources/joyeria_extension.js'), 'utf8').replace(/\r\n/g, '\n');
+  const joyeriaExtCode = projectTenantIdentity(readSource(path.join(root, 'n8n/sources/joyeria_extension.js')));
   new AsyncFunction('$json', '$env', joyeriaExtCode);
   const trigger = 'Entrada do NORIA CORE | JOYERÍA retail_v1';
   const ext = 'EXT | Decisão comercial JOYERÍA';
@@ -697,7 +686,7 @@ const sourceFiles = [
   ...[...ENGINE_SHARED_MODULES, ...SALON_ROUTER_SHARED_MODULES, ...Object.keys(ROUTER_NODE_SHARED_MODULES)].map(name => 'n8n/sources/shared/' + name + '.js'), 'n8n/sources/shared/whatsapp_jid.js',
   ...new Set(Object.values(ROUTER_NODE_SOURCES)), 'n8n/code/whatsapp_enqueue_core.js',
   'n8n/sources/nubia_extension.js', 'n8n/sources/noria_extension.js', 'n8n/sources/joyeria_extension.js', 'n8n/sources/salon/salon_engine.js', 'n8n/sources/salon/tenant_profiles.cjs', 'n8n/sources/salon/conversation_adapter.cjs',
-  'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/lib/shared_regions.cjs', 'scripts/turn_queue_operational_bridge.cjs',
+  'n8n/sources/salon/price_guard.cjs', 'n8n/sources/salon/conversation_route.cjs', 'scripts/lib/retail_region.cjs', 'scripts/lib/shared_regions.cjs', 'scripts/turn_queue_operational_bridge.cjs',
   'n8n/code/whatsapp_recover_core.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_appointment_messages_dispatch.js',
 ];
 const sourceSha256 = Object.fromEntries(sourceFiles.map(file => [file,

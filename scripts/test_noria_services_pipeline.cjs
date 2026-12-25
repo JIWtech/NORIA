@@ -1101,7 +1101,7 @@ test('cobertura: candidata rejeitada guarda as afirmações que falharam no diag
 function composedFlow({ compositions, semanticReports, execution = null }) {
   const calls = { compose: [], semantic: 0, semanticReplies: [] };
   const names = ['servicesComposeAudited', 'servicesAudit', 'servicesHasRecentBusiness', 'conversationForModel', 'servicesPreparationBlockKeys', 'servicesAttachCopiedBlocks',
-    'servicesStripRejectedSentences'];
+    'servicesStripRejectedSentences', 'servicesPlainText'];
   const core = loadCore(names, { ...COMPOSE_CONSTS, inputJson: { semantic_intent: { slots: {} } }, turn: { messages: [] }, salesRedactPersonalData: text => String(text),
     servicesComposeReply: async (_c, _d, _e, _b, _p, _h, note) => { calls.compose.push(note); return { value: compositions[Math.min(calls.compose.length, compositions.length) - 1], model: 'm', usage: {} }; },
     servicesSemanticAudit: async (_c, args) => { calls.semanticReplies.push(args?.reply); return semanticReports[Math.min(calls.semantic++, semanticReports.length - 1)]; } });
@@ -1159,7 +1159,7 @@ test('revisão semântica recebe as afirmações reprovadas e não pode repeti-l
 // Frente 2 (07/12): 33 de 48 reprovações da Núbia em 7 dias eram frases sem fonte, muitas decorativas, e a segunda tentativa
 // ainda trazia uma delas. Remover só as frases reprovadas (localizadas literalmente) e auditar de novo o que sobra.
 test('remoção de frases reprovadas: só frases localizadas literalmente, falhas de afirmação e com resto', () => {
-  const { servicesStripRejectedSentences: strip } = loadCore(['servicesStripRejectedSentences'], {});
+  const { servicesStripRejectedSentences: strip } = loadCore(['servicesStripRejectedSentences', 'servicesPlainText'], {});
   const audit = (texts, failures = ['AUDIT_UNSUPPORTED_ASSERTION:service'], extra = {}) => ({ status: 'rejected', failures,
     failed_assertions: texts.map(text => ({ text, failures })), failed_assertion_count: texts.length, ...extra });
   const reply = 'Oi, meu bem! Temos várias opções lindas de bronzeamento para você brilhar muito. ✨\nO Bronze Clássico é feito na máquina.\nQual dia você prefere?';

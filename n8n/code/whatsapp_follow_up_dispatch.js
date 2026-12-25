@@ -25,6 +25,8 @@ function parseReply(value) {
     return trimText(match ? JSON.parse('"' + match[1] + '"') : text.replace(/^```(?:json)?|```$/g, ''));
   }
 }
+// >>> shared_dispatch_http
+// Acesso HTTP dos disparadores agendados: chamada genérica e atalhos do Supabase. Usa o env e o this do nó.
 async function request(method, url, headers = {}, body = undefined) {
   return this.helpers.httpRequest({ method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
 }
@@ -36,6 +38,7 @@ const headers = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Co
 const rpc = (name, payload) => request.call(this, 'POST', supabaseUrl + '/rest/v1/rpc/' + name, headers, payload);
 const get = path => request.call(this, 'GET', supabaseUrl + '/rest/v1/' + path, headers);
 const post = (path, body) => request.call(this, 'POST', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
+// <<< shared_dispatch_http
 const patch = (path, body) => request.call(this, 'PATCH', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
 
 // >>> shared_tenant_identity
@@ -241,6 +244,12 @@ async function releaseGeminiCall(rpc, lease, outcome) {
     await rpc('magia_gemini_release', { p_scope: lease.scope, p_model: lease.model, p_lease_id: lease.lease_id, p_outcome: outcome, p_cooldown_ms: 30000 });
   } catch (_) { }
 }
+// Limite de uma resposta curta: o raciocínio conta em maxOutputTokens, e nos gemini-3.* ele não desliga; com pouco
+// espaço, a resposta parava no meio (MAX_TOKENS).
+function geminiShortReplyConfig(model) {
+  return /^gemini-3\./.test(model) ? { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'low' } }
+    : { maxOutputTokens: 512, thinkingConfig: { thinkingBudget: 0 } };
+}
 function httpErrorStatus(error) {
   const status = Number(error?.response?.status ?? error?.httpCode ?? error?.statusCode ?? error?.status);
   return Number.isInteger(status) && status > 0 ? status : null;
@@ -279,7 +288,7 @@ async function generate(job, settings, history) {
   const geminiPayload = {
       system_instruction: { parts: [{ text: prompt }] },
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
-      generationConfig: { temperature: 0.35, maxOutputTokens: 500, responseMimeType: 'application/json',
+      generationConfig: { temperature: 0.35, ...geminiShortReplyConfig(model), responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['send', 'skip'] }, reply: { type: 'STRING' } }, required: ['action', 'reply'] } },
   };
   // Nenhuma chamada sai sem reserva; a recusa leva a mesma marca das mensagens de agendamento e volta para a fila.
@@ -354,8 +363,7 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     ]);
     // O canal do tenant é o que corresponde à instância configurada (external_id ou alias em config, sem diferenciar caixa).
     const configuredInstance = env('EVOLUTION_INSTANCE_' + envSuffix(job.tenant_slug));
-    const channel = (Array.isArray(channelRows) ? channelRows : []).find(row => channelMatchesInstance(row, configuredInstance))
-      || (Array.isArray(channelRows) ? channelRows[0] : null);
+    const channel = (Array.isArray(channelRows) ? channelRows : []).find(row => channelMatchesInstance(row, configuredInstance));
     if (!channel?.external_id) throw new Error('Canal WhatsApp ativo nao encontrado');
     const generated = sales && !aiResume ? salesFollowUp(job, settings)
       : await generate.call(this, job, settings, Array.isArray(history) ? history.reverse() : []);
