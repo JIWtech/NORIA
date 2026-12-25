@@ -48,6 +48,8 @@ function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
     day = Number(br[1]); month = Number(br[2]);
     year = br[3] ? Number(br[3]) : Number(new Intl.DateTimeFormat('en-CA', { timeZone: tenantTimeZone(context), year: 'numeric' }).format(new Date()));
     if (year < 100) year += 2000;
+    // Sem ano escrito, data que ficou mais de seis meses para trás é a do ano que vem (em dezembro, "05/01").
+    if (!br[3] && Date.UTC(year, month - 1, day) < Date.now() - 183 * 86400000) year += 1;
   } else return null;
   const hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
   if (![year, month, day, hour, minute].every(Number.isFinite)

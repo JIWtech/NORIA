@@ -93,8 +93,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_25',
-  built_at: '2026-12-25T10:32:39.962Z',
-  core_sha256: 'e1e3d5f7a460d07ceab95c337af229aa61831ad3c5b6ce95536fd6c64001d5f9',
+  built_at: '2026-12-25T14:52:20.435Z',
+  core_sha256: '6f8c52aef59910ca364d05ef0bc063c92c7bbc3e8d4dc85992b239c1438793fe',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1846,6 +1846,8 @@ function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
     day = Number(br[1]); month = Number(br[2]);
     year = br[3] ? Number(br[3]) : Number(new Intl.DateTimeFormat('en-CA', { timeZone: tenantTimeZone(context), year: 'numeric' }).format(new Date()));
     if (year < 100) year += 2000;
+    // Sem ano escrito, data que ficou mais de seis meses para trás é a do ano que vem (em dezembro, "05/01").
+    if (!br[3] && Date.UTC(year, month - 1, day) < Date.now() - 183 * 86400000) year += 1;
   } else return null;
   const hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
   if (![year, month, day, hour, minute].every(Number.isFinite)

@@ -211,6 +211,58 @@ test('segundo pedido para a mesma pessoa não vira novo registro', async () => {
   assert.deepEqual(r.patched, []);
 });
 
+// Em 25/12 havia 113 pedidos com horário já passado e ainda pendentes. Quem voltasse a pedir horário caía em "mudança do pedido
+// aberto": o pedido novo não era gravado. O vencido sai do contexto e a linha dele recebe o pedido novo (índice de um por pessoa).
+const expired = { ...mother, id: 'vencido', starts_at: '2020-09-29T13:00:00Z', notes: 'Cliente pediu mudar para 30/09 às 15:00',
+  metadata: { ...mother.metadata, requested_date: '2020-09-29', professional: 'Ana', requested_change: { date: '2020-09-30', time: '15:00' } } };
+const comeback = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Louzania Santos|servicos=Escova|data=2099-09-30|hora=15:00|status=pending_confirmation]';
+
+test('pedido vencido da mesma pessoa: o pedido novo é gravado na mesma linha, sem herdar o antigo nem passar para a equipe', async () => {
+  const r = await run({ request: contextual, appointments: [expired], response: comeback, texts: ['Quero escova dia 30 às 15h'] });
+  assert.equal(r.result.ok, true, JSON.stringify(r.result));
+  assert.deepEqual(r.posted, [], 'o índice só admite um pedido pendente por pessoa');
+  assert.equal(r.patched.length, 1);
+  const row = r.patched[0];
+  assert.equal(row.starts_at, '2099-09-30T18:00:00.000Z');
+  assert.deepEqual(row.metadata.services, ['Escova']);
+  assert.equal(row.metadata.request_version, 2, 'a versão avança: confirmação antiga da equipe não vale para o pedido novo');
+  assert.equal(row.metadata.professional, null);
+  assert.equal(row.metadata.first_visit, null);
+  assert.equal(row.metadata.requested_change, undefined);
+  assert.equal(row.notes, null);
+  assert.ok(Date.parse(row.created_at) > Date.parse('2026-01-01'), 'é um pedido de agora: encerramento antigo da conversa não o esconde');
+  assert.ok(!r.events.some(e => e.handoff === true));
+  assert.equal(r.sentText, 'Anotei, Louzania Santos: Escova, quarta-feira, 30 de setembro, às 15:00. A equipe vai confirmar.');
+});
+
+test('pedido vencido não aparece para a IA como pendente nem prende o card em "Aguardando confirmação"', async () => {
+  const r = await run({ request: contextual, appointments: [expired], texts: ['Vocês têm estacionamento?'], response: 'Temos sim!' });
+  assert.ok(!r.prompt.includes('Louzania Santos'));
+  assert.ok(!r.events.some(e => e.stage === 'Aguardando confirmação'));
+});
+
+test('pedido vencido de outra pessoa não é tocado', async () => {
+  const r = await run({ request: contextual, appointments: [expired], response: girlfriend });
+  assert.deepEqual(r.patched, []);
+  assert.equal(r.posted.length, 1);
+});
+
+test('data sem ano na virada: janeiro é o próximo; data recém-passada continua passada', () => {
+  const text = code.replace(/\r\n/g, '\n');
+  const start = text.indexOf('\nfunction parseAppointmentStartAt(');
+  const source = text.slice(start, text.indexOf('\n}\n', start) + 3);
+  class FakeDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [FakeDate.now()])); }
+    static now() { return Date.parse('2026-12-25T15:00:00Z'); }
+  }
+  const parse = new Function('Date', 'normalizeText', 'tenantTimeZone', 'isoDateInTenantTimezone', source + ';return parseAppointmentStartAt')(
+    FakeDate, value => String(value || '').toLowerCase(), () => 'America/Sao_Paulo', () => '');
+  assert.equal(parse('05/01', '10:00'), '2027-01-05T13:00:00.000Z');
+  assert.equal(parse('30/12', '10:00'), '2026-12-30T13:00:00.000Z');
+  assert.equal(parse('20/12', '10:00'), '2026-12-20T13:00:00.000Z');
+  assert.equal(parse('05/01/2026', '10:00'), '2026-01-05T13:00:00.000Z', 'ano escrito vale como foi escrito');
+});
+
 // Erro de 21/12 (Mariana e Carla, Arte Bronze): a cliente corrigiu só o dia do pedido aberto e o modelo emitiu CRIAR em vez
 // de ATUALIZAR. O prompt do tenant deixa mudança de pedido já enviado para a equipe, então o motor não altera o pedido. Os
 // defeitos eram outros: o card ficava sem a data nova e a resposta voltava a perguntar o dia que a cliente acabara de dar.

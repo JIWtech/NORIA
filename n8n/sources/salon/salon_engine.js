@@ -1791,8 +1791,12 @@ async function loadOpenAppointmentRequests(context) {
 }
 
 // Guarda a lista completa e mantém openRequest como o pedido mais recente (usado no estágio do card e no contexto de um único pedido).
+// Pedido com horário já passado não está mais em aberto para a IA: fica à parte, só para a linha ser reaproveitada.
 async function refreshOpenAppointmentRequests(context, state) {
-  state.openRequests = await loadOpenAppointmentRequests(context);
+  const pending = await loadOpenAppointmentRequests(context);
+  const isExpired = item => Date.parse(item.starts_at) <= Date.now();
+  state.openRequests = pending.filter(item => !isExpired(item));
+  state.expiredRequests = pending.filter(isExpired);
   state.openRequest = state.openRequests.at(-1) || null;
   return state;
 }
@@ -1990,7 +1994,7 @@ async function salonResolveSlotProposalSafely(context, decision) {
   }
 }
 
-async function saveAppointmentRequest(context, action, open, openRequests = open ? [open] : []) {
+async function saveAppointmentRequest(context, action, open, openRequests = open ? [open] : [], expiredRequests = []) {
   if (action.kind === 'forbidden' || (action.kind === 'create' && action.status !== 'pending_confirmation')) throw new Error('APPOINTMENT_REQUEST_STATUS_INVALID');
   if (action.kind === 'update' && !open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
   const contextual = appointmentRequestConfig(context)?.reply_mode === 'contextual';
@@ -2041,7 +2045,12 @@ async function saveAppointmentRequest(context, action, open, openRequests = open
     ...(action.depositRequired === true ? { deposit_required: true } : {}),
     ...(evaluation ? { evaluation_visit: true } : {}) };
   if (contextual) {
-    const written = await writeContextualAppointmentRequest(context, action.kind === 'update' ? open : null, { title, contact_name: customerName, starts_at: startsAt, ends_at: endsAt }, details, requestKey);
+    // O índice do banco só admite um pedido pendente por pessoa: o pedido novo ocupa a linha do vencido, sem herdar os dados dele.
+    const expired = action.kind === 'create' ? findAppointmentRequestForRecipient(expiredRequests, customerName) : null;
+    const target = expired ? { ...expired, metadata: { request_version: expired.metadata?.request_version } }
+      : action.kind === 'update' ? open : null;
+    const written = await writeContextualAppointmentRequest(context, target, { title, contact_name: customerName, starts_at: startsAt, ends_at: endsAt,
+      ...(expired ? { created_at: new Date().toISOString(), notes: null } : {}) }, details, requestKey);
     // Sinaliza ao turno que foi só o nome completado: a resposta usa o texto de pedido atualizado, sem repetir o recibo.
     return action.nameCompleted ? { ...written, name_completed: true } : written;
   }
@@ -2104,6 +2113,8 @@ function parseAppointmentStartAt(dateValue, timeValue, context = {}) {
     day = Number(br[1]); month = Number(br[2]);
     year = br[3] ? Number(br[3]) : Number(new Intl.DateTimeFormat('en-CA', { timeZone: tenantTimeZone(context), year: 'numeric' }).format(new Date()));
     if (year < 100) year += 2000;
+    // Sem ano escrito, data que ficou mais de seis meses para trás é a do ano que vem (em dezembro, "05/01").
+    if (!br[3] && Date.UTC(year, month - 1, day) < Date.now() - 183 * 86400000) year += 1;
   } else return null;
   const hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
   if (![year, month, day, hour, minute].every(Number.isFinite)
@@ -3842,7 +3853,7 @@ async function runTurn() {
         if (cancelled?.cancelled !== true) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
         event.service = 'agendamento_cancelado';
       } else {
-        const request = await saveAppointmentRequest(context, requestAction, null, appointments.openRequests || []);
+        const request = await saveAppointmentRequest(context, requestAction, null, appointments.openRequests || [], appointments.expiredRequests || []);
         const template = request.name_completed === true && requestConfig.reply_mode === 'contextual'
           && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
           ? requestConfig.updated_template : requestConfig.received_template;
