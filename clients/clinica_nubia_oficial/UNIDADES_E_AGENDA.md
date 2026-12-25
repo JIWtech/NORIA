@@ -15,6 +15,8 @@ O titulo Movvy do documento nao altera a identidade comercial da Clinica da Nubi
 - A unidade `angra` é assumida automaticamente pelo Core; a cliente não precisa escolher região.
 - 4 Classico, 1 Comfort, 1 Premium por inicio; blocos de 90 minutos.
 - Procedimento Classico dura 60 minutos, sem reduzir o bloco reservado de 90.
+- Fechamento as 18h: nenhum agendamento comeca depois das 18h, mas a sessao pode terminar depois (Joao, 25/12/2026).
+  Por isso segunda 17:30 e sexta 17:00 ficam na grade.
 - Comfort e Premium: 90 minutos. Banho de Lua: unico, 40 minutos, sem variacoes.
 - Jato: a domicilio. Solar: ao ar livre. Orientacoes de cada modalidade separadas.
 - Precos anteriores preservados para Classico, Comfort, Premium e Solar.

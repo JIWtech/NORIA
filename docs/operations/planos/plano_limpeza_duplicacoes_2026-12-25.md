@@ -1,0 +1,36 @@
+# Limpeza de duplicações e respostas da IA (25/12/2026)
+
+Origem: mapa feito por 10 agentes em 24/12, com os achados principais conferidos no código e no banco. Nada deste plano foi publicado.
+
+## Respostas da IA: corrigido e testado
+
+Uma mensagem no Gemini real por situação, com a cópia do que está no ar.
+
+| Situação | Correção | Resultado |
+| --- | --- | --- |
+| I&C e Arte Bronze: dois preços na mesma frase | `price_guard.cjs`: cada valor vale para o serviço citado logo antes dele; valor trocado continua recusado | os dois preços saíram certos nos dois salões |
+| Arte Bronze e Rharo: quem já faltou ficava travado por uma regra de sinal que só existe no I&C | `conversation_adapter.cjs`: com `deposit_after_availability` ligado (sinal de todos), a trava não se aplica | pedido registrado direto (Arte Bronze) |
+| Rharo: prompt mandava sugerir horário e o motor proíbe | prompt v29, só a linha das 15h | informou a preferência das 15h sem prometer vaga |
+| Rharo: horário antigo na coluna `business_hours` | proposta `clients/rharo/04`, já existente | terça até 19h e sábado até 15h |
+| NB Bronze: prompt descrevia o sistema antigo | proposta `clients/clinica_nubia_oficial/08` (v12), já existente | duas respostas certas |
+| NB Bronze: duas listas do Bronze de Sol | sem mudança: com a mensagem aprovada `solar_itens`, só ela chega à cliente | foi só a lista aprovada |
+| NB Bronze: pedido para 19h | sem mudança: nenhum agendamento começa depois das 18h, mas a sessão pode terminar depois (João, 25/12) | ofereceu 16h e 17h30 |
+
+## Limpeza local: feito
+
+- `n8n/code/whatsapp_sales.js` (cópia gerada do motor, 8.490 linhas): os testes leem as funções direto de `noria_core.js`.
+- Simuladores antigos da Joyería e da NB Bronze: o comando único `scripts/simulador/simular_tenant.cjs` já atende os dois.
+- `scripts/test_noria_dynamic_routing.cjs` testava uma cópia dele mesmo; o caso "empresa sem política" agora usa o roteador real em `test_retail_routing.cjs`.
+- Estilos de telas que não existem mais: `styles.css`, quase todo o `dashboard-table.css` e os cartões antigos de `agents.css`.
+- Fluxo antigo do Instagram, `docker-compose.local.yml` e `p1_correction.patch`, sem nenhuma referência. Continuam no histórico do Git.
+
+Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 testes, 0 falhas. As telas internas do painel não foram vistas no navegador (exigem login); a remoção se baseia em busca das classes no código.
+
+## O que falta
+
+1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
+2. **Painel:** cerca de 2.150 linhas de estilo sem uso em `dashboard.css`, `dashboard-responsive.css`, `modals.css` e `kanban.css`, mais sobras menores em outros arquivos.
+3. **Banco:** cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
+4. **Roteador:** robô antigo, por último.
+
+Volta: `git revert` do commit correspondente; nos workflows, republicar a versão anterior; nos prompts, `node scripts/prompt_sql.cjs <cliente> --desfazer`.
