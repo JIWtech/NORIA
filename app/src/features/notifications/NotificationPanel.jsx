@@ -1,13 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  AlertCircle, Bell, BellOff, Bot, CalendarCheck, CalendarClock, CalendarDays, CalendarX, Check, CheckCheck,
-  ChevronDown, ChevronRight, CircleCheck, Flame, Headset, MessageCircle, MessageSquareReply, Paperclip,
+  AlertCircle, Bell, BellOff, Bot, CalendarCheck, CalendarClock, CalendarDays, CalendarX, CheckCheck,
+  ChevronDown, CircleCheck, Flame, Headset, MessageCircle, MessageSquareReply, Paperclip,
   Receipt, RefreshCw, RotateCcw, Send, Settings2, TrendingUp, UserRoundCheck, UserRoundPlus, UsersRound,
-  Trash2, Volume2, VolumeX, Wifi, X,
+  Volume2, VolumeX, Wifi, X,
 } from 'lucide-react';
 import { ContactAvatar } from '../../components/ui/ContactAvatar.jsx';
 import { ChannelIcon } from '../../components/ui/ChannelIcon.jsx';
-import { dismissKey } from './operatorEvents.js';
 import { buildNotificationDigest } from './notificationDigest.js';
 import { situationOf } from './notificationSituations.js';
 import './notifications.css';

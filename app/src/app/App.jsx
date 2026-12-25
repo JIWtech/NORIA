@@ -1,5 +1,6 @@
 import { userFacingError } from '../utils/userFacingError.js';
-import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useStableCallback } from '../utils/useStableCallback.js';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -13,12 +14,7 @@ import {
   Settings,
   Wallet,
 } from 'lucide-react';
-import {
-  conversations,
-  funnelStages,
-  kanbanColumns,
-  tenants as mockTenants,
-} from '../services/clientData/mockData';
+import { tenants as mockTenants } from '../services/clientData/mockData';
 import {
   getAuthClient,
   getCurrentSession,
@@ -26,7 +22,6 @@ import {
   signOut,
   subscribeToAuthState,
 } from '../services/auth/authService.js';
-import { getIntegrationStatus } from '../services/integration.js';
 import {
   applyContactUpdateToConversations,
   applyConversationReadState,
@@ -61,24 +56,18 @@ import {
 } from '../services/timeline/realtimeRefresh.js';
 import { realtimeRefreshTargets, selectPartialRefresh, mergeCampaignPatch } from '../services/timeline/realtimeRefreshTargets.js';
 import { Dashboard } from '../features/dashboard/components/Dashboard';
-import { Funnel } from '../features/kanban/components/Funnel';
 import { Conversations } from '../features/conversations/components/Conversations';
 import { Kanban } from '../features/kanban/components/Kanban';
-import { Broadcasts } from '../features/broadcasts/components/Broadcasts';
-import { Appointments } from '../features/appointments/components/Appointments';
-import { Finance } from '../features/finance/components/Finance';
 import { useFinanceAccess } from '../features/finance/hooks/useFinanceAccess.js';
 import { isOutcomeTrackingEnabled } from '../services/appointments/appointmentOutcome.js';
 import { clearTenantScopedCaches, tenantCacheEpoch } from '../services/tenants/tenantScopedCaches.js';
 import { reconcilePendingKanbanMoves } from '../services/kanban/pendingKanbanMoves.js';
-import { SettingsPage } from '../features/settings/components/SettingsPage';
 import { AuthShell } from '../features/auth/components/AuthShell';
 import { LoginPage } from '../features/auth/components/LoginPage';
 import { HomePage } from '../LandingPage';
 import { NoriaSelect } from '../components/NoriaSelect';
 import {
   activePageStorageKey,
-  appDataCachePrefix,
   appDataSignature,
   cacheAppData,
   clearAppDataCache,
@@ -102,6 +91,12 @@ import { AppTopbar } from './AppTopbar';
 import { useKanbanMutations } from './hooks/useKanbanMutations';
 import { useAgentAssignment } from './hooks/useAgentAssignment';
 import { useConversationReadTracker } from './hooks/useConversationReadTracker';
+
+// Telas de uso menos frequente: o código só é baixado quando a pessoa abre a página.
+const Broadcasts = lazy(() => import('../features/broadcasts/components/Broadcasts').then((module) => ({ default: module.Broadcasts })));
+const Appointments = lazy(() => import('../features/appointments/components/Appointments').then((module) => ({ default: module.Appointments })));
+const Finance = lazy(() => import('../features/finance/components/Finance').then((module) => ({ default: module.Finance })));
+const SettingsPage = lazy(() => import('../features/settings/components/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 
 const menu = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -186,7 +181,6 @@ function App() {
   const activeTenantSlug = tenantSlug || null;
   const selectedTenant = availableTenants.find((tenant) => tenant.slug === activeTenantSlug)
     || null;
-  const integration = getIntegrationStatus(activeTenantSlug);
   const requiresTenantAuthorization = hasSupabaseConfig() || isAuthRequired();
   const hasTenantAccess = requiresTenantAuthorization
     ? isTenantAuthorized(session?.user?.id, tenantAccess, availableTenants, activeTenantSlug)
@@ -231,6 +225,9 @@ function App() {
     () => menu.filter((item) => item.module === 'finance' && !financeAllowed).map((item) => item.id),
     [financeAllowed],
   );
+
+  // Identidade estável: o cartão do Kanban tem memo e redesenharia inteiro a cada render do App.
+  const refreshFromKanban = useStableCallback(refreshData);
 
   const {
     kanbanMoveInFlightRef,
@@ -580,7 +577,6 @@ function App() {
         const data = await loadClientData({
           conversations: currentData?.conversations || [],
           kanbanColumns: currentData?.kanbanColumns || [],
-          funnelStages: currentData?.funnelStages || [],
           appointments: currentData?.appointments || [],
           broadcastContacts: currentData?.broadcastContacts || [],
           broadcastCampaigns: currentData?.broadcastCampaigns || [],
@@ -1108,6 +1104,7 @@ function App() {
         )}
 
         <div className="app-page-stage">
+        <Suspense fallback={<p className="muted" role="status">Carregando...</p>}>
         {active === 'dashboard' && (
           <Dashboard
             key={scopeKey}
@@ -1151,7 +1148,7 @@ function App() {
             agentsList={agentsList}
             tenantSlug={activeTenantSlug}
             tenantSettings={scopedTenantSettings}
-            onChanged={refreshData}
+            onChanged={refreshFromKanban}
             onOpenChat={handleOpenChatFromKanban}
             onOpenAppointment={handleOpenAppointmentFromKanban}
             onMoveCard={handleMoveKanbanCard}
@@ -1163,7 +1160,6 @@ function App() {
             olderConversations={{ shown: showOlderConversations, toggle: toggleOlderConversations }}
           />
         )}
-        {active === 'funil' && <Funnel key={scopeKey} funnelStages={scopedData.funnelStages} tenantName={selectedTenant?.name || ''} ready={scopedReady} />}
         {active === 'disparos' && (
           <Broadcasts
             key={scopeKey}
@@ -1212,9 +1208,9 @@ function App() {
             tenantName={selectedTenant?.name || ''}
             tenantSettings={scopedTenantSettings}
             tenantSlug={activeTenantSlug}
-            integration={integration}
           />
         )}
+        </Suspense>
         </div>
       </main>
     </div>

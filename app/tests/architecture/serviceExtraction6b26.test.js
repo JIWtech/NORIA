@@ -17,7 +17,10 @@ test('6B.26 extrai a sidebar mantendo a fronteira do JSX e os callbacks no compo
   const sidebar = fs.readFileSync(sidebarPath, 'utf8');
   const conversations = fs.readFileSync(conversationsPath, 'utf8');
 
-  assert.match(sidebar, /export function ConversationSidebar\(/);
+  // Com memo, e callbacks estáveis no pai: digitar no compositor não redesenha a lista.
+  assert.match(sidebar, /export const ConversationSidebar = memo\(function ConversationSidebar\(/);
+  const usage = conversations.slice(conversations.indexOf('<ConversationSidebar'));
+  assert.doesNotMatch(usage.slice(0, usage.indexOf('/>')), /=>/, 'callback criado no render anula o memo da lista');
   assert.match(sidebar, /<aside className="conversation-list panel">/);
   assert.match(sidebar, /className="conversation-items-scroll"/);
   assert.match(sidebar, /role="tablist" aria-label="Abas de conversas"/);

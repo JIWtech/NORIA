@@ -1,5 +1,5 @@
 import { asObject } from '../../utils/asObject.js';
-import { REAL_MEDIA_KINDS, isMediaPlaceholderForKind } from '../../utils/audioUtils.js';
+import { REAL_MEDIA_KINDS } from '../../utils/audioUtils.js';
 import { isExplicitOutboundMedia } from './mediaDirection.js';
 import { productSnapshotMedia } from './productSnapshot.js';
 

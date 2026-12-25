@@ -1,21 +1,16 @@
 import { loadClientDataWithClient } from './services/clientData/clientDataLoader.js';
 import { createClient } from '@supabase/supabase-js';
-import { asObject } from './utils/asObject.js';
-import { formatDate, compareDateLabel } from './utils/dateFormatting.js';
-import { appointmentTimestamp, isMoreRecentRecord } from './utils/recordRecency.js';
 import { getAuthClient, isAuthRequired } from './services/auth/authService.js';
 import { loadUserTenants } from './services/tenants/tenantAccess.js';
-import { prepareConversationEvents } from './services/conversations/conversationEvents.js';
-import { applyConversationLifecycle, isConversationClosed, requirePersistedClosure } from './services/conversations/conversationLifecycle.js';
+import { isConversationClosed, requirePersistedClosure } from './services/conversations/conversationLifecycle.js';
 export { isConversationClosed };
-import { isEligibleForExternalOutbound, isInternalOperationalEvent } from './services/timeline/eventClassification.js';
-import { emptyFunnel, formatCurrency } from './services/funnel/funnelHelpers.js';
-export { emptyFunnel, formatCurrency };
+import { isEligibleForExternalOutbound } from './services/timeline/eventClassification.js';
+import { formatCurrency } from './utils/formatCurrency.js';
+export { formatCurrency };
 import { TENANT_SCHEDULING_LINKS, getTenantSchedulingLink } from './services/appointments/schedulingLinks.js';
 export { TENANT_SCHEDULING_LINKS, getTenantSchedulingLink };
-import { canonicalConversationKey, normalizeChannel, normalizeExternalConversationId } from './services/identity/conversationIdentity.js';
+import { canonicalConversationKey, normalizeExternalConversationId } from './services/identity/conversationIdentity.js';
 export { canonicalConversationKey, normalizeExternalConversationId };
-import { estimatedValue, sentimentFromEvent as sentimentFromEventWithStage } from './services/conversations/conversationDerived.js';
 import { contactAvatarKey, normalizeAvatarUrl } from './services/contacts/contactIdentity.js';
 export { contactAvatarKey, normalizeAvatarUrl };
 import { buildContactAvatarIndex, buildContactDirectory } from './services/contacts/contactDirectory.js';
@@ -114,53 +109,31 @@ import {
 export { emptyKanban, getKanbanColumnKind };
 import { validateKanbanOrderProposal } from './services/kanban/kanbanOrderValidation.js';
 export { validateKanbanOrderProposal };
-import { TECHNICAL_MEDIA_LABELS, REAL_MEDIA_KINDS, isMediaPlaceholderForKind } from './utils/audioUtils.js';
 import { getStageTone } from './services/kanban/stageTone.js';
 export { getStageTone };
 import { isTransientStorageError } from './services/media/storageErrors.js';
 export { isTransientStorageError };
-import { mediaPreview, isGeneratedMediaLabel } from './services/media/mediaPresentation.js';
-import { isExplicitOutboundMedia } from './services/media/mediaDirection.js';
-import { safeProductImageUrl, safeProductThumbnail } from './services/media/productImages.js';
-import { productSnapshotMedia } from './services/media/productSnapshot.js';
 import { normalizeMedia, hasStoredMediaNeedingUrl } from './services/media/mediaNormalization.js';
 export { normalizeMedia, hasStoredMediaNeedingUrl };
-import {
-  SIGNED_URL_EXPIRES_IN,
-  clearMediaUrlCache,
-  enrichMediaUrls,
-  getMediaUrlFromCache,
-} from './services/media/mediaUrlService.js';
-export { SIGNED_URL_EXPIRES_IN, clearMediaUrlCache, enrichMediaUrls, getMediaUrlFromCache };
+import { clearMediaUrlCache, enrichMediaUrls } from './services/media/mediaUrlService.js';
+export { clearMediaUrlCache, enrichMediaUrls };
 import { enrichSingleMediaEvent as enrichSingleMediaEventWithClient } from './services/media/singleMediaEvent.js';
-import {
-  loadContactAvatars as loadContactAvatarsWithClient,
-  loadRelevantContacts as loadRelevantContactsWithClient,
-} from './services/contacts/contactDataService.js';
 import { findTenantBySlug } from './services/tenants/tenantDataReads.js';
-import {
-  loadConversationReads as loadConversationReadsWithClient,
-  markConversationRead as markConversationReadWithClient,
-} from './services/reads/conversationDataReads.js';
-import {
-  buildSalesLeadIndex as buildSalesLeadIndexWithHelpers,
-  resolveSalesControlMode,
-} from './services/leads/leadDataReads.js';
+import { markConversationRead as markConversationReadWithClient } from './services/reads/conversationDataReads.js';
+import { resolveSalesControlMode } from './services/leads/leadDataReads.js';
 export { resolveSalesControlMode };
-import { GENESIS_SALES_STAGE_DEFAULT_NAMES, GENESIS_SALES_STAGE_BY_KEY, GENESIS_SALES_STAGE_KEYS, isGenesisSalesTenant } from './services/kanban/commercialStages.js';
+import { GENESIS_SALES_STAGE_DEFAULT_NAMES, isGenesisSalesTenant } from './services/kanban/commercialStages.js';
 export { GENESIS_SALES_STAGE_DEFAULT_NAMES, isGenesisSalesTenant };
-import { getStageLabel, findKanbanColumn } from './services/kanban/stageResolution.js';
+import { getStageLabel } from './services/kanban/stageResolution.js';
 export { getStageLabel };
-import { shouldHideGenericLeadInquiry, isCustomerInboundEvent, isFollowUpOutboundEvent, isSubstantiveInboundFollowUp, isGenericLeadInquiry, isShortlyAfter } from './services/conversations/conversationEventState.js';
-export { shouldHideGenericLeadInquiry, isCustomerInboundEvent, isFollowUpOutboundEvent };
 import { eventsToConversations } from './services/conversations/eventsToConversations.js';
 export { eventsToConversations };
 import { applyIncomingEventToConversations } from './services/conversations/applyIncomingEvent.js';
 export { applyIncomingEventToConversations };
 import { applyIncomingEventToKanban, sortKanbanCardsByConversationActivity } from './services/kanban/applyIncomingEvent.js';
 export { applyIncomingEventToKanban, sortKanbanCardsByConversationActivity };
-import { eventsToKanban, orderKanbanColumnsForTenant, ownerMetadataFromKanbanEvent, resolveTenantKanbanStage } from './services/kanban/eventsToKanban.js';
-export { eventsToKanban, orderKanbanColumnsForTenant, ownerMetadataFromKanbanEvent, resolveTenantKanbanStage };
+import { eventsToKanban, orderKanbanColumnsForTenant, resolveTenantKanbanStage } from './services/kanban/eventsToKanban.js';
+export { eventsToKanban, orderKanbanColumnsForTenant, resolveTenantKanbanStage };
 import { buildGenesisSalesMovePayload, createMoveKanbanCard } from './services/kanban/kanbanCardMovement.js';
 export { buildGenesisSalesMovePayload };
 
@@ -310,10 +283,6 @@ async function currentUserId() {
   return data?.user?.id || null;
 }
 
-export async function loadConversationReads(tenantId, userId) {
-  return loadConversationReadsWithClient(getClient(), tenantId, userId);
-}
-
 export async function markConversationRead(params) {
   return markConversationReadWithClient(getClient(), params);
 }
@@ -342,17 +311,6 @@ export function subscribeToContacts(onChange, tenantId) {
       if (status === 'CHANNEL_ERROR') console.warn(`[Realtime] Erro no canal tenant-contacts:${tenantId}`, err);
     });
   return () => { supabase.removeChannel(channel); };
-}
-
-
-
-export async function loadRelevantContacts(tenantId, events = [], broadcastContacts = []) {
-  return loadRelevantContactsWithClient(getClient(), tenantId, events, broadcastContacts);
-}
-
-// Kept for narrow legacy callers. Conversation loading uses loadRelevantContacts.
-export async function loadContactAvatars(tenantId) {
-  return loadContactAvatarsWithClient(getClient(), tenantId);
 }
 
 
@@ -388,4 +346,4 @@ async function closeConversationFromKanban({ tenantSlug, channelType, externalCo
 
 export const moveKanbanCard = createMoveKanbanCard({ getClient, loadTenant, closeConversation: closeConversationFromKanban });
 
-export { isEligibleForExternalOutbound, isInternalOperationalEvent };
+export { isEligibleForExternalOutbound };

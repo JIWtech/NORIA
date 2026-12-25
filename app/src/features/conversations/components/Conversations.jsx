@@ -1,33 +1,19 @@
 import { userFacingError } from '../../../utils/userFacingError.js';
-import { CONVERSATION_AI_STAGE_CHIP, conversationListTags, conversationStageChip, indexKanbanCards } from '../utils/conversationListTags.js';
+import { useStableCallback } from '../../../utils/useStableCallback.js';
+import { CONVERSATION_AI_STAGE_CHIP, conversationListTags, conversationStageChip, findConversationCard, indexKanbanCards } from '../utils/conversationListTags.js';
 import { findKanbanColumn } from '../../../services/kanban/stageResolution.js';
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   BookmarkCheck,
-  Bot,
   BotOff,
   Building2,
-  Check,
   CheckCircle2,
-  Clock3,
-  FileText,
-  Filter,
-  Image as ImageIcon,
   MessageCircle,
-  Mic,
-  Music2,
-  Paperclip,
   RefreshCcw,
-  Search,
-  Send,
-  Smile,
-  Sparkles,
-  Trash2,
   User,
   UserRound,
-  Video,
   X,
 } from 'lucide-react';
 import { CHANNEL_OPTIONS } from '../../../services/tenants/tenantAccess.js';
@@ -36,12 +22,9 @@ import { sendN8nCommand } from '../../../services/integration.js';
 import {
   getStageLabel,
   resolveConversationHeaderOwner,
-  formatWaitingDuration,
   matchesResponsibleFilter,
   sortConversationsForTab,
   getConversationTabCounts,
-  formatConversationCardOrigin,
-  formatMediaPreviewWithIcon,
   isConversationClosed,
   matchesConversationTab,
 } from '../../../dataService.js';
@@ -56,31 +39,14 @@ import {
 } from '../../../components/ui/ContactAvatar.jsx';
 import { EmptyState } from '../../../components/ui/EmptyState.jsx';
 import { SkeletonBlock, SkeletonLine } from '../../../components/ui/Skeletons.jsx';
-import { ChannelIcon, getChannelClass } from '../../../components/ui/ChannelIcon.jsx';
 import {
   groupTimelineMessages,
   deriveConversationPresentationState,
   formatRecordingTimer,
-  EMOJI_CATEGORIES,
   applyEmojiToDraft,
   resolveMicrophoneRecordingError,
   resolveAttachmentPickerConfig,
 } from '../utils/chatTimelineHelpers.js';
-import {
-  formatConversationPreview,
-  isMediaPlaceholderForKind,
-  isTechnicalMediaPlaceholder,
-  normalizeTechnicalMediaPlaceholder,
-} from '../../../utils/audioUtils.js';
-import {
-  resolveVisualMediaCaption,
-  consecutiveImageGallery,
-} from '../utils/mediaPresentation.js';
-import { AudioRecoveryNotice } from './AudioRecoveryNotice.jsx';
-import { LocationAttachment } from './LocationAttachment.jsx';
-import { MediaAttachment } from './MediaAttachment.jsx';
-import { MediaMeta } from './MediaMeta.jsx';
-import { TranscribedAudioCard } from './TranscribedAudioCard.jsx';
 import { ConversationSidebar } from './ConversationSidebar.jsx';
 import { ConversationTimeline } from './ConversationTimeline.jsx';
 import { ConversationComposer } from './ConversationComposer.jsx';
@@ -137,30 +103,30 @@ export function Conversations({
   const kanbanCardsByConversationKey = useMemo(() => indexKanbanCards(kanbanColumns), [kanbanColumns]);
   const isSearchExpanded = searchOpen || Boolean(query && query.trim() !== '');
 
-  const handleOpenSearch = () => {
+  // Callbacks estáveis: a lista de conversas tem memo e não pode redesenhar a cada tecla do compositor.
+  const handleOpenSearch = useStableCallback(() => {
     setSearchOpen(true);
     setTimeout(() => {
       searchInputRef.current?.focus();
     }, 50);
-  };
+  });
 
-  const handleCloseSearch = () => {
+  const handleCloseSearch = useStableCallback(() => {
     if (query) {
       setQuery('');
     } else {
       setSearchOpen(false);
     }
-  };
+  });
 
-  const handleSearchKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      if (query) {
-        setQuery('');
-      } else {
-        setSearchOpen(false);
-      }
-    }
-  };
+  const handleSearchKeyDown = useStableCallback((e) => {
+    if (e.key === 'Escape') handleCloseSearch();
+  });
+
+  const handleSelectConversation = useStableCallback((conversationId) => {
+    setSelectedId(conversationId);
+    setMobileChatOpen(true);
+  });
 
   const [activeTab, setActiveTab] = useState('ativas');
   const [responsibleFilter, setResponsibleFilter] = useState('todos');
@@ -373,11 +339,7 @@ export function Conversations({
 
       // 5. Etapa (usa a coluna real do card no Kanban quando existir, mantendo fallback no estágio da conversa)
       if (stageFilter && stageFilter !== 'todas') {
-        const matchingCard = kanbanCardsByConversationKey.get(conversation.canonicalKey)
-          || (conversation.normalizedExternalId && kanbanCardsByConversationKey.get(conversation.normalizedExternalId))
-          || (conversation.externalConversationId && kanbanCardsByConversationKey.get(conversation.externalConversationId))
-          || kanbanCardsByConversationKey.get(conversation.id)
-          || null;
+        const matchingCard = findConversationCard(kanbanCardsByConversationKey, conversation);
         const cardColumn = matchingCard?.kanbanColumn || null;
         const stageLabel = getStageLabel(conversation.stage || conversation.salesStageKey, { kanbanColumns, tenantSettings, tenantSlug });
         const matchesStage = [
@@ -430,15 +392,10 @@ export function Conversations({
     selectedConversationIsVisible,
   ]);
 
-  const matchingKanbanCard = useMemo(() => {
-
-    if (!selected) return null;
-    return kanbanCardsByConversationKey.get(selected.canonicalKey)
-      || (selected.normalizedExternalId && kanbanCardsByConversationKey.get(selected.normalizedExternalId))
-      || (selected.externalConversationId && kanbanCardsByConversationKey.get(selected.externalConversationId))
-      || kanbanCardsByConversationKey.get(selected.id)
-      || null;
-  }, [selected, kanbanCardsByConversationKey]);
+  const matchingKanbanCard = useMemo(
+    () => findConversationCard(kanbanCardsByConversationKey, selected),
+    [selected, kanbanCardsByConversationKey],
+  );
 
   const headerOwner = useMemo(
     () => resolveConversationHeaderOwner(selected, matchingKanbanCard, agentsList),
@@ -939,10 +896,7 @@ export function Conversations({
         onCloseSearch={handleCloseSearch}
         onOpenSearch={handleOpenSearch}
         onSearchKeyDown={handleSearchKeyDown}
-        onSelectConversation={(conversationId) => {
-          setSelectedId(conversationId);
-          setMobileChatOpen(true);
-        }}
+        onSelectConversation={handleSelectConversation}
         query={query}
         ready={ready}
         responsibleFilter={responsibleFilter}

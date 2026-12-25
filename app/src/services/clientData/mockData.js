@@ -17,14 +17,6 @@ export const tenants = [
   },
 ];
 
-
-export const agents = [
-  { id: 'agent-1', name: 'Assistente JIW', type: 'mock', status: 'online', load: 6 },
-  { id: 'agent-2', name: 'Equipe JIW', type: 'team', status: 'standby', load: 2 },
-  { id: 'agent-3', name: 'Especialista técnico', type: 'human', status: 'standby', load: 1 },
-  { id: 'agent-4', name: 'Comercial JIW', type: 'human', status: 'standby', load: 1 },
-];
-
 export const conversations = [
   {
     id: 'conv-jiw-1',
@@ -163,12 +155,4 @@ export const kanbanColumns = [
     automationKey: 'agendamentos',
     cards: [],
   },
-];
-
-export const funnelStages = [
-  { id: 'lead', name: 'Lead recebido', count: 5, value: 24150, conversion: 100 },
-  { id: 'diagnostico', name: 'Diagnóstico', count: 3, value: 21650, conversion: 60 },
-  { id: 'proposta', name: 'Proposta', count: 1, value: 2500, conversion: 20 },
-  { id: 'negociacao', name: 'Negociação', count: 0, value: 0, conversion: 0 },
-  { id: 'fechado', name: 'Cliente fechado', count: 0, value: 0, conversion: 0 },
 ];

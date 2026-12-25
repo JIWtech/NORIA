@@ -23,7 +23,7 @@ import { sortKanbanCardsByConversationActivity } from './applyIncomingEvent.js';
 import {
   aiColumnKeys, aiFallbackCandidates, boardRolesFromColumns, humanColumnKeys, readBoardKanbanRoles, unassignedColumnKeys, validateBoardRoles,
 } from './kanbanRoles.js';
-import { emptyFunnel, formatCurrency } from '../funnel/funnelHelpers.js';
+import { formatBrl, formatCurrency } from '../../utils/formatCurrency.js';
 import { buildSalesLeadIndex as buildSalesLeadIndexWithHelpers, resolveSalesControlMode } from '../leads/leadDataReads.js';
 import { isCommercialContact, resolveContactCategory } from '../contacts/contactCategory.js';
 import { normalizeMedia } from '../media/mediaNormalization.js';
@@ -720,24 +720,20 @@ export function salesFinancingSummary(lead, tenantSlug) {
     deposit_unknown: 'Entrada não informada',
     vehicle_pending: 'Veículo a definir',
   };
-  const money = (cents) => (cents / 100).toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
 
   if (['deposit_30_and_financing_documents_v1', 'deposit_and_financing_documents_v2'].includes(qualification?.rule)) {
     const amount = Number.isSafeInteger(qualification.deposit_cents)
-      ? `Entrada: ${money(qualification.deposit_cents)}`
+      ? `Entrada: ${formatBrl(qualification.deposit_cents)}`
       : '';
     const minimum = Number.isSafeInteger(qualification.minimum_deposit_cents)
-      ? `Mínimo: ${money(qualification.minimum_deposit_cents)}`
+      ? `Mínimo: ${formatBrl(qualification.minimum_deposit_cents)}`
       : '';
     return [labels[qualification.status], amount, minimum].filter(Boolean).join(' | ');
   }
 
   if (lead?.state?.payment_mode === 'financing' || Number.isSafeInteger(lead?.deposit_cents) || Number.isSafeInteger(lead?.state?.deposit_cents)) {
     const depCents = Number.isSafeInteger(lead?.deposit_cents) ? lead.deposit_cents : lead?.state?.deposit_cents;
-    const amount = Number.isSafeInteger(depCents) ? `Entrada: ${money(depCents)}` : '';
+    const amount = Number.isSafeInteger(depCents) ? `Entrada: ${formatBrl(depCents)}` : '';
     const temp = lead?.state?.temperature || lead?.state?.financing?.temperature || (lead?.hot ? 'hot' : null);
     const tempLabel = temp === 'hot' ? 'Quente' : temp === 'warm' ? 'Morno' : temp === 'cold' ? 'Frio' : '';
     return ['Financiamento', tempLabel, amount].filter(Boolean).join(' | ');

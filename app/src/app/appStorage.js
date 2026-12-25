@@ -1,6 +1,6 @@
 import { isAuthRequired } from '../services/auth/authService.js';
-import { emptyFunnel, emptyKanban, hasSupabaseConfig } from '../dataService.js';
-import { conversations, funnelStages, kanbanColumns } from '../services/clientData/mockData.js';
+import { emptyKanban, hasSupabaseConfig } from '../dataService.js';
+import { conversations, kanbanColumns } from '../services/clientData/mockData.js';
 
 export const activePageStorageKey = 'magia:active-page';
 export const appDataCachePrefix = 'magia:app-data:';
@@ -110,7 +110,6 @@ export function createEmptyAppData() {
   return {
     conversations: [],
     kanbanColumns: emptyKanban(),
-    funnelStages: emptyFunnel(),
     source: 'supabase',
     status: {
       source: 'supabase',
@@ -145,7 +144,6 @@ export function getInitialAppData(tenantSlug) {
     data: {
       conversations,
       kanbanColumns,
-      funnelStages,
       source: 'mock',
       status: null,
       appointments: [],

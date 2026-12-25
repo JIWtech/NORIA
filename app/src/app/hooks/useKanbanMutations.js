@@ -7,6 +7,7 @@ import {
 } from '../../dataService.js';
 import { placeKanbanCard } from '../../services/kanban/pendingKanbanMoves.js';
 import { normalizeChannel } from '../../services/identity/conversationIdentity.js';
+import { useStableCallback } from '../../utils/useStableCallback.js';
 import { isSameScope } from '../appScope.js';
 
 export function matchesCardConversation(conv, card) {
@@ -256,8 +257,8 @@ export function useKanbanMutations({
   return {
     kanbanMoveInFlightRef,
     clearKanbanMovesInFlight,
-    handleMoveKanbanCard,
-    handleKanbanOrderApplied,
-    handleFinishConversationFromKanban,
+    handleMoveKanbanCard: useStableCallback(handleMoveKanbanCard),
+    handleKanbanOrderApplied: useStableCallback(handleKanbanOrderApplied),
+    handleFinishConversationFromKanban: useStableCallback(handleFinishConversationFromKanban),
   };
 }

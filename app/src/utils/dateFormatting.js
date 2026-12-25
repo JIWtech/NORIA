@@ -14,6 +14,15 @@ export function formatDate(value) {
   }
 }
 
+// Data no fuso do tenant; fuso ausente ou inválido cai no do navegador.
+export function formatInZone(epoch, timeZone, options, locale = 'pt-BR') {
+  try {
+    return new Intl.DateTimeFormat(locale, timeZone ? { ...options, timeZone } : options).format(new Date(epoch));
+  } catch {
+    return new Intl.DateTimeFormat(locale, options).format(new Date(epoch));
+  }
+}
+
 export function compareDateLabel(a, b) {
   const epochA = a ? Date.parse(a) : 0;
   const epochB = b ? Date.parse(b) : 0;

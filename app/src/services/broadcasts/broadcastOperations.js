@@ -2,7 +2,6 @@ import {
   computeIdempotencyKey,
   RECIPIENT_STATUS,
   CAMPAIGN_STATUS,
-  canTransitionRecipient,
 } from './broadcastStateMachine.js';
 
 export function createBroadcastOperations({ getClient, loadTenant, currentUserId, getTenantSlug }) {

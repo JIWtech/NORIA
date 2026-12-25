@@ -71,8 +71,8 @@ test('REGRESSAO: Componentes e helpers de Conversas sao consumidos exclusivament
   const appPath = path.join(__dirname, '../../src/app/App.jsx');
   const appCode = fs.readFileSync(appPath, 'utf8');
 
-  const convPath = path.join(__dirname, '../../src/features/conversations/components/Conversations.jsx');
-  const convCode = fs.readFileSync(convPath, 'utf8');
+  const timelinePath = path.join(__dirname, '../../src/features/conversations/components/ConversationTimeline.jsx');
+  const timelineCode = fs.readFileSync(timelinePath, 'utf8');
 
   const mediaAttachmentPath = path.join(__dirname, '../../src/features/conversations/components/MediaAttachment.jsx');
   const mediaAttachmentCode = fs.readFileSync(mediaAttachmentPath, 'utf8');
@@ -83,12 +83,12 @@ test('REGRESSAO: Componentes e helpers de Conversas sao consumidos exclusivament
   // App.jsx consome Conversations modular
   assert.match(appCode, /from '\.\.\/features\/conversations\/components\/Conversations'/, 'App.jsx deve importar Conversations');
 
-  // Conversations.jsx consome seus componentes e helpers modulares
-  assert.match(convCode, /from '\.\/MediaAttachment(?:\.jsx)?'/, 'Conversations.jsx deve importar MediaAttachment');
-  assert.match(convCode, /from '\.\/TranscribedAudioCard(?:\.jsx)?'/, 'Conversations.jsx deve importar TranscribedAudioCard');
-  assert.match(convCode, /from '\.\/AudioRecoveryNotice(?:\.jsx)?'/, 'Conversations.jsx deve importar AudioRecoveryNotice');
-  assert.match(convCode, /from '\.\/LocationAttachment(?:\.jsx)?'/, 'Conversations.jsx deve importar LocationAttachment');
-  assert.match(convCode, /from '\.\.\/utils\/mediaPresentation(?:\.js)?'/, 'Conversations.jsx deve importar mediaPresentation');
+  // ConversationTimeline.jsx, que desenha as mensagens, consome os componentes de mídia
+  for (const name of ['MediaAttachment', 'TranscribedAudioCard', 'AudioRecoveryNotice', 'LocationAttachment']) {
+    assert.match(timelineCode, new RegExp(`from '\\./${name}(?:\\.jsx)?'`), `ConversationTimeline.jsx deve importar ${name}`);
+    assert.match(timelineCode, new RegExp(`<${name}\\b`), `ConversationTimeline.jsx deve renderizar ${name}`);
+  }
+  assert.match(timelineCode, /from '\.\.\/utils\/mediaPresentation(?:\.js)?'/, 'ConversationTimeline.jsx deve importar mediaPresentation');
 
   // MediaAttachment.jsx consome MediaViewer, ProductAttachment, MediaMeta e MediaCaption
   assert.match(mediaAttachmentCode, /from '\.\/MediaViewer(?:\.jsx)?'/, 'MediaAttachment.jsx deve importar MediaViewer');
@@ -173,11 +173,7 @@ test('REGRESSAO: Conversations.jsx exporta componente principal e integra com mo
   const filePath = path.join(__dirname, '../../src/features/conversations/components/Conversations.jsx');
   const code = fs.readFileSync(filePath, 'utf8');
   assert.match(code, /export function Conversations\(/, 'Conversations deve ser exportada');
-  assert.match(code, /import\s+\{\s*MediaAttachment\s*\}\s+from\s+'\.\/MediaAttachment\.jsx'/, 'Conversations deve importar MediaAttachment');
-  assert.match(code, /import\s+\{\s*LocationAttachment\s*\}\s+from\s+'\.\/LocationAttachment\.jsx'/, 'Conversations deve importar LocationAttachment');
-  assert.match(code, /import\s+\{\s*TranscribedAudioCard\s*\}\s+from\s+'\.\/TranscribedAudioCard\.jsx'/, 'Conversations deve importar TranscribedAudioCard');
-  assert.match(code, /import\s+\{\s*AudioRecoveryNotice\s*\}\s+from\s+'\.\/AudioRecoveryNotice\.jsx'/, 'Conversations deve importar AudioRecoveryNotice');
-  assert.match(code, /import\s+\{\s*MediaMeta\s*\}\s+from\s+'\.\/MediaMeta\.jsx'/, 'Conversations deve importar MediaMeta');
+  assert.match(code, /<ConversationTimeline\b/, 'Conversations deve renderizar ConversationTimeline, que consome os componentes de mídia');
   assert.match(code, /import\s+\{\s*EmptyState\s*\}\s+from\s+'\.\.\/\.\.\/\.\.\/components\/ui\/EmptyState\.jsx'/, 'Conversations deve importar EmptyState');
   assert.match(code, /import\s+\{[\s\S]*groupTimelineMessages[\s\S]*\}\s+from\s+'\.\.\/utils\/chatTimelineHelpers\.js'/, 'Conversations deve importar de chatTimelineHelpers.js');
   assert.match(code, /import\s+\{[\s\S]*getStageLabel[\s\S]*\}\s+from\s+'\.\.\/\.\.\/\.\.\/dataService\.js'/, 'Conversations deve importar de dataService.js');

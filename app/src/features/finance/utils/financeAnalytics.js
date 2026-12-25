@@ -1,3 +1,5 @@
+import { normalizeSearchText } from '../../../services/appointments/appointmentAgenda.js';
+
 // Análises do Financeiro a partir do relatório do banco (finance_report). Funções puras: nada aqui lê o Supabase.
 // Cada número sai com a natureza dele, mostrada ao cliente:
 //   real       – contagem ou valor registrado no sistema;
@@ -56,9 +58,8 @@ function percentFormatter(digits) {
   return fmt;
 }
 
-export function serviceKey(name) {
-  return String(name || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
-}
+// Mesmo serviço escrito com acento, caixa ou espaço diferente cai na mesma linha.
+export const serviceKey = normalizeSearchText;
 
 export function normalizeSettings(settings = {}) {
   const pct = (value, fallback) => {

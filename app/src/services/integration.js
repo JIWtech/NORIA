@@ -3,20 +3,8 @@ import { isEligibleForExternalOutbound } from './timeline/eventClassification.js
 
 const runtimeEnv = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 const env = {
-  supabaseUrl: runtimeEnv.VITE_SUPABASE_URL || '',
-  supabaseAnonKey: runtimeEnv.VITE_SUPABASE_ANON_KEY || '',
   n8nBaseUrl: runtimeEnv.VITE_N8N_BASE_URL || 'http://localhost:5678',
-  tenantSlug: runtimeEnv.VITE_TENANT_SLUG || 'jiw',
 };
-
-export function getIntegrationStatus(activeTenantSlug = env.tenantSlug) {
-  return {
-    supabase: Boolean(env.supabaseUrl && env.supabaseAnonKey),
-    n8n: Boolean(env.n8nBaseUrl),
-    tenantSlug: activeTenantSlug,
-    mode: env.supabaseUrl ? 'integravel' : 'mock',
-  };
-}
 
 async function sendCommand(command, payload, activeTenantSlug, { external = true } = {}) {
   const tenantSlug = String(activeTenantSlug || '').trim();

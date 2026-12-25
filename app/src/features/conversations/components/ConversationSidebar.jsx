@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { Bot, BotOff, Check, CheckCircle2, Clock3, Filter, Search, Sparkles, UserRound, X } from 'lucide-react';
 import { formatConversationCardOrigin, formatMediaPreviewWithIcon, formatWaitingDuration, getStageLabel } from '../../../dataService.js';
 import { ContactAvatar, ContactAvatarBadge } from '../../../components/ui/ContactAvatar.jsx';
@@ -6,11 +6,13 @@ import { EmptyState } from '../../../components/ui/EmptyState.jsx';
 import { SkeletonLine } from '../../../components/ui/Skeletons.jsx';
 import { ChannelIcon, getChannelClass } from '../../../components/ui/ChannelIcon.jsx';
 import { deriveConversationPresentationState } from '../utils/chatTimelineHelpers.js';
-import { CONVERSATION_AI_STAGE_CHIP, conversationListTags, conversationStageChip } from '../utils/conversationListTags.js';
+import { CONVERSATION_AI_STAGE_CHIP, conversationListTags, conversationStageChip, findConversationCard } from '../utils/conversationListTags.js';
 import { findKanbanColumn } from '../../../services/kanban/stageResolution.js';
 import { formatConversationPreview } from '../../../utils/audioUtils.js';
 import { windowItems, CONVERSATIONS_PAGE } from '../../../utils/renderWindow.js';
-export function ConversationSidebar({
+
+// Com memo, digitar no compositor não redesenha a lista. Os callbacks recebidos precisam ser estáveis.
+export const ConversationSidebar = memo(function ConversationSidebar({
   activeCount = 0, activeTab, agentsList, allowedChannels, availableStages, channelCounts, channelFilter,
   closedCount, commercialCount = 0, filteredConversations, followUpCount, isSecondaryFilterActive, kanbanColumns,
   kanbanCardsByConversationKey,
@@ -426,11 +428,7 @@ export function ConversationSidebar({
         ) : (
           <>
             {visibleConversations.map((conversation) => {
-              const matchingCard = kanbanCardsByConversationKey?.get(conversation.canonicalKey)
-                || (conversation.normalizedExternalId && kanbanCardsByConversationKey?.get(conversation.normalizedExternalId))
-                || (conversation.externalConversationId && kanbanCardsByConversationKey?.get(conversation.externalConversationId))
-                || kanbanCardsByConversationKey?.get(conversation.id)
-                || null;
+              const matchingCard = findConversationCard(kanbanCardsByConversationKey, conversation);
               const conversationStageLabel = getStageLabel(conversation.stage || conversation.salesStageKey, { kanbanColumns, tenantSettings, tenantSlug });
               const presentation = deriveConversationPresentationState(conversation, {
                 matchingCard,
@@ -590,6 +588,5 @@ export function ConversationSidebar({
         )}
       </div>
     </aside>
-
   );
-}
+});

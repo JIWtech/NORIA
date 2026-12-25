@@ -19,6 +19,16 @@ export function indexKanbanCards(kanbanColumns) {
   return map;
 }
 
+// Card da conversa no índice acima, da chave mais específica para a mais geral.
+export function findConversationCard(cardsByKey, conversation) {
+  if (!cardsByKey || !conversation) return null;
+  for (const key of [conversation.canonicalKey, conversation.normalizedExternalId, conversation.externalConversationId, conversation.id]) {
+    const card = key && cardsByKey.get(key);
+    if (card) return card;
+  }
+  return null;
+}
+
 // Selos da conversa: a etapa é a coluna do Kanban do tenant (a do card ou, sem card, a do estágio);
 // o dono só aparece quando acrescenta informação ao papel da coluna (owner_role, no banco).
 export function conversationListTags(presentation, matchingCard, stageColumn = null) {

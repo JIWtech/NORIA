@@ -33,15 +33,14 @@ function countHooksInFile(filePath, plugins = []) {
   return { code, ast, stateCount, refCount, effectCount, effects };
 }
 
-test('6B.32 integridade do roteamento visual e ciclo de vida das 7 páginas em App.jsx', () => {
+test('6B.32 integridade do roteamento visual e ciclo de vida das páginas em App.jsx', () => {
   assert.ok(fs.existsSync(appPath), 'App.jsx deve existir');
   const appCode = fs.readFileSync(appPath, 'utf8');
 
-  // As 7 páginas são montadas com condições estritas de active
+  // As páginas são montadas com condições estritas de active
   assert.match(appCode, /\{active === 'dashboard' && \(\s*<Dashboard/);
   assert.match(appCode, /\{active === 'conversas' && \(\s*<Conversations/);
   assert.match(appCode, /\{active === 'kanban' && \(\s*<Kanban/);
-  assert.match(appCode, /\{active === 'funil' && <Funnel/);
   assert.match(appCode, /\{active === 'disparos' && \(\s*<Broadcasts/);
   assert.match(appCode, /\{active === 'agendamentos' && \(\s*<Appointments/);
   assert.match(appCode, /\{active === 'configuracoes' && \(\s*<SettingsPage/);

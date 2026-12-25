@@ -57,5 +57,4 @@ test('6B.20 agregacoes mantem vazio, leituras e resultado de evento sem mutar fa
   assert.equal(loaded.source, 'supabase');
   assert.equal(loaded.conversations.length, 1);
   assert.equal(loaded.kanbanColumns.flatMap((column) => column.cards).length, 1);
-  assert.equal(loaded.funnelStages.length, 5);
 });

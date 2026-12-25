@@ -106,7 +106,6 @@ test('REGRESSAO: todos os modulos UI e features modularizados possuem zero refer
     'features/appointments/components/Appointments.jsx',
     'features/settings/components/SettingsPage.jsx',
     'features/kanban/hooks/useKanbanScroll.js',
-    'features/kanban/components/Funnel.jsx',
     'features/kanban/components/Kanban.jsx',
   ];
 

@@ -1,4 +1,6 @@
 import { asObject } from '../../utils/asObject.js';
+import { formatInZone } from '../../utils/dateFormatting.js';
+import { formatBrl } from '../../utils/formatCurrency.js';
 import { isOutcomeTrackingEnabled } from './appointmentOutcome.js';
 import { appointmentServicesLabel, normalizeSearchText } from './appointmentAgenda.js';
 
@@ -69,20 +71,8 @@ export function noShowDeposit(appointment, catalog = []) {
   return { cents, from, missing };
 }
 
-export function formatBrl(cents) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-
 export function renderNoShowMessage(template, values) {
   return String(template || '').replace(/\{(nome|servicos|data|hora|valor_sinal|pix_key|pix_holder)\}/g, (_, key) => values[key] ?? '');
-}
-
-function formatInZone(epoch, timeZone, options) {
-  try {
-    return new Intl.DateTimeFormat('pt-BR', timeZone ? { ...options, timeZone } : options).format(new Date(epoch));
-  } catch {
-    return new Intl.DateTimeFormat('pt-BR', options).format(new Date(epoch));
-  }
 }
 
 export function buildNoShowPreview(appointment, { catalog = [], tenantSettings } = {}) {

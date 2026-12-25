@@ -95,9 +95,10 @@ test('6B.34 tenantStorage: getInitialTenantSlug, persistTenantSlug e hasSupabase
   assert.equal(getInitialTenantSlug('custom-fallback'), 'custom-fallback');
 });
 
-test('6B.34 dataService.js preserva rigorosamente todos os 106 exports públicos após modularização', () => {
+test('6B.34 dataService.js preserva rigorosamente todos os 95 exports públicos após modularização', () => {
+  // 95 desde 25/12/2026: saíram o Funil e dez nomes que ninguém importava pela fachada.
   const exportsList = Object.keys(dataService).sort();
-  assert.equal(exportsList.length, 106, 'dataService deve preservar exatamente 106 exports públicos');
+  assert.equal(exportsList.length, 95, 'dataService deve preservar exatamente 95 exports públicos');
 
   // Verificação explícita dos símbolos delegados nesta etapa
   assert.ok(exportsList.includes('markConversationRead'));

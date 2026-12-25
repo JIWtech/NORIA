@@ -158,17 +158,6 @@
     grid-row: 1;
   }
 
-  .funnel-row em {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-  }
-
-  .funnel-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
   .form-row-two {
     grid-template-columns: 1fr;
   }

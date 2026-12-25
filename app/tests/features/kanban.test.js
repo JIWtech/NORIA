@@ -68,6 +68,17 @@ test('App.jsx consome Kanban exclusivamente do modulo modularizado', () => {
   );
 });
 
+test('nada anula o memo do cartão: hora e callbacks não mudam a cada render', () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+  // Uma hora nova por render refazia todas as colunas e redesenhava todos os cartões.
+  assert.match(read('features/appointments/utils/useAppointmentClock.js'), /return now;/);
+  const usage = read('app/App.jsx').match(/<Kanban\b[\s\S]*?\/>/)[0];
+  assert.match(usage, /onChanged=\{refreshFromKanban\}/);
+  assert.doesNotMatch(usage, /(?:onChanged|onOpenChat|onOpenAppointment|onFinishConversation)=\{(?:refreshData|\()/);
+  assert.match(read('app/App.jsx'), /const refreshFromKanban = useStableCallback\(refreshData\);/);
+  assert.match(read('app/hooks/useKanbanMutations.js'), /handleFinishConversationFromKanban: useStableCallback\(/);
+});
+
 test('formatConversationPreview consumido pelo Kanban produz previews consistentes nos cards', () => {
   // Testa cenários reais de preview de cards no Kanban
   assert.equal(formatConversationPreview('Olá, gostaria de agendar uma consulta'), 'Olá, gostaria de agendar uma consulta');

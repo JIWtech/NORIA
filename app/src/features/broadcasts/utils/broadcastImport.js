@@ -1,4 +1,3 @@
-import readXlsxFile from 'read-excel-file/browser';
 import { normalizeExternalConversationId } from '../../../services/identity/conversationIdentity.js';
 
 export const SUPPORTED_CONTACT_FORMATS = '.csv, .tsv, .txt, .json, .vcf, .html, .xlsx, .xlsm, .ods';
@@ -16,7 +15,11 @@ export async function parseContactFile(file) {
   if (ext === 'xls') {
     throw new Error('Arquivo .xls (formato antigo) não é suportado. Salve como .xlsx ou .csv e tente de novo.');
   }
-  if (['xlsx', 'xlsm'].includes(ext)) return rowsToObjects(await readXlsxFile(file));
+  if (['xlsx', 'xlsm'].includes(ext)) {
+    // O leitor de Excel só é baixado quando alguém importa uma planilha.
+    const { default: readXlsxFile } = await import('read-excel-file/browser');
+    return rowsToObjects(await readXlsxFile(file));
+  }
   if (ext === 'ods') return rowsToObjects(await readOdsRows(file));
   if (ext === 'json') return parseJsonContacts(await readText(file));
   if (['vcf', 'vcard'].includes(ext)) return parseVCardContacts(await readText(file));

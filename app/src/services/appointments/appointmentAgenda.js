@@ -1,4 +1,5 @@
 import { asObject } from '../../utils/asObject.js';
+import { formatInZone } from '../../utils/dateFormatting.js';
 import { isAwaitingAppointmentOutcome } from './appointmentOutcome.js';
 
 // Organização da tela de Agendamentos, igual para todos os tenants. Recebe agendamentos já mapeados
@@ -25,12 +26,7 @@ export function matchesAppointmentSearch(appointment, query) {
 }
 
 function dayKey(epoch, timeZone) {
-  const options = { year: 'numeric', month: '2-digit', day: '2-digit' };
-  try {
-    return new Intl.DateTimeFormat('en-CA', timeZone ? { ...options, timeZone } : options).format(new Date(epoch));
-  } catch {
-    return new Intl.DateTimeFormat('en-CA', options).format(new Date(epoch));
-  }
+  return formatInZone(epoch, timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }, 'en-CA');
 }
 
 function startsAtEpoch(appointment) {
@@ -64,14 +60,6 @@ export function appointmentSections(appointments = [], { now = Date.now(), timeZ
   });
 }
 
-function formatPart(epoch, timeZone, options) {
-  try {
-    return new Intl.DateTimeFormat('pt-BR', timeZone ? { ...options, timeZone } : options).format(new Date(epoch));
-  } catch {
-    return new Intl.DateTimeFormat('pt-BR', options).format(new Date(epoch));
-  }
-}
-
 export function appointmentServicesLabel(appointment) {
   const metadata = asObject(appointment?.raw?.metadata);
   const services = (Array.isArray(metadata.services) ? metadata.services : [])
@@ -87,9 +75,9 @@ export function appointmentAgendaItem(appointment, { timeZone } = {}) {
     id: appointment?.id,
     client: String(appointment?.contactName || '').trim() || 'Sem nome',
     services: appointmentServicesLabel(appointment),
-    weekday: start === null ? '' : formatPart(start, timeZone, { weekday: 'long' }),
-    date: start === null ? 'Sem data' : formatPart(start, timeZone, { day: '2-digit', month: '2-digit', year: 'numeric' }),
-    time: start === null ? '' : formatPart(start, timeZone, { hour: '2-digit', minute: '2-digit' }),
+    weekday: start === null ? '' : formatInZone(start, timeZone, { weekday: 'long' }),
+    date: start === null ? 'Sem data' : formatInZone(start, timeZone, { day: '2-digit', month: '2-digit', year: 'numeric' }),
+    time: start === null ? '' : formatInZone(start, timeZone, { hour: '2-digit', minute: '2-digit' }),
     professional: String(metadata.professional || '').trim(),
     firstVisit: metadata.first_visit ? String(metadata.first_visit) : '',
     status: String(appointment?.status || ''),

@@ -115,7 +115,9 @@ export function Kanban({
   const [kanbanActionStatus, setKanbanActionStatus] = useState('');
   // Recurso por tenant (settings.appointment_outcome_tracking): os demais clientes não veem nada novo.
   const outcomeTracking = isOutcomeTrackingEnabled(tenantSettings);
-  const appointmentNow = useAppointmentClock(outcomeTracking);
+  const appointmentNow = useAppointmentClock();
+  // Só a coluna "Aguardando desfecho" depende da hora; sem ela, o minuto que passa não refaz as colunas.
+  const outcomeColumnNow = outcomeTracking ? appointmentNow : null;
   const depositIndex = useDepositRequired(outcomeTracking ? tenantSlug : '', kanbanColumns);
   const [draggingCardId, setDraggingCardId] = useState(null);
   const [dragOverColumnId, setDragOverColumnId] = useState(null);
@@ -354,7 +356,7 @@ export function Kanban({
 
   const filteredColumns = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    const displayColumns = outcomeTracking ? withAppointmentOutcomeColumn(orderedColumns, appointmentNow) : orderedColumns;
+    const displayColumns = outcomeColumnNow === null ? orderedColumns : withAppointmentOutcomeColumn(orderedColumns, outcomeColumnNow);
     return displayColumns.map((col) => {
       const cards = (col?.cards || []).filter((card) => {
         const ownerStr = String(card?.owner || '');
@@ -383,7 +385,7 @@ export function Kanban({
       });
       return { ...col, cards };
     });
-  }, [orderedColumns, agentFilter, channelFilter, searchQuery, focusedCardId, outcomeTracking, appointmentNow]);
+  }, [orderedColumns, agentFilter, channelFilter, searchQuery, focusedCardId, outcomeColumnNow]);
 
   useEffect(() => {
     if (!focusedCardId || !ready) return;

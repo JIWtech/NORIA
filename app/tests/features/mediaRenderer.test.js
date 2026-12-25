@@ -93,9 +93,10 @@ test('mídias armazenadas e tela móvel mantêm limites seguros sem afetar o pla
   assert.match(styles, /@media \(max-width: 600px\)/);
 });
 
-test('MediaAttachment: modularizado e consumido em Conversations.jsx', () => {
+test('MediaAttachment: modularizado e consumido em ConversationTimeline.jsx', () => {
+  const timelineSource = readFileSync(new URL('../../src/features/conversations/components/ConversationTimeline.jsx', import.meta.url), 'utf8');
   assert.match(mediaAttachmentSource, /export function MediaAttachment\(/);
-  assert.match(conversationsSource, /import\s+\{\s*MediaAttachment\s*\}\s+from\s+['"]\.\/MediaAttachment(?:\.jsx)?['"]/);
+  assert.match(timelineSource, /import\s+\{\s*MediaAttachment\s*\}\s+from\s+['"]\.\/MediaAttachment(?:\.jsx)?['"]/);
   assert.doesNotMatch(conversationsSource, /function MediaAttachment\(/);
 });
 

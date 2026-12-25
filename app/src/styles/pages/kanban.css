@@ -61,11 +61,6 @@
   }
 }
 
-.funnel-list {
-  display: grid;
-  gap: 14px;
-}
-
 .funnel-row {
   display: grid;
   grid-template-columns: 210px 1fr 54px;
@@ -73,39 +68,8 @@
   gap: 14px;
 }
 
-.funnel-row strong {
-  color: var(--text);
-}
-
-.funnel-row strong,
 .funnel-row span {
   display: block;
-}
-
-.funnel-row em {
-  color: var(--brand);
-  font-style: normal;
-  font-weight: 600;
-  text-align: right;
-}
-
-.task {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  align-items: start;
-  gap: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  border-radius: 8px;
-  padding: 11px 14px;
-}
-
-.task strong {
-  color: var(--text);
-}
-
-.task svg {
-  color: var(--brand);
 }
 
 .channel-card {

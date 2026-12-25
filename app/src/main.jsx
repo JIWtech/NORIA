@@ -48,6 +48,18 @@ import './styles/components/stage-tones.css';
 import './styles/components/appointment-outcome.css';
 import './landing.css';
 
+// Aba aberta desde antes de uma publicação: o arquivo antigo da tela já não existe. Recarrega uma vez para buscar o novo.
+window.addEventListener('vite:preloadError', () => {
+  const key = 'noria:chunk-reload-at';
+  try {
+    if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return;
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    return; // Sem sessionStorage não há como evitar recarga em laço: fica a tela de erro com o botão.
+  }
+  window.location.reload();
+});
+
 const root = createRoot(document.getElementById('root'));
 if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   && window.location.pathname === '/__local/notificacoes') {
