@@ -2,32 +2,14 @@
 
 Banco compartilhado multi-tenant para os primeiros clientes da Mag.IA.
 
-## Ordem de execucao
+## Migrações
 
-Execute no SQL Editor do Supabase, nesta ordem:
+- [`migrations/`](migrations/): o que já foi aplicado. O [histórico](migrations/HISTORICO.md) compara cada arquivo com o que está registrado na produção.
+- [`migrations_pending_review/`](migrations_pending_review/README.md): propostas ainda não aplicadas e todos os rollbacks.
+- `seeds/`: dados iniciais de clientes antigos.
 
-```text
-migrations/001_core_multi_tenant.sql
-migrations/002_production_hardening.sql
-migrations/003_channel_events.sql
-migrations/004_ai_usage_channel_events.sql
-migrations/005_tenant_service_catalog.sql
-migrations/006_frontend_read_policies_jiw.sql
-migrations/007_realtime_manual_replies.sql
-migrations/008_auth_multi_tenant_policies.sql
-migrations/009_team_agents.sql
-migrations/010_broadcasts_and_appointments.sql
-migrations/011_ai_knowledge_pgvector.sql
-migrations/012_standard_kanban_four_columns.sql
-migrations/013_security_schema_alignment.sql
-migrations/015_align_tenant_member_roles.sql
-seeds/jiw_seed.sql
-seeds/jiw_service_catalog_seed.sql
-```
-
-Observacao: a migration `006_frontend_read_policies_jiw.sql` e legado do piloto.
-A `013_security_schema_alignment.sql` remove essas policies abertas e deixa o
-acesso preso a `tenant_members`.
+Os arquivos daqui não recriam o banco do zero: há migrações registradas só na produção. Não rode arquivos em lote, e aplique
+em produção só com autorização do responsável.
 
 ## Modelo
 

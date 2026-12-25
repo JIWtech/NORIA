@@ -14,9 +14,10 @@ const rollback = fs.readFileSync(path.join(root, base + '_rollback.sql'), 'utf8'
 const archived = [...apply.matchAll(/\('([0-9a-f-]{36})'::uuid, array\[([^\]]+)\]\)/g)]
   .map(([, tenant, keys]) => ({ tenant, keys: [...keys.matchAll(/'([^']+)'/g)].map(match => match[1]) }));
 const kept = {
-  'a2defb01-44f8-4eb4-ac28-2b420c995a4c': ['arte_bronze_v392_rollback'],
-  '76aff8a0-0466-42b9-a80d-db186ff3d8bd': ['system_prompt_v21_backup', 'salon_v22_rollback', 'ic_salon_modelo_rollback'],
-  'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3': ['system_prompt_v26_backup', 'rharo_v27_rollback'],
+  'a2defb01-44f8-4eb4-ac28-2b420c995a4c': ['prompt_rollback'],
+  '76aff8a0-0466-42b9-a80d-db186ff3d8bd': ['prompt_rollback', 'ic_salon_modelo_rollback'],
+  'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3': ['prompt_rollback'],
+  '1dc637b1-2f4f-4bd0-a88b-5ccd516dcf74': ['prompt_rollback'],
 };
 const other = '00000000-0000-0000-0000-000000000001';
 
@@ -44,7 +45,7 @@ test('as cópias saem da configuração, vão inteiras para audit_logs e o rollb
     await db.exec(apply);
     const after = await settingsOf(db);
     const logs = (await db.query("select tenant_id, payload from audit_logs where action = 'prompt_backups_archived_20261224'")).rows;
-    assert.equal(logs.length, 3);
+    assert.equal(logs.length, archived.length);
     for (const { tenant, keys } of archived) {
       assert.deepEqual(Object.keys(after[tenant]).sort(), ['ai_model', 'system_prompt', ...kept[tenant]].sort());
       assert.deepEqual(logs.find(row => row.tenant_id === tenant).payload, Object.fromEntries(keys.map(key => [key, before[tenant][key]])));

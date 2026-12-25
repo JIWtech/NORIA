@@ -3,7 +3,8 @@
 --
 -- Motivo: toda leitura da configuração (motor, roteador e painel) traz também essas cópias, que nenhum código lê. Em 24/12/2026
 -- elas eram 89% da configuração da Arte Bronze, 88% da I&C e 81% do Rharo.
--- Fica na configuração a cópia mais recente de cada tenant. Um rollback mais antigo exige antes o rollback deste arquivo.
+-- Fica na configuração só a cópia mais recente de cada tenant (prompt_rollback). Um rollback mais antigo exige antes o rollback
+-- deste arquivo. ic_salon_modelo_rollback guarda o modelo da IA, não prompt, e também fica. Lista conferida no banco em 25/12/2026.
 -- Não muda prompt, regra, horário nem preço. Sem mudança de schema.
 begin;
 
@@ -18,15 +19,17 @@ begin
         'arte_bronze_v25_rollback', 'arte_bronze_v26_rollback', 'arte_bronze_v27_rollback', 'arte_bronze_v28_rollback',
         'arte_bronze_v3_rollback', 'arte_bronze_v31_rollback', 'arte_bronze_v32_rollback', 'arte_bronze_v321_rollback',
         'arte_bronze_v33_rollback', 'arte_bronze_v34_rollback', 'arte_bronze_v35_rollback', 'arte_bronze_v36_rollback',
-        'arte_bronze_v37_rollback', 'arte_bronze_v38_rollback', 'arte_bronze_v39_rollback', 'arte_bronze_vaga_rollback']),
+        'arte_bronze_v37_rollback', 'arte_bronze_v38_rollback', 'arte_bronze_v39_rollback', 'arte_bronze_v392_rollback',
+        'arte_bronze_vaga_rollback']),
       ('76aff8a0-0466-42b9-a80d-db186ff3d8bd'::uuid, array[
-        'salon_v17_rollback', 'salon_v19_rollback', 'salon_v21_rollback', 'system_prompt_v11_backup', 'system_prompt_v12_backup',
-        'system_prompt_v13_backup', 'system_prompt_v14_backup', 'system_prompt_v15_backup', 'system_prompt_v16_backup',
-        'system_prompt_v18_backup', 'system_prompt_v19_backup']),
+        'salon_v17_rollback', 'salon_v19_rollback', 'salon_v21_rollback', 'salon_v22_rollback', 'system_prompt_v11_backup',
+        'system_prompt_v12_backup', 'system_prompt_v13_backup', 'system_prompt_v14_backup', 'system_prompt_v15_backup',
+        'system_prompt_v16_backup', 'system_prompt_v18_backup', 'system_prompt_v19_backup', 'system_prompt_v21_backup']),
       ('b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3'::uuid, array[
         'rharo_v20_rollback', 'rharo_v23_rollback', 'rharo_v24_rollback', 'rharo_v25_rollback', 'rharo_v26_rollback',
-        'system_prompt_v18_backup', 'system_prompt_v19_backup', 'system_prompt_v20_backup', 'system_prompt_v23_backup',
-        'system_prompt_v24_backup', 'system_prompt_v25_backup'])
+        'rharo_v27_rollback', 'system_prompt_v18_backup', 'system_prompt_v19_backup', 'system_prompt_v20_backup',
+        'system_prompt_v23_backup', 'system_prompt_v24_backup', 'system_prompt_v25_backup', 'system_prompt_v26_backup']),
+      ('1dc637b1-2f4f-4bd0-a88b-5ccd516dcf74'::uuid, array['system_prompt_v2_backup'])
     ) as v(tenant_id, chaves)
   loop
     select settings into v_settings from public.tenant_settings where tenant_id = item.tenant_id for update;

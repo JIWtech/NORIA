@@ -1,6 +1,6 @@
 # Inventário de `migrations_pending_review`
 
-Leitura local em 21/11/2026. Este índice descreve os 59 arquivos encontrados na pasta (57 SQL, um documento de referência e este README), sem mover ou executar nada. “Aplicada” significa que há registro documental local de evidência de produção, não uma verificação ao vivo nesta rodada. Status sem evidência específica ficam como **a confirmar**. A pasta contém SQL de schema, alterações de dados/configuração de tenants, rollbacks e propostas; o nome da pasta não determina o estado remoto.
+Leitura local em 21/11/2026, com as propostas de 24 e 25/12/2026 no começo da tabela. Os arquivos que entraram na pasta entre essas datas são rollbacks de migrações já aplicadas, identificados pelo nome. “Aplicada” significa que há registro documental local de evidência de produção, não uma verificação ao vivo nesta rodada. Status sem evidência específica ficam como **a confirmar**. A pasta contém SQL de schema, alterações de dados/configuração de tenants, rollbacks e propostas; o nome da pasta não determina o estado remoto.
 
 ## Evidência e uso
 
@@ -21,6 +21,8 @@ Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por rev
 |---|---|---|---|
 | `permissoes_politicas_e_indices.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Tira acesso de `anon`, restringe `tenants`, `users` e `tenant_settings`, remove políticas e índices repetidos. | `scripts/test_banco_permissoes_e_contatos.cjs` |
 | `unir_contatos_repetidos.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Une cadastros com o mesmo WhatsApp e cria índice único, sem a Gênesis. Só depois de publicar o roteador. | `scripts/test_banco_permissoes_e_contatos.cjs` |
+| `indices_de_mensagens.sql` (+ `_rollback`) | Proposta de 25/12/2026, não aplicada | Busca de mensagem pelo id do WhatsApp direto no índice (hoje a consulta mais cara do banco) e remoção de um índice de 12 MB sem uso. | `scripts/test_indices_de_mensagens_sql.cjs` |
+| `arquivar_copias_antigas_de_prompt.sql` (+ `_rollback`) | Proposta de 24/12/2026, revista em 25/12, não aplicada | Deixa em `settings` só a cópia mais recente do prompt de cada cliente. | `scripts/test_prompt_backups_archive_sql.cjs` |
 | `arquivar_tabelas_sem_uso.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Move 12 tabelas vazias para o schema `arquivo`, sem apagar. | `scripts/test_banco_permissoes_e_contatos.cjs` |
 | `030_appointment_outcomes_no_show_rollback.sql` | Rollback | Reverte funções/índice da migração 030; a própria anotação do arquivo descreve o rollback. | Nenhuma referência direta localizada. |
 | `031_appointment_requests_rollback.sql` | Rollback | Reverte funções/índice de 031; exige verificar pedidos pendentes e settings antes. | Nenhuma referência direta localizada. |
