@@ -367,7 +367,7 @@ Transferências legítimas ([`simulador/cenarios_transferencia.json`](simulador/
 
 **Rollback (só sobre a v3.9.1):** [`09_vaga_sem_transferir_rollback.sql`](09_vaga_sem_transferir_rollback.sql) restaura prompt e revisão guardados em `arte_bronze_vaga_rollback`.
 
-**Prompt no ar:** [`prompts/system_prompt_v3_9_2.txt`](prompts/system_prompt_v3_9_2.txt) é a cópia do prompt da produção em 24/12/2026 (revisão `arte_bronze_recepcao_v3_9_2_sinal_e_duracao`, MD5 `ce2d849a355c9eaf31dc11cb7a9a50f6`, com a frase de fim de ano do `24`). A versão enxuta [`prompts/system_prompt_v4_0.txt`](prompts/system_prompt_v4_0.txt) está testada e **não aplicada**: `node scripts/prompt_sql.cjs arte_bronze` monta o SQL e `--desfazer` monta a volta. O repositório tem as migrações até a v3.5 (`11` a `22`) e a v3.9.1 (`09`); a v3.7, a v3.8, a v3.9 e a v3.9.2 foram aplicadas sem arquivo SQL no Git.
+**Prompt no ar:** [`prompts/system_prompt_v4_0.txt`](prompts/system_prompt_v4_0.txt) está no ar desde 24/12/2026 às 22h25 (revisão `arte_bronze_recepcao_v4_0_enxuto`, MD5 `3d82d15aae202f560afd6d8ceb704800`). O anterior é o [`prompts/system_prompt_v3_9_2.txt`](prompts/system_prompt_v3_9_2.txt) (MD5 `ce2d849a355c9eaf31dc11cb7a9a50f6`); `node scripts/prompt_sql.cjs arte_bronze --desfazer` monta o SQL da volta. O repositório tem as migrações até a v3.5 (`11` a `22`) e a v3.9.1 (`09`); a v3.7, a v3.8, a v3.9 e a v3.9.2 foram aplicadas sem arquivo SQL no Git.
 
 ## Decisões e pontos em aberto
 

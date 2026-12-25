@@ -4,7 +4,7 @@ Levantamento só de leitura no banco de produção, mais testes locais. Nada foi
 
 ## Andamento (24/12, noite)
 
-Tudo abaixo está só no `dev` local. Nada foi aplicado no banco, publicado no n8n ou enviado ao GitHub.
+Os quatro prompts novos estão em produção desde 24/12 às 22h25. O resto abaixo está só no `dev` local: nada publicado no n8n nem enviado ao GitHub.
 
 | # | Situação |
 | --- | --- |
@@ -19,7 +19,9 @@ Tudo abaixo está só no `dev` local. Nada foi aplicado no banco, publicado no n
 
 ### Prompts de 7 a 8 mil caracteres
 
-Saiu dos prompts o que era repetido entre seções e o que o motor já instrui (cumprimento da hora, data de hoje, formato das tags, uma pergunta por vez). As regras de negócio ficaram. Nada foi aplicado em produção.
+Saiu dos prompts o que era repetido entre seções e o que o motor já instrui (cumprimento da hora, data de hoje, formato das tags, uma pergunta por vez). As regras de negócio ficaram.
+
+Aplicados em produção em 24/12/2026 às 22h25, com autorização do João, e conferidos por MD5 no banco. O texto anterior de cada um está em `settings.prompt_rollback` e em arquivo: Arte Bronze `system_prompt_v3_9_2.txt`, I&C `system_prompt_v22.txt`, Joyería `system_prompt_no_ar_2026-12-24.txt` e Rharo `system_prompt_v27.txt`. Nenhuma conversa real tinha passado pelos textos novos no momento da troca.
 
 | Cliente | No ar | Novo | Arquivo |
 | --- | --- | --- | --- |
