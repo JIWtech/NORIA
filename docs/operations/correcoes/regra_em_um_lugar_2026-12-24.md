@@ -83,6 +83,33 @@ Gemini real, motor novo, no máximo 3 mensagens por problema:
 - **Ficou para depois:** cerca de 2.970 linhas de CSS que parecem sem uso (estimativa; exige conferir tela por tela).
 - **Diagnósticos antigos:** com autorização do João, saíram os 21 arquivos versionados de `scratch/` e 5 scripts manuais de `scripts/` (`dry_run_*`, `reconcile_pending_whatsapp_media_dry_run.sql` e `cache_catalog_media.cjs`). Continuam no histórico do Git.
 
+### Terceira rodada: prompts no ar × motores × banco (24/12)
+
+Tamanho do prompt no ar, em caracteres: Gênesis 19.169; Arte Bronze 13.501; Rharo 12.746; I&C 9.372; Joyería 9.131; NB Bronze 7.533; Royal 4.135; NORIA 2.101. O motor soma as próprias regras e o catálogo a cada chamada (cerca de 16 mil na Arte Bronze e na I&C).
+
+**Corrigido na fonte, falta publicar**
+
+- **NB Bronze:** os cuidados depois do Bronze a Jato e o preparo do Bronze de Sol estavam cadastrados, mas não chegavam à IA. Agora vão como fato, só para o serviço perguntado.
+
+**Propostas prontas, não aplicadas** (todas com rollback e testadas em banco de memória; os textos não foram validados com o Gemini)
+
+- **Joyería, prompt** (`proposta_prompt_sem_conflito_motor.sql`): em troca e reclamação o prompt mandava perguntar, mas a extensão passa para a equipe na hora; e a IA oferecia ver uma agenda que não enxerga. Aplicar depois de `proposta_horario.sql`, que confere o prompt atual.
+- **Joyería, follow-up** (`proposta_follow_up_numeracao.sql`, ampliada para os três passos): saem numeração e "mais escolhidas pelos casais".
+- **NORIA** (`clients/noria/02_proposta_prompt_catalogo_e_equipe.sql`): o prompt passa a aceitar o catálogo, e o pedido de atendente fica em um lugar só.
+- **Cópias antigas de prompt** (`supabase/migrations_pending_review/arquivar_copias_antigas_de_prompt.sql`): são 89% da configuração da Arte Bronze, 88% da I&C e 81% do Rharo. Não chegam ao Gemini. Vão para `audit_logs`, e a mais recente de cada um fica. Um rollback antigo de prompt exige desfazer o arquivamento antes.
+
+**Repetições mantidas:** a Arte Bronze repete no prompt a regra da vaga, a montagem do biquíni e o vídeo do Combo. A versão enxuta (26) foi reprovada no Gemini; cortar um trecho por vez, com teste.
+
+**Depende de resposta do responsável**
+
+- NB Bronze: o texto de regras aceita cartão presencial, mas o cadastro só tem Pix, link de cartão e dinheiro presencial. Segunda 17h30 e sexta 17h, com 90 minutos, passam das 18h.
+- I&C: Carnaval (09/02/2027) e Sexta-feira Santa (26/03/2027) não estão no cadastro. Definir antes da proposta 34.
+- NORIA: falta o horário real da equipe; hoje consta sempre aberto.
+
+**Rharo (só teste):** aplicar a proposta 04 antes de publicar o motor, que passa a usar a coluna de horário, hoje copiada da I&C.
+
+**Validação:** release com 1.557 aprovados, 0 falhas e 11 pulados. Sem chamada ao Gemini, publicação ou escrita no banco.
+
 ## 6. Publicação (só com autorização explícita)
 
 1. Salões (Arte Bronze, I&C, Rharo): nó `CORE | Motor conversacional`. Leva junto a chave do Gemini por cliente, pendente em [publicacao_correcoes_ia_2026-12-21.md](../publicacao_correcoes_ia_2026-12-21.md).
