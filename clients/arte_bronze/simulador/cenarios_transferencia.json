@@ -9,6 +9,9 @@
     ],
     "turnos": ["Tata falou com ela"]
   },
+  "so_emojis": [
+    ["😍", "🙏🏽"]
+  ],
   "chama_tata_e_pergunta": [
     "Oi Tata, a 360 demora quanto tempo?"
   ],

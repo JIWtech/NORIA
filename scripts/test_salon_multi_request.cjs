@@ -612,7 +612,10 @@ test('expediente fechado: a instrução do aviso ao encaminhar é o padrão e s�
   for (const extra of [{}, { handoff_closed_hours_notice: true }, { handoff_closed_hours_notice: null }]) {
     assert.match(await prompt(extra), /Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente\. Nunca sugira que responderá agora/);
   }
-  assert.doesNotMatch(await prompt({ handoff_closed_hours_notice: false }), /Ao encaminhar para humano com expediente fechado|Nunca sugira que responderá agora/);
+  // 25/12/2026: sem o aviso, o estado do expediente também não vai. Com ele, a IA respondeu "a equipe ainda não abriu" a dois emojis.
+  assert.match(await prompt({}), /Expediente da equipe: FECHADO/);
+  assert.doesNotMatch(await prompt({ handoff_closed_hours_notice: false }),
+    /Ao encaminhar para humano com expediente fechado|Nunca sugira que responderá agora|Expediente da equipe|Próxima abertura confirmada/);
 });
 
 // 24/12/2026: horário é fato do cadastro. Sem esta linha o prompt do tenant repetia o horário e divergia dele.

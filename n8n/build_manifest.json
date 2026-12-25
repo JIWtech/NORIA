@@ -68,7 +68,7 @@
     "n8n/sources/nubia_extension.js": "4ff5825601179e83563a1b55912194dc2bb21d2cec28029acb260b6952b4b7c8",
     "n8n/sources/noria_extension.js": "6eb51daca29a015291185436ea98268a6453c2e91dc4fb3ff22d1496ebf90af3",
     "n8n/sources/joyeria_extension.js": "5e24131f499d74281a2a9410323dd429c7a7db130ac334d492ee7240f1007f9a",
-    "n8n/sources/salon/salon_engine.js": "457afe25e0226f6a91675d2db28e425f18f68a9ca003264ac02d6fbcb25ba76c",
+    "n8n/sources/salon/salon_engine.js": "9e1899ad5ebf20f61817aada404a2b20e8e211b42e98b8d3cffb9a5d949f024b",
     "n8n/sources/salon/tenant_profiles.cjs": "9bdb86cf22d85a7022627fc499ba86d66325836f71e8429e77bb8b338a82e422",
     "n8n/sources/salon/conversation_adapter.cjs": "fd9287b700bd39a339eefb6137ad90b5e18450bc18d02ff9482082f4404a488b",
     "n8n/sources/salon/conversation_route.cjs": "e14bd831aa764a8356ccacf7b8a7c2432512b4074e57b6e9468075aaf2d068ed",

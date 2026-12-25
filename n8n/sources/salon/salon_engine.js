@@ -2501,9 +2501,12 @@ async function callGemini(context, fallback, history, catalog, appointments, rep
       : knownClient === false
         ? '- Esta é a primeira resposta da conversa e a pessoa ainda não é cliente: abra como as instruções do salão pedem para a primeira resposta de quem ainda não é cliente, mesmo quando a pessoa já trouxer um assunto.'
         : '- Esta é a primeira resposta da conversa: abra como as instruções do salão pedem para a primeira resposta, mesmo quando a pessoa já trouxer um assunto.';
-  // Mesma chave de sessionHandoffMessage: só o false explícito do tenant desliga o aviso.
-  const closedHoursRule = settings.handoff_closed_hours_notice === false ? ''
-    : '\n- Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente. Nunca sugira que responderá agora. Sem horário configurado, não prometa disponibilidade imediata.';
+  // Mesma chave de sessionHandoffMessage: só o false explícito do tenant desliga o aviso. Sem ele, o estado do expediente
+  // também não vai: a IA avisava "a equipe ainda não abriu" mesmo sem a regra (Arte Bronze, 25/12/2026).
+  const teamHoursLines = settings.handoff_closed_hours_notice === false ? ''
+    : `\n- Expediente da equipe: ${atendimentoHours.configured ? (atendimentoHours.is_open ? 'ABERTO' : 'FECHADO') : 'NÃO CONFIGURADO'}.`
+    + `\n- Próxima abertura confirmada: ${atendimentoHours.next_opening?.formatted || 'não disponível'}.`
+    + '\n- Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente. Nunca sugira que responderá agora. Sem horário configurado, não prometa disponibilidade imediata.';
   // Cada regra tem um dono (docs/operations/salon_alinhamento_regras_2026-12-04.md): o system_prompt tem a persona e a
   // política comercial, inclusive quando passar para a equipe; aqui fica o protocolo. settings.tone não entra: só repetia
   // a persona do prompt.
@@ -2518,9 +2521,7 @@ DATA/HORA OFICIAL
 - Horario atual: ${dateContext.currentTime}
 - Cumprimento correto agora: ${dateContext.greeting}. Sempre que a resposta tiver bom dia, boa tarde ou boa noite, use este, mesmo que a pessoa tenha usado outro.
 - Proximos dias (data ISO e dia da semana): ${dateContext.nextDays.join('; ')}.
-- Data de cada dia da semana dito sem data (proxima ocorrencia a partir de amanha; copie a data exata): ${dateContext.weekdayDates.join('; ')}. Se for o dia de hoje e o horario pedido ainda nao passou, use a data de hoje.
-- Expediente da equipe: ${atendimentoHours.configured ? (atendimentoHours.is_open ? 'ABERTO' : 'FECHADO') : 'NÃO CONFIGURADO'}.
-- Próxima abertura confirmada: ${atendimentoHours.next_opening?.formatted || 'não disponível'}.${specialDatesLine}${closedHoursRule}
+- Data de cada dia da semana dito sem data (proxima ocorrencia a partir de amanha; copie a data exata): ${dateContext.weekdayDates.join('; ')}. Se for o dia de hoje e o horario pedido ainda nao passou, use a data de hoje.${specialDatesLine}${teamHoursLines}
 - Use essas datas como referencia oficial para termos relativos.
 - Hoje e amanha ja sao datas especificas: converta para a data ISO acima, sem pedir a data novamente.
 - As mensagens da ultima entrada foram agrupadas: interprete todas como um pedido unico e responda uma unica vez, cobrindo todas as perguntas.
