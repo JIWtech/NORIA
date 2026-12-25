@@ -11,7 +11,9 @@ O tenant **Rharo** (`tenant_slug`: `rharo`, `tenant_id`: `b41d8bc8-2b94-4f1b-adf
 
 ## Prompt no ar
 
-[`prompts/system_prompt_v28.txt`](prompts/system_prompt_v28.txt) está no ar desde 24/12/2026 às 22h25 (MD5 `a6bdde2305e2a550ce707fa2751f0d04`). O anterior é o [`prompts/system_prompt_v27.txt`](prompts/system_prompt_v27.txt) (MD5 `324101cd8b6c9367c2246e3239f06011`); `node scripts/prompt_sql.cjs rharo --desfazer` monta o SQL da volta. As revisões v23 a v27 foram aplicadas sem arquivo no Git. A proposta `03` (v21) está superada: não a aplique.
+No ar desde 24/12/2026 às 22h25: v28 (MD5 `a6bdde2305e2a550ce707fa2751f0d04`; texto em `git show 83cf87f:clients/rharo/prompts/system_prompt_v28.txt`). O anterior é o [`prompts/system_prompt_v27.txt`](prompts/system_prompt_v27.txt) (MD5 `324101cd8b6c9367c2246e3239f06011`), guardado em `settings.prompt_rollback`.
+
+Pronto e **não aplicado** (25/12/2026): [`prompts/system_prompt_v29.txt`](prompts/system_prompt_v29.txt). Só muda a linha das 15h: antes mandava "sugerir" horário, o que o motor proíbe; agora informa a preferência da casa sem dizer que há vaga. `node scripts/prompt_sql.cjs rharo` monta o SQL da troca e `--desfazer` o da volta para a v28. As revisões v23 a v27 foram aplicadas sem arquivo no Git. A proposta `03` (v21) está superada: não a aplique.
 
 ## Simulador
 

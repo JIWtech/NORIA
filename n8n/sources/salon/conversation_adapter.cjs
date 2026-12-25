@@ -699,6 +699,8 @@ function createSalonHelpers(helpers, input, env, profile) {
       identity_evidence: [...relevant].sort((a, b) => a - b).slice(0, 12).map(index => ({ id: rows[index].id, text: rows[index].text.slice(0, 200) })),
     };
     const missedNames = contact?.missedNames || [];
+    // Salão que cobra sinal de todos depois de conferir a vaga (deposit_after_availability) não tem regra própria para quem faltou.
+    const depositForAll = requestSettings.deposit_after_availability === true;
     const parts = options.body.system_instruction.parts;
     // Só dados do contato e as guardas que este código confere. A persona, a política comercial e os casos de passagem para
     // a equipe são do system_prompt; o protocolo de tags, datas, agenda e destinatário é do motor
@@ -725,7 +727,9 @@ function createSalonHelpers(helpers, input, env, profile) {
       ] : []),
       // O fato de quem faltou vem do sistema; a política do sinal após falta é do prompt do salão. Gemini real 04/12 (caso
       // Camila): sem falta nenhuma, o modelo leu a regra do prompt e escreveu "o sistema indica falta no seu último atendimento".
-      ...(missedNames.length ? [
+      ...(missedNames.length && depositForAll ? [
+        'O sinal deste salão é igual para todos e quem informa é a equipe, depois de conferir a vaga: não fale de falta e não exija sinal por falta.',
+      ] : missedNames.length ? [
         'FALTAS REGISTRADAS DESTE CONTATO (dado do sistema): ' + JSON.stringify(missedNames) + '. A regra do salão de sinal após falta vale só para pedidos destas pessoas, identificadas pelo nome completo.',
       ] : contact ? [
         'FALTAS REGISTRADAS DESTE CONTATO: nenhuma (dado do sistema). A regra de sinal por falta anterior não se aplica: não fale de falta e não exija sinal por falta.',
@@ -804,7 +808,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     const single = tags.length === 1 ? tags[0] : null;
     const field = key => tagField(single, key);
     const name = creation ? field('nome') : '';
-    const depositRequired = Boolean(name && missedNames.some(person => normalize(person) === normalize(name)));
+    const depositRequired = Boolean(name && !depositForAll && missedNames.some(person => normalize(person) === normalize(name)));
     const matched = name ? rows.filter(row => {
       const escaped = normalize(name).replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
       return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escaped + '(?:$|[^\\p{L}\\p{N}])', 'u').test(normalize(row.text));

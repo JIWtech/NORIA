@@ -20,8 +20,8 @@ const TROCAS = {
   // A Joyería não usa prompt_revision; continua sem.
   joyeria: { id: '1dc637b1-2f4f-4bd0-a88b-5ccd516dcf74', arquivo: 'joyeria/prompts/system_prompt_v4.txt',
     revisao: null, noAr: '1cdb0d4d6d26958c93f02a249fbbae2b' },
-  rharo: { id: 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3', arquivo: 'rharo/prompts/system_prompt_v28.txt',
-    revisao: 'rharo_recepcao_v28_enxuto', noAr: '324101cd8b6c9367c2246e3239f06011' },
+  rharo: { id: 'b41d8bc8-2b94-4f1b-adfc-fcd6ac8df5c3', arquivo: 'rharo/prompts/system_prompt_v29.txt',
+    revisao: 'rharo_recepcao_v29', noAr: 'a6bdde2305e2a550ce707fa2751f0d04' },
 };
 
 const md5 = texto => crypto.createHash('md5').update(texto, 'utf8').digest('hex');

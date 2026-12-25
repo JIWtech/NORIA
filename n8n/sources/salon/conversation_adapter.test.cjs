@@ -1120,6 +1120,18 @@ test('após falta o novo registro exige sinal acordado e a marca sinal_exigido �
   assert.match(cleared.generations[0][0].text, /FALTAS REGISTRADAS DESTE CONTATO: nenhuma/);
 });
 
+// Arte Bronze e Rharo cobram sinal de todos depois da vaga (deposit_after_availability): não têm regra própria para quem faltou.
+test('salão que cobra sinal de todos depois da vaga não trava o pedido de quem já faltou', async () => {
+  const noShow = [past('n1', 'no_show', '2026-10-01T13:00:00Z', { contact_name: name })];
+  const result = await run({ appointments: noShow, verdict: { ...withEvidence, deposit_acknowledged: false },
+    settings: { appointment_request: { deposit_after_availability: true }, price_rejection_template: priceFallback } });
+  assert.equal(result.text, tag);
+  assert.equal(result.diagnostics.adapter_outcome, 'creation_allowed');
+  assert.equal(result.reviews[0].booking.deposit_required, false);
+  assert.doesNotMatch(result.generations[0][0].text, /FALTAS REGISTRADAS DESTE CONTATO \(dado do sistema\)/);
+  assert.match(result.generations[0][0].text, /não fale de falta e não exija sinal por falta/);
+});
+
 test('nome só de reserva anterior exige confirmação explícita do cliente', async () => {
   const previous = [past('h9', 'completed', '2026-10-01T13:00:00Z', { contact_name: name })];
   const rejectBooking = body => (body.booking ? { ...okVerdict, allowed: false } : okVerdict);
@@ -1921,6 +1933,30 @@ test('guarda de preço: palavras do nome espalhadas na frase autorizam; outro se
   assert.equal(authorizeText(figure.map(s => s.text).join(''), withMachine, { complete: true, segments: figure }), false);
   // Nome em outra frase: depende do contexto marcado pelo auditor.
   assert.equal(check([plain('A Máquina 360 é importada.\n\n'), price('A manutenção fica por R$ 90,00.', 'manutencao_maquina_360', 9000)]), false);
+});
+
+// O auditor isola as duas cifras da mesma frase: cada valor vale para o serviço citado logo antes dele.
+test('guarda de preço: dois preços na mesma frase valem quando cada serviço vem antes do seu valor', () => {
+  const { authorizeText } = require('./price_guard.cjs').createPriceGuard('tenant-x');
+  const services = new Map([['corte', 'Corte', 14000], ['escova', 'Escova', 9000], ['hidratacao', 'Hidratação', 12000]]
+    .map(([id, name, amount]) => [id, { id, name, amount_cents: amount, price_type: 'fixed' }]));
+  const price = (text, id, amount) => ({ kind: 'catalog_price', text, service_id: id, amount_cents: amount, price_type: 'fixed', contextual_match: false });
+  const plain = text => ({ kind: 'non_price', text });
+  const check = segments => authorizeText(segments.map(s => s.text).join(''), services, { complete: true, segments });
+  const corte = price('R$ 140,00', 'corte', 14000);
+  const escova = price('R$ 90,00', 'escova', 9000);
+
+  assert.equal(check([plain('O corte sai por '), corte, plain(' e a escova por '), escova, plain('.')]), true);
+  assert.equal(check([plain('O corte sai por '), corte, plain(', a escova por '), escova, plain(' e a hidratação por '),
+    price('R$ 120,00', 'hidratacao', 12000), plain('. Qual você prefere?')]), true);
+  // Valores trocados: o serviço vem depois da cifra, então o nome anterior não é o dono do valor.
+  assert.equal(check([escova, plain(' o corte e '), corte, plain(' a escova.')]), false);
+  assert.equal(check([plain('Na hidratação, '), escova, plain(' o corte e '), corte, plain(' a escova.')]), false);
+  assert.equal(check([plain('Na escova, '), escova, plain(' o corte e '), corte, plain(' a escova.')]), false);
+  // Dois serviços antes da primeira cifra: não dá para saber de quem é cada valor.
+  assert.equal(check([plain('Corte e escova saem por '), corte, plain(' e '), escova, plain('.')]), false);
+  // Valor que não é o oficial do serviço citado antes dele.
+  assert.equal(check([plain('A escova sai por '), corte, plain(' e o corte por '), escova, plain('.')]), false);
 });
 
 test('revisor confere data, dia da semana, horário de funcionamento e cumprimento com um calendário pronto (regressão: "sábado, 15/11")', async () => {

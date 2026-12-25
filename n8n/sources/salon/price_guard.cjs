@@ -93,7 +93,19 @@ function createPriceGuard(tenantId) {
     while (from > 0 && !/[.!?\n]/u.test(masked[from - 1])) from--;
     let to = at;
     while (to < masked.length && !/[.!?\n]/u.test(masked[to])) to++;
-    return joined.slice(from, to);
+    // Posição da cifra dentro da frase: quantas outras vêm antes dela.
+    return { text: joined.slice(from, to), figure: [...joined.slice(from, at).matchAll(pricePattern)].length };
+  }
+  // Vários preços na mesma frase, com as cifras isoladas pelo auditor ("o corte sai por R$ 140,00 e a escova por R$ 90,00"):
+  // cada valor é do serviço citado entre a cifra anterior e ele. Só vale quando a frase segue essa ordem: há serviço antes da
+  // primeira cifra e nenhum depois da última; em "R$ 90,00 o corte e R$ 140,00 a escova" o nome vem depois e nada é deduzido.
+  function namedBeforeFigure({ text, figure }, service, services) {
+    const clauses = text.split(pricePattern);
+    const namesAny = clause => {
+      const words = wordsOf(clause);
+      return [...services.values()].some(candidate => hasAll(words, candidate.name));
+    };
+    return clauses.length > 2 && namesAny(clauses[0]) && !namesAny(clauses.at(-1)) && namesService(clauses[figure], service, services);
   }
   // Algarismo que pode ser valor. Não contam os do nome de um serviço do catálogo ("Máquina 360"), hora ("9h", "09:00",
   // "às 9"), duração ("1h30", "15 minutos"), data ("07/12"), porcentagem ("30%"), parcelas ("2x"), idade ("14 anos")
@@ -133,10 +145,11 @@ function createPriceGuard(tenantId) {
       if (segment.kind === 'non_price') return !figures.length;
       if (segment.kind !== 'catalog_price' || figures.length !== 1 || !Number.isSafeInteger(segment.amount_cents)) return false;
       const service = services.get(segment.service_id);
-      return service?.amount_cents === segment.amount_cents && ['fixed', 'from'].includes(service.price_type)
-        && segment.price_type === service.price_type && figures[0] === service.amount_cents
-        && (hasCatalogSubject(sentenceOf(report.segments, index), service, services, segment.contextual_match === true, conversationContext.length > 0)
-          || namesService(fullSentenceOf(report.segments, index), service, services));
+      if (service?.amount_cents !== segment.amount_cents || !['fixed', 'from'].includes(service.price_type)
+        || segment.price_type !== service.price_type || figures[0] !== service.amount_cents) return false;
+      if (hasCatalogSubject(sentenceOf(report.segments, index), service, services, segment.contextual_match === true, conversationContext.length > 0)) return true;
+      const sentence = fullSentenceOf(report.segments, index);
+      return namesService(sentence.text, service, services) || namedBeforeFigure(sentence, service, services);
     });
   }
   const auditPrompt = [
