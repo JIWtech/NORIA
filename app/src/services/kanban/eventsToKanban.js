@@ -34,7 +34,7 @@ import { closedColumnReason, isClosedKanbanColumn } from './kanbanCardReason.js'
 import { followUpStageKeys, isFollowUpEligibleStage } from './followUpEligibility.js';
 import {
   HUMAN_KANBAN_COLUMNS, conversationKanbanCandidates, extractFollowUpStepKey, findKanbanDestination,
-  followUpCardReason, followUpStepLabel, humanKanbanStage, isKanbanAssignedToHuman, isKanbanClosed, isKanbanWaitingHuman, nextTeamReviewRequestedAt,
+  followUpCardReason, followUpStepLabel, humanKanbanStage, isKanbanAssignedToHuman, isKanbanClosed, isKanbanWaitingHuman, movedPastAppointment, nextTeamReviewRequestedAt,
 } from './cardRouting.js';
 
 export function eventsToKanban(
@@ -488,9 +488,10 @@ export function eventsToKanban(
 
     if (matchingEvent) {
       const appointment = latestAppointmentsByConversation.get(key);
-      // Pedido aberto fica na coluna mesmo com mensagem nova, salvo se a conversa estiver com humano.
-      const openRequest = appointment.status === 'pending_confirmation';
-      const heldByHuman = openRequest && humanColumns.has(matchingEvent.column.automationKey || matchingEvent.column.id);
+      // Pedido aberto fica na coluna mesmo com mensagem nova, salvo se a conversa estiver com humano ou já tiver passado do horário.
+      const pendingRequest = appointment.status === 'pending_confirmation';
+      const openRequest = pendingRequest && !movedPastAppointment(matchingEvent.occurredAt, appointment.startsAt);
+      const heldByHuman = pendingRequest && humanColumns.has(matchingEvent.column.automationKey || matchingEvent.column.id);
       if (targetColumn && appointment.status === 'no_show') {
         if (matchingEvent.column === targetColumn && closeEventsByChat.get(key)?.raw_payload?.appointment_id === appointment.id) {
           matchingEvent.column.cards = matchingEvent.column.cards.filter(card => card.id !== matchingEvent.card.id);

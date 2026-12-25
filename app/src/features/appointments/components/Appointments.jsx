@@ -82,6 +82,11 @@ export function appointmentFormReady({
   return Boolean(unitId && serviceId && localDate && localTime && availableTimes.includes(localTime) && contactName.trim());
 }
 
+// Só a agenda manual tem campo de fim. Os dois valores são "AAAA-MM-DDTHH:MM" no mesmo fuso, então comparar o texto basta.
+export function appointmentEndsBeforeStart({ schedule, startsAt = '', endsAt = '' }) {
+  return Boolean(!schedule?.enabled && startsAt && endsAt && endsAt <= startsAt);
+}
+
 export function buildAppointmentPayloadFromSelection({
   title = '',
   contactName = '',
@@ -283,6 +288,10 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
   async function handleSubmit(event) {
     event.preventDefault();
     if (!formReady) return;
+    if (appointmentEndsBeforeStart({ schedule, startsAt, endsAt })) {
+      setStatus('O fim precisa ser depois do início.');
+      return;
+    }
     setSaving(true);
     setStatus('');
     try {

@@ -216,6 +216,16 @@ test('agenda manual: sem agenda configurada a aba mostra o formulário com títu
   }
 });
 
+test('agenda manual: fim antes do início (ou igual) é recusado; sem fim ou com agenda configurada não há o que conferir', () => {
+  const { appointmentEndsBeforeStart } = loadAppointmentsModule();
+  const manual = { enabled: false };
+  assert.equal(appointmentEndsBeforeStart({ schedule: manual, startsAt: '2026-12-19T09:00', endsAt: '2026-12-15T10:00' }), true);
+  assert.equal(appointmentEndsBeforeStart({ schedule: manual, startsAt: '2026-12-19T09:00', endsAt: '2026-12-19T09:00' }), true);
+  assert.equal(appointmentEndsBeforeStart({ schedule: manual, startsAt: '2026-12-19T09:00', endsAt: '2026-12-19T10:00' }), false);
+  assert.equal(appointmentEndsBeforeStart({ schedule: manual, startsAt: '2026-12-19T09:00', endsAt: '' }), false);
+  assert.equal(appointmentEndsBeforeStart({ schedule: { enabled: true }, startsAt: '', endsAt: '2026-12-15T10:00' }), false);
+});
+
 test('agenda manual: o envio exige título e início; com agenda configurada exige unidade, serviço, horário livre e contato', () => {
   const { appointmentFormReady } = loadAppointmentsModule();
   const manual = { schedule: { enabled: false }, title: 'Corte', startsAt: '2026-12-04T10:00' };

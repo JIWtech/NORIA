@@ -29,6 +29,7 @@ import {
   followUpStepLabel,
   humanKanbanStage,
   isKanbanClosed,
+  movedPastAppointment,
   nextTeamReviewRequestedAt,
 } from './cardRouting.js';
 
@@ -50,7 +51,7 @@ function resolveEventTargetColumn(event, columns, card, humanStage, isGenesis, {
     return wasFollowUp && !waitingForFollowUp ? findKanbanColumn(columns, card.salesStageKey || 'sales_qualifying') : null;
   }
   if (card.actionType === 'confirm_signal') return null;
-  if (card.actionType === 'confirm_request' && !humanStage) return null;
+  if (card.actionType === 'confirm_request' && !humanStage && !movedPastAppointment(event.created_at, card.appointmentStartsAt)) return null;
   const destination = findKanbanDestination(columns, conversationKanbanCandidates(event, {
     humanStage,
     columns,

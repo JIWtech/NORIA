@@ -35,6 +35,11 @@ export function nextTeamReviewRequestedAt(previous, event) {
   return previous || null;
 }
 
+// A conversa continuou depois do horário pedido: o pedido vencido não segura mais o card (carga completa e tempo real).
+export function movedPastAppointment(eventAt, startsAt) {
+  return Date.parse(eventAt || '') > Date.parse(startsAt || '');
+}
+
 export function isKanbanClosed(event) {
   return isClosedEvent(event);
 }

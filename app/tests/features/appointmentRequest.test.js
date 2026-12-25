@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eventsToKanban } from '../../src/dataService.js';
+import { applyIncomingEventToKanban } from '../../src/services/kanban/applyIncomingEvent.js';
 import { mapAppointment } from '../../src/services/appointments/appointmentPresentation.js';
 import { availableOutcomes } from '../../src/services/appointments/appointmentOutcome.js';
 import {
@@ -38,6 +39,17 @@ test('nova mensagem da cliente não tira o cartão da coluna', () => {
   const columns = eventsToKanban([event()], 'ic_salon', [request()], config());
   assert.equal(columnOf(columns).id, 'confirmar_agendamento');
   assert.equal(columns.flatMap((column) => column.cards).filter((card) => card.externalConversationId === CHAT).length, 1);
+});
+
+test('pedido vencido: mensagem depois do horário segue a conversa, na carga e em tempo real, mantendo os botões', () => {
+  const question = event({ id: 'e-2', created_at: '2026-11-13T14:00:00Z', stage: 'Conversas IA' });
+  const later = event({ id: 'e-3', created_at: '2026-11-13T14:01:00Z', stage: 'Atendimento humano', service: 'atendimento_humano', direction: 'outbound', sender_type: 'assistant', handoff: true });
+  const loaded = eventsToKanban([question], 'ic_salon', [request()], config());
+  assert.equal(columnOf(loaded).id, 'conversas_ia');
+  assert.equal(cardOf(loaded).actionType, 'confirm_request');
+  const live = applyIncomingEventToKanban(eventsToKanban([event()], 'ic_salon', [request()], config()), question, 'ic_salon');
+  assert.equal(columnOf(live).id, 'conversas_ia');
+  assert.equal(columnOf(applyIncomingEventToKanban(loaded, later, 'ic_salon')).id, 'aguardando_humano');
 });
 
 test('conversa travada fica em Aguardando humano, mantendo os botões', () => {
