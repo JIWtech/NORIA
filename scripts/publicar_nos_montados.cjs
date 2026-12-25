@@ -3,28 +3,20 @@
 // Uso: node scripts/publicar_nos_montados.cjs <check|apply|rollback-check|rollback> <plano.json> <pasta dos nós montados>
 // Travas: (1) o workflow ativo precisa ter a mesma versão e o mesmo código do arquivo "publicado" usado no merge; (2) só o jsCode
 // do nó do plano muda; (3) todos são conferidos e copiados antes da primeira escrita; (4) depois de ativar, o código é conferido.
-// rollback devolve o código anterior e só age se o que está no ar for o que este plano publicou.
+// apply e rollback só rodam com NORIA_PUBLISH_AUTHORIZED=1. rollback devolve o código anterior e só age se o que está no ar for o que este plano publicou.
 // Backups e recibos: .local/deploy_backups do repositório principal, lidos por publish_exports_by_id.cjs.
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { equal: iguais, digest: sha, exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 
 const [modo, planoArquivo, pasta] = process.argv.slice(2);
 if (!['check', 'apply', 'rollback-check', 'rollback'].includes(modo) || !planoArquivo || !pasta) throw new Error('uso: <check|apply|rollback-check|rollback> <plano.json> <pasta>');
 const desfazer = modo.startsWith('rollback');
 const soConferir = modo.endsWith('check');
+if (!soConferir) exigirAutorizacao();
 const principal = path.dirname(path.resolve(execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim()));
 const plano = JSON.parse(fs.readFileSync(planoArquivo, 'utf8'));
-
-const normalizar = (texto) => String(texto || '').replace(/\r\n/g, '\n').trimEnd();
-const sha = (texto) => crypto.createHash('sha256').update(normalizar(texto)).digest('hex');
-function ordenar(valor) {
-  if (Array.isArray(valor)) return valor.map(ordenar);
-  if (valor && typeof valor === 'object') return Object.fromEntries(Object.keys(valor).sort().map((k) => [k, ordenar(valor[k])]));
-  return valor;
-}
-const iguais = (a, b) => JSON.stringify(ordenar(a)) === JSON.stringify(ordenar(b));
 
 const env = Object.fromEntries(fs.readFileSync(path.join(principal, '.env'), 'utf8').split(/\r?\n/)
   .filter((linha) => /^N8N_[A-Z0-9_]+=/.test(linha)).map((linha) => { const i = linha.indexOf('='); return [linha.slice(0, i), linha.slice(i + 1).replace(/^["']|["']$/g, '')]; }));

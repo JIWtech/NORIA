@@ -68,6 +68,13 @@ test('Mandatory semantic distinction for sales amount parsing', () => {
       category: 'proposta afirmativa',
       expectedAmount: 2500000,
     },
+    // Formas curtas de dizer o valor.
+    ...['15 mil e o resto parcela em quantas vezes ?', 'dou 15 de entrada', '15k e o resto financia?', '15 mil', '15k',
+      '15 mil de entrada', 'R$ 15.000,00', 'consigo dar 15 mil']
+      .map(phrase => ({ phrase, category: 'valor em forma curta', expectedAmount: 1500000 })),
+    { phrase: 'tenho 20 de entrada', category: 'valor em forma curta', expectedAmount: 2000000 },
+    { phrase: 'sem entrada', category: 'sem entrada', expectedAmount: 0 },
+    { phrase: 'tem como fazer sem entrada?', category: 'pergunta sobre financiamento sem entrada', expectedAmount: null },
   ];
 
   for (const c of cases) {

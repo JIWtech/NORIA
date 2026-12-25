@@ -29,7 +29,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'n8n/sources/salon/conversation_adapter.test.cjs', 'n8n/sources/salon/conversation_route.test.cjs',
   'clients/ic_saloon/price_relay.test.cjs', 'clients/ic_saloon/price_relay_queue.test.cjs',
   // Triagem de 03/12/2026: estavam fora do runner, rodam offline e passam.
-  'scripts/test_action_tag_detection.cjs', 'scripts/test_amount_cases.cjs', 'scripts/test_appointment_capacity.cjs',
+  'scripts/test_action_tag_detection.cjs', 'scripts/test_appointment_capacity.cjs',
   'scripts/test_appointment_outcomes.cjs', 'scripts/test_appointment_request.cjs', 'scripts/test_appointment_request_per_recipient_sql.cjs',
   'scripts/test_catalog_presentation_proof.cjs', 'scripts/test_channel_media_operator_upload.cjs', 'scripts/test_contact_exclusions_database.cjs',
   'scripts/test_core_instance_match.cjs', 'scripts/test_dialogue_audit_business_claims.cjs', 'scripts/test_fase2_boundary_proposal.cjs',
@@ -57,7 +57,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_arte_bronze_video_combo_sql.cjs',
   'scripts/test_kanban_flow_commands.cjs', 'scripts/test_salon_prompt_v21_sql.cjs',
   'scripts/test_salon_prompt_v22_sql.cjs', 'scripts/test_prompt_sql.cjs',
-  'scripts/test_conversation_latest_events_light_sql.cjs',
+  'scripts/test_conversation_latest_events_light_sql.cjs', 'scripts/test_indices_de_mensagens_sql.cjs',
   // Corrigidos em 24/12/2026: estavam vermelhos por fixarem contrato antigo.
   'scripts/test_all_7_fixes.cjs', 'scripts/test_genesis_fixes.cjs', 'scripts/test_genesis_rejected_brand.cjs',
   'scripts/test_noria_contextual_reply.cjs', 'scripts/test_genesis_instructions_single_source.cjs',

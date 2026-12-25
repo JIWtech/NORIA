@@ -16,9 +16,7 @@ Nesta instalação, o Antigravity usa o MCP de Supabase em `~/.gemini/config/mcp
 - `app/`: frontend, landing page e painel.
 - `n8n/sources/`: fontes canônicas dos workflows atuais.
 - `n8n/workflows/`: workflows gerados.
-- `n8n/archive/root-exports/`: exports históricos antes soltos na raiz, incluindo
-  suas codificações originais; não são fontes operacionais.
-- `scripts/`: ferramentas mantidas; `scripts/archive/` guarda patches históricos.
+- `scripts/`: gerador, testes e ferramentas de publicação.
 - `docs/`: documentação organizada por assunto; veja o [índice](docs/INDEX.md).
 - `docs/archive/`: registros históricos, retratos substituídos e diffs antes soltos na raiz.
 

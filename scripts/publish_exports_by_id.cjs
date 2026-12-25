@@ -7,8 +7,7 @@
 // do n8n são preservados e precisam coincidir com o export local; (4) depois do PUT, ativa e confere byte a byte.
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
-const { exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
+const { equal, digest: sha, nodeConnections, exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const mode = process.argv[2] || 'check';
@@ -46,24 +45,9 @@ const ORDER = only.length ? ALL.filter(id => only.includes(id)) : ALL;
 // ou conexões de outra frente ainda não publicada; as conexões dos nós escolhidos precisam coincidir com as do export.
 const SCOPED_NODES = (process.argv.find(arg => arg.startsWith('--nodes=')) || '').slice(8).split(',').map(name => name.trim()).filter(Boolean);
 
-const normalize = text => String(text || '').replace(/\r\n/g, '\n').trimEnd();
-const sha = text => crypto.createHash('sha256').update(normalize(text)).digest('hex');
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])]));
-  return value;
-}
-const equal = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 const withoutCode = node => ({ ...node, parameters: { ...node.parameters, jsCode: undefined } });
 // Campos que o n8n acrescenta ou reordena e que não fazem parte do desenho do nó.
 const shape = node => { const { webhookId, ...rest } = withoutCode(node); return rest; };
-// Conexões que saem do nó e que chegam a ele.
-const nodeConnections = (connections, name) => ({
-  outgoing: connections[name] || {},
-  incoming: Object.entries(connections).flatMap(([source, types]) => Object.entries(types)
-    .flatMap(([type, groups]) => groups.flatMap((group, index) => (group || [])
-      .filter(link => link.node === name).map(link => ({ source, type, index, link }))))),
-});
 
 const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env'), 'utf8').split(/\r?\n/)
   .filter(line => /^[A-Z0-9_]+=/.test(line)).map(line => { const i = line.indexOf('='); return [line.slice(0, i), line.slice(i + 1).replace(/^["']|["']$/g, '')]; }));

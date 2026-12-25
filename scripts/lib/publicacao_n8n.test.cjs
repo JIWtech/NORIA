@@ -20,6 +20,12 @@ test('nenhum publicador escreve no n8n sem NORIA_PUBLISH_AUTHORIZED=1', () => {
   const out = spawnSync(process.execPath, [path.join(dir, 'publish_nubia_v2.cjs'), '--apply'], { env, encoding: 'utf8' });
   assert.notEqual(out.status, 0);
   assert.match(out.stderr + out.stdout, /NORIA_PUBLISH_AUTHORIZED/);
+  // O publicador de nós montados escreve no apply e no rollback: os dois param na trava, antes de ler o plano.
+  for (const mode of ['apply', 'rollback']) {
+    const blocked = spawnSync(process.execPath, [path.join(dir, 'publicar_nos_montados.cjs'), mode, 'plano-inexistente.json', 'pasta-inexistente'], { env, encoding: 'utf8' });
+    assert.notEqual(blocked.status, 0, mode);
+    assert.match(blocked.stderr + blocked.stdout, /NORIA_PUBLISH_AUTHORIZED/, mode);
+  }
 });
 
 // Fábrica de cenário base consistente entre base, local e live.

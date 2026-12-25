@@ -7,8 +7,7 @@
 // (3) nenhum nó some; (4) backup completo antes de escrever; (5) depois do PUT, ativa e confere nós e conexões.
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
-const { exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
+const { normalize, equal, digest, exigirAutorizacao } = require('./lib/publicacao_n8n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const mode = process.argv[2] || 'check';
@@ -26,14 +25,7 @@ async function api(method, endpoint, body) {
   if (!response.ok) throw Error(method + ' ' + endpoint + ' HTTP ' + response.status + ': ' + (await response.text()).slice(0, 400));
   return response.json();
 }
-const normalize = text => String(text || '').replace(/\r\n/g, '\n').trimEnd();
-const sha = text => crypto.createHash('sha256').update(normalize(text)).digest('hex').slice(0, 12);
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])]));
-  return value;
-}
-const equal = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+const sha = text => digest(text).slice(0, 12);
 const shape = node => { const { webhookId, ...rest } = { ...node, parameters: { ...node.parameters, jsCode: undefined } }; return rest; };
 const fileFor = id => path.join(root, 'n8n/workflows', fs.readdirSync(path.join(root, 'n8n/workflows')).find(name => name.endsWith('--' + id + '.json')));
 
@@ -103,7 +95,7 @@ async function prepare(id) {
       if (!got || normalize(got.parameters?.jsCode) !== normalize(node.parameters?.jsCode)) throw Error('POST_CODE_DIFFERS: ' + p.report.id + ' / ' + node.name);
     }
     receipts.push({ id: p.report.id, version: after.versionId, verifiedAt: new Date().toISOString(),
-      nodes: p.body.nodes.filter(n => typeof n.parameters?.jsCode === 'string').map(n => ({ nodeId: n.id, to: crypto.createHash('sha256').update(normalize(n.parameters.jsCode)).digest('hex') })) });
+      nodes: p.body.nodes.filter(n => typeof n.parameters?.jsCode === 'string').map(n => ({ nodeId: n.id, to: digest(n.parameters.jsCode) })) });
   }
   fs.writeFileSync(path.join(dir, 'receipts.json'), JSON.stringify(receipts, null, 2));
   console.log('PUBLICADO; backup e recibos em', path.relative(root, dir));
