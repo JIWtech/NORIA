@@ -37,7 +37,7 @@ Validação: painel 1.146 testes e compilação sem erro; motor e banco 1.938 te
 
 Validação: painel 1.144 testes; motor e banco 1.942 testes, 0 falhas, 21 pulados. Sem Gemini real nesta rodada.
 
-**Gemini:** cerca de US$ 20 por semana, sem desperdício grande. O revisor está em `review_thinking_level = low` na Arte Bronze, I&C e Rharo, mas o [teste de 18/12](../custo_gemini_por_tenant_2026-12-18.md) manda manter `medium`: no `low` ele barrou 8 de 13 rascunhos errados; no `medium`, 13 de 13. Não há registro de quem trocou nem do motivo. Voltar custa cerca de US$ 9 por semana na Arte Bronze (estimativa) e deixa a revisão mais lenta.
+**Gemini:** cerca de US$ 20 por semana, sem desperdício grande. O revisor está em `review_thinking_level = low` na Arte Bronze, I&C e Rharo, mas o [teste de 18/12](../custo_gemini_por_tenant_2026-12-18.md) manda manter `medium`: no `low` ele barrou 8 de 13 rascunhos errados; no `medium`, 13 de 13. Não há registro de quem trocou nem do motivo. Voltar custa cerca de US$ 9 por semana na Arte Bronze (estimativa) e deixa a revisão mais lenta. **Arte Bronze voltou para `medium` em 25/12, em produção, autorizado pelo João** (`clients/arte_bronze/26_revisor_medio.sql`, com rollback). I&C e Rharo seguem no `low`: o teste de 18/12 não os cobriu.
 
 **Banco:** a consulta mais cara procura a mensagem pelo id do WhatsApp lendo um índice inteiro (237 ms, 4.070 chamadas). A proposta `indices_de_mensagens.sql` resolve com a mesma regra de unicidade; testada só em banco local.
 
@@ -61,7 +61,7 @@ O Postgres não registrou leitura de disco. A explicação provável, ainda não
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
 2. **Primeira leitura lenta:** conferir memória e swap no Supabase; se confirmar, decidir sobre um servidor com mais memória.
-3. **Revisor da IA:** decidir se volta para `medium` nos três salões.
+3. **Revisor da IA:** testar o `medium` no I&C e no Rharo antes de decidir. A Arte Bronze já voltou.
 4. **Banco:** índice das mensagens (`indices_de_mensagens.sql`), cópias antigas de prompt e permissões repetidas (`permissoes_politicas_e_indices.sql`), com backup antes.
 5. **Roteador:** robô antigo, por último.
 6. **Duplicações que ficaram:** o painel busca duas vezes a equipe e a configuração do cliente ao abrir; há regras de cliente fixas no código do painel, que precisam ir para a configuração; o salão ainda compara a instância do WhatsApp letra por letra, diferente do CORE.
