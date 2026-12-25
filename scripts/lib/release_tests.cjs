@@ -89,8 +89,18 @@ const outsideRelease = Object.fromEntries([
     .map(name => [name, RED]),
 ].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
 
-function releaseFiles() {
-  return [...names.map(name => `scripts/test_${name}.cjs`), ...additional];
+// Leem n8n/workflows/*.json, que fica fora do git. No GitHub não há esses arquivos; na publicação eles são obrigatórios.
+const needsExports = new Set(['turn_transient_failures', 'catalog_presentation_policy', 'genesis_service_authority',
+  'genesis_dialogue_recovery', 'noria_engine_subworkflow', 'human_services_handoff', 'noria_build_idempotency',
+  'noria_nubia_route', 'primary_response_boundary', 'post_release_incidents', 'select_core_burst', 'stale_message_guard',
+  'appointment_request_commands', 'manual_reply_sender', 'build_noria_workflows', 'salon_reschedule_invite',
+  'noria_services_pipeline', 'genesis_name_audit_flow', 'cancel_appointment_ai', 'export_fixes_salon_nubia',
+  'noria_ignore_reactions', 'salon_slot_proposal_router', 'whatsapp_media', 'whatsapp_media_atomic_confirmation',
+  'whatsapp_media_ingestion'].map(name => `scripts/test_${name}.cjs`));
+
+function releaseFiles({ exports: withExports = true } = {}) {
+  const files = [...names.map(name => `scripts/test_${name}.cjs`), ...additional];
+  return withExports ? files : files.filter(file => !needsExports.has(file));
 }
 
-module.exports = { names, additional, outsideRelease, releaseFiles };
+module.exports = { names, additional, outsideRelease, needsExports, releaseFiles };

@@ -39,7 +39,7 @@ async function prepare(spec) {
   if (mode === 'apply') {
     exigirAutorizacao();
     // A publicação nem consulta o plano de escrita se a regressão obrigatória falhar.
-    execFileSync(process.execPath, [path.join(__dirname, 'validate_noria_release.cjs')], { cwd: root, stdio: 'inherit', timeout: 65000 });
+    execFileSync(process.execPath, [path.join(__dirname, 'validate_noria_release.cjs')], { cwd: root, stdio: 'inherit', timeout: 310000 });
   }
   const specs = JSON.parse(fs.readFileSync(path.resolve(root, specPath), 'utf8'));
   const prepared = [];

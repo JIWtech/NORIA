@@ -36,6 +36,7 @@ export function getMediaUrlFromCache(bucketOrKey, storagePath) {
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
     if (typeof FileReader === 'undefined') {
+      /* global Buffer -- ramo usado só fora do navegador, nos testes em Node */
       if (typeof blob?.arrayBuffer === 'function') {
         blob.arrayBuffer().then((buf) => {
           const base64 = Buffer.from(buf).toString('base64');

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { releaseFiles, outsideRelease } = require('./lib/release_tests.cjs');
+const { releaseFiles, outsideRelease, needsExports } = require('./lib/release_tests.cjs');
 
 const root = path.resolve(__dirname, '..');
 const scriptTests = fs.readdirSync(__dirname)
@@ -21,6 +21,11 @@ test('arquivos do release existem e não se repetem', () => {
   const files = releaseFiles();
   assert.deepEqual(files.filter(file => !fs.existsSync(path.join(root, file))), []);
   assert.deepEqual(files.filter((file, index) => files.indexOf(file) !== index), []);
+});
+
+test('os testes que dependem dos exports fazem parte do release', () => {
+  assert.deepEqual([...needsExports].filter(file => !inRelease.has(file)), []);
+  assert.equal(releaseFiles({ exports: false }).length, releaseFiles().length - needsExports.size);
 });
 
 test('a lista de exceções só cita arquivos que existem e estão fora do release', () => {

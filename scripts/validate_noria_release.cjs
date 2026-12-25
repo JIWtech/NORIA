@@ -3,11 +3,15 @@
 const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
-const { releaseFiles } = require('./lib/release_tests.cjs');
+const { releaseFiles, needsExports } = require('./lib/release_tests.cjs');
+
+// --sem-exports: só para a verificação no GitHub, onde os workflows exportados não existem. Não vale para publicar.
+const withExports = !process.argv.includes('--sem-exports');
+if (!withExports) console.log(`SEM EXPORTS: ${needsExports.size} arquivos de teste não rodam aqui; antes de publicar, rode sem a opção.`);
 
 // Os testes com PGlite levam cerca de 15 s cada; o paralelismo acompanha a máquina.
 const concurrency = Math.max(3, Math.floor(os.availableParallelism() / 2));
-const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...releaseFiles()], {
+const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...releaseFiles({ exports: withExports })], {
   cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 300000, maxBuffer: 16e6,
   env: { ...process.env, MAGIA_TEST_MODULES: process.env.MAGIA_TEST_MODULES || path.resolve(__dirname, '../app/node_modules') },
 });
