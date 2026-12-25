@@ -2,6 +2,29 @@
 
 Levantamento só de leitura no banco de produção, mais testes locais. Nada foi aplicado no banco nem publicado. Cada etapa que toca produção exige autorização explícita.
 
+## Andamento (24/12, noite)
+
+Tudo abaixo está só no `dev` local. Nada foi aplicado no banco, publicado no n8n ou enviado ao GitHub.
+
+| # | Situação |
+| --- | --- |
+| 1 | **Pronto.** O painel compilado com o Vite novo é idêntico, byte a byte, ao anterior |
+| 2 e 5 | **SQL pronto e testado:** `permissoes_politicas_e_indices.sql`. O dono também deixa de gravar em `tenants`, o que protege o slug |
+| 3 | **Código pronto, falta publicar o roteador.** Instância sem cadastro para em `NORIA_CHANNEL_UNKNOWN` |
+| 4 | **Código pronto** (mesma publicação) e **SQL pronto:** `unir_contatos_repetidos.sql`, para NB Bronze, I&C e Arte Bronze. Aplicar o SQL só depois da publicação |
+| 6 | **Falta decidir o prazo.** Mídias: 1.221 MB de outubro, 499 MB de novembro e 1.276 MB de dezembro |
+| 7 | **SQL pronto:** `arquivar_tabelas_sem_uso.sql`. Em vez de apagar, tira as 12 tabelas da API, com volta simples. **Pendente:** alinhar o histórico de migrações |
+| 8 | **Triado.** Os 7 testes não apontam defeito: cobram do CORE decisões comerciais que hoje são da EXT. Podem ser apagados, se o responsável concordar. O teste de campanha não lê mais o `.env` |
+| 9 | **Pronto:** `.github/workflows/testes.yml`, lint do painel e a mesma trava nos quatro publicadores. Só começa a rodar depois do envio ao GitHub |
+
+**Limites:**
+
+- No GitHub, 25 arquivos de teste não rodam, porque leem os workflows exportados, que ficam fora do git. Eles continuam obrigatórios na publicação.
+- Os 380 pares da Arte Bronze entre agenda importada e WhatsApp ficam como estão: o motor já os reconhece pelo telefone. A correção evita pares novos.
+- `publish_nubia_v2.cjs` lê um export que não existe mais e não funciona hoje.
+
+**Volta:** código, reverter o commit; roteador, reativar a versão ativa registrada antes de publicar; banco, o arquivo `_rollback` de cada proposta.
+
 ## Resumo
 
 - **Gravação de mensagens:** funciona. Nos 90.524 eventos não há registro sem cliente, sem identificador da mensagem ou com cliente trocado.
@@ -26,7 +49,7 @@ As mensagens ficam em `channel_events`. `messages` e `conversations` são do des
 
 - **Contatos:** 442 telefones com mais de um cadastro. Na Arte Bronze são 378: a lista importada em 09/12 entrou sem `external_handle`, e `whatsapp_sync_contact.js` só procura por ele. Quando a pessoa escreve, nasce outro cadastro. O motor já reconhece o cliente pelo telefone; o efeito é duplicidade no painel. Nos outros clientes a causa provável é corrida: duas mensagens ao mesmo tempo, sem trava única no banco.
 - **Índices idênticos:** um par em `tenant_settings`, `kanban_columns`, `automation_rules` e `funnel_stages`.
-- **Políticas repetidas:** 29 avisos. As baseadas em `users` nunca liberam nada, porque a tabela está vazia.
+- **Políticas repetidas:** 29 avisos. As baseadas em `users` hoje não liberam nada, porque a tabela está vazia. Mas um membro pode criar a própria linha nela e, depois de sair da equipe, continuar lendo contatos e conversas daquele cliente. Não alcança outros clientes. Corrigido na proposta do item 2.
 - **Migrações:** várias das numeradas de 014 a 028 não constam no histórico do banco, e outras constam com data diferente. Recriar o banco só pelo repositório não reproduz a produção.
 
 ### Segurança

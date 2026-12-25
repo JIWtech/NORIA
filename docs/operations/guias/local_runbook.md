@@ -13,7 +13,8 @@ npm --prefix app run dev -- --port 5174
 
 - Interface: <http://localhost:5174/?app=1>
 - n8n: <http://localhost:5678> com a porta padrão do Compose.
-- Para validar a interface localmente, rode `npm --prefix app test` e `npm --prefix app run build`.
+- O painel local só abre neste computador. Para abrir em outro aparelho da mesma rede, use `npm --prefix app run dev:rede`.
+- Para validar a interface localmente, rode `npm --prefix app run lint`, `npm --prefix app test` e `npm --prefix app run build`.
 
 ## Trabalhar com workflows
 

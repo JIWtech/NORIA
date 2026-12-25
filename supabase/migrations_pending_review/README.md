@@ -17,6 +17,9 @@ Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por rev
 
 | Arquivo | Classificação/status pela evidência local | Evidência local | Referências diretas em scripts/testes |
 |---|---|---|---|
+| `permissoes_politicas_e_indices.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Tira acesso de `anon`, restringe `tenants`, `users` e `tenant_settings`, remove políticas e índices repetidos. | `scripts/test_banco_permissoes_e_contatos.cjs` |
+| `unir_contatos_repetidos.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Une cadastros com o mesmo WhatsApp e cria índice único, sem a Gênesis. Só depois de publicar o roteador. | `scripts/test_banco_permissoes_e_contatos.cjs` |
+| `arquivar_tabelas_sem_uso.sql` (+ `_rollback`) | Proposta de 24/12/2026, não aplicada | Move 12 tabelas vazias para o schema `arquivo`, sem apagar. | `scripts/test_banco_permissoes_e_contatos.cjs` |
 | `030_appointment_outcomes_no_show_rollback.sql` | Rollback | Reverte funções/índice da migração 030; a própria anotação do arquivo descreve o rollback. | Nenhuma referência direta localizada. |
 | `031_appointment_requests_rollback.sql` | Rollback | Reverte funções/índice de 031; exige verificar pedidos pendentes e settings antes. | Nenhuma referência direta localizada. |
 | `032_kanban_column_presentation_rollback.sql` | Rollback | Reverte campos lidos pelo painel atual; arquivo exige publicar painel anterior primeiro. | Nenhuma referência direta localizada. |
