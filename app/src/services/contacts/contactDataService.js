@@ -39,26 +39,3 @@ export async function loadRelevantContacts(supabase, tenantId, events = [], broa
   await Promise.all(Array.from({ length: Math.min(3, batches.length) }, () => loadBatch()));
   return results.flat();
 }
-
-// Kept for narrow legacy callers. Conversation loading uses loadRelevantContacts.
-export async function loadContactAvatars(supabase, tenantId) {
-  const contactAvatarColumns = [
-    'tenant_id',
-    'source_channel',
-    'external_handle',
-    'avatar_url',
-  ].join(', ');
-  const { data, error } = await supabase
-    .from('contacts')
-    .select(contactAvatarColumns)
-    .eq('tenant_id', tenantId)
-    .is('deleted_at', null)
-    .not('external_handle', 'is', null)
-    .limit(1000);
-  if (error) {
-    // A interface continua disponível mesmo se a query falhar
-    console.warn('Contact avatars fallback:', error.message);
-    return [];
-  }
-  return data || [];
-}

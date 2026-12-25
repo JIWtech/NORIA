@@ -23,7 +23,6 @@ import {
   subscribeToAuthState,
 } from '../services/auth/authService.js';
 import {
-  applyContactUpdateToConversations,
   applyConversationReadState,
   applyIncomingEventToConversations,
   applyIncomingEventToKanban,
@@ -42,7 +41,6 @@ import {
   saveTeamAgent,
   shouldRefreshConversationState,
   subscribeToClientEvents,
-  subscribeToContacts,
   subscribeToConversationReads,
   updateTeamAgentStatus,
   upsertConversationReadMarker,
@@ -924,31 +922,6 @@ function App() {
       window.clearInterval(fallbackPolling);
     };
   }, [activeTenantSlug, session?.user?.id, hasTenantAccess, dataScope, scopedData?.tenantId]);
-
-  const activeSubscriptionTenantId = scopedData?.tenantId;
-  useEffect(() => {
-    if (!activeSubscriptionTenantId) return undefined;
-    const requestedScope = scopeKey;
-    let cancelled = false;
-
-    const unsubscribe = subscribeToContacts((payload) => {
-      if (cancelled || !isSameScope(currentScope.current, requestedScope)) return;
-      const contact = payload?.new;
-      if (!contact || contact.tenant_id !== activeSubscriptionTenantId) return;
-      setAppData((prev) => {
-        if (!prev || prev.scopeKey !== requestedScope || prev.tenantId !== activeSubscriptionTenantId) return prev;
-        return {
-          ...prev,
-          conversations: applyContactUpdateToConversations(prev.conversations, contact, activeSubscriptionTenantId),
-        };
-      });
-    }, activeSubscriptionTenantId);
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [activeSubscriptionTenantId, scopeKey]);
 
   const hasBootstrapped = isSessionBootstrapped();
   const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;

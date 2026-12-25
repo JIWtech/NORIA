@@ -61,7 +61,7 @@ export function SettingsPage({
   const enabledChannelsList = resolveEnabledChannels(rawEnabledChannels);
 
   // Horários de atendimento condicional (se não existir/estiver vazio, card é omitido)
-  const rawBusinessHours = tenantSettings?.business_hours || tenantSettings?.businessHours;
+  const rawBusinessHours = tenantSettings?.business_hours;
   const businessHoursSummary = formatBusinessHoursSummary(rawBusinessHours);
   const businessHoursData = parseBusinessHours(rawBusinessHours);
 

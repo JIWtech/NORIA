@@ -167,8 +167,8 @@ test('Fase 5: appStorage inicializa teamAgents e App.jsx propaga teamAgents expl
   assert.match(appCode, /applyIncomingEventToKanban\([\s\S]*?resolvedTeamAgents/, 'Realtime deve passar resolvedTeamAgents para applyIncomingEventToKanban');
 });
 
-// broadcastOperations foi mantido intacto: as funções de lease/claim são cobertas pelos testes de concorrência dos disparos.
-test('Fase 5: broadcastOperations mantém operações ativas e as de concorrência do disparo', () => {
+// Reservar, enviar e recuperar envios é só do servidor (n8n/code/broadcast_campaign_worker.js).
+test('Fase 5: broadcastOperations só tem o que as telas usam, sem um segundo motor de envio no navegador', () => {
   const ops = createBroadcastOperations({
     getClient: () => null,
     loadTenant: async () => null,
@@ -176,29 +176,13 @@ test('Fase 5: broadcastOperations mantém operações ativas e as de concorrênc
     getTenantSlug: () => null,
   });
 
-  const expectedActive = [
-    'upsertBroadcastContacts',
-    'createBroadcastCampaign',
-    'updateBroadcastCampaign',
-    'updateBroadcastRecipient',
-    'getBroadcastCampaignRecipients',
-    'enqueueBroadcastCampaign',
+  assert.deepEqual(Object.keys(ops).sort(), [
     'controlBroadcastCampaign',
+    'createBroadcastCampaign',
+    'enqueueBroadcastCampaign',
+    'getBroadcastCampaignRecipients',
     'reconcileUnknownRecipient',
-  ];
-
-  const removedDead = [
-    'claimBroadcastBatch',
-    'markRecipientSending',
-    'recordRecipientResult',
-    'recoverStaleLeases',
-    'cancelBroadcastCampaign',
-  ];
-
-  for (const name of expectedActive) {
-    assert.equal(typeof ops[name], 'function', `${name} deve permanecer disponível em broadcastOperations`);
-  }
-  for (const name of removedDead) {
-    assert.equal(typeof ops[name], 'function', `${name} é usada pelos testes de concorrência dos disparos e deve permanecer`);
-  }
+    'updateBroadcastCampaign',
+    'upsertBroadcastContacts',
+  ]);
 });

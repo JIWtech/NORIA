@@ -89,7 +89,8 @@ test('6B.32 fechamento de App.jsx: AST limpa, orquestração coesa e estabilidad
   // A1/A6 adicionam um estado visual, duas travas e um efeito de limpeza por escopo.
   assert.equal(appStats.stateCount, 20, 'Inclui agentPendingIds para bloquear os botões em andamento');
   assert.equal(appStats.refCount, 6, 'Inclui refreshLoadingRequest e agentMutationsInFlight');
-  assert.equal(appStats.effectCount, 10, 'Inclui limpeza de indicadores por escopo');
+  // 9 desde 25/12/2026: saiu a escuta de contacts, que nunca recebia aviso.
+  assert.equal(appStats.effectCount, 9, 'Inclui limpeza de indicadores por escopo');
 
   assert.equal(kanbanStats.stateCount, 0);
   assert.equal(kanbanStats.refCount, 1, 'useKanbanMutations concentra kanbanMoveInFlightRef');
@@ -115,7 +116,7 @@ test('6B.32 fechamento de App.jsx: AST limpa, orquestração coesa e estabilidad
   );
   assert.equal(
     appStats.effectCount + kanbanStats.effectCount + assignmentStats.effectCount + readTrackerStats.effectCount,
-    11,
+    10,
     'Total de useEffect inclui limpeza dos indicadores por escopo',
   );
 

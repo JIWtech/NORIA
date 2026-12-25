@@ -32,7 +32,6 @@ import {
   upsertConversationReadMarker,
   applyContactAvatars,
   applyContactDirectory,
-  applyContactUpdateToConversations,
   formatWhatsAppPhone,
   isUsefulContactName,
   extractPayloadAvatar,
@@ -608,18 +607,6 @@ test('emoji display names are useful while punctuation and telephone fallbacks a
   const [phone] = eventsToConversations([event({ contact_name: '.', external_conversation_id: '5521992988071@s.whatsapp.net' })], 'tenant-a');
   assert.equal(emoji.contact, '🧋');
   assert.equal(phone.contact, '+55 (21) 99298-8071');
-});
-
-test('contact realtime update changes canonical name and avatar without reloading conversations', () => {
-  const [initial] = eventsToConversations([event({
-    tenant_slug: 'tenant-a', channel_type: 'whatsapp', external_conversation_id: '5521992988071@s.whatsapp.net', contact_name: '.',
-  })], 'tenant-a');
-  const [updated] = applyContactUpdateToConversations([initial], {
-    tenant_id: 'tenant-a', source_channel: 'whatsapp', external_handle: '5521992988071@s.whatsapp.net',
-    name: 'Raphael do Civic', avatar_url: 'https://cdn.example/raphael.jpg',
-  }, 'tenant-a');
-  assert.equal(updated.contact, 'Raphael do Civic');
-  assert.equal(updated.avatarUrl, 'https://cdn.example/raphael.jpg');
 });
 
 test('TEST A: contact com avatar_url https valida resulta em conversation.avatarUrl correto', () => {

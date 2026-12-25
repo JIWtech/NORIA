@@ -71,7 +71,8 @@ test('REGRESSAO: App.jsx preserva os hooks auditados e inclui controle de pendê
   // A1 acrescenta token de loading e limpeza por escopo; A6 acrescenta trava e estado visual de pendências.
   assert.equal(statesCount, 20, 'Inclui o estado visual agentPendingIds');
   assert.equal(refsCount, 10, 'Inclui os tokens de loading e de mutações de atendentes');
-  assert.equal(effectsCount, 11, 'Inclui limpeza dos indicadores por escopo');
+  // 10 desde 25/12/2026: saiu a escuta de contacts, tabela que não está no Realtime e nunca avisava nada.
+  assert.equal(effectsCount, 10, 'Inclui limpeza dos indicadores por escopo');
 });
 
 test('REGRESSAO: main.jsx importa e monta App dentro de AppErrorBoundary exclusivamente a partir de ./app/App', () => {

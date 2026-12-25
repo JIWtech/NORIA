@@ -10,8 +10,8 @@ test('6B.24 broadcasts preserva tenant, payload e uma escrita por operação', a
   const client=db(); const ops=createBroadcastOperations({getClient:()=>client,loadTenant:async()=>({id:'tenant-1'}),getTenantSlug:()=> 'nubia',currentUserId:async()=> 'user-1'});
   await ops.upsertBroadcastContacts('nubia',[{name:'Ana',channelType:'whatsapp',externalConversationId:'chat-1'}]);
   await ops.createBroadcastCampaign('nubia',{name:'C',messageText:'Oi',channelType:'whatsapp'},[{id:'contact-1',externalConversationId:'chat-1'}]);
-  await ops.updateBroadcastCampaign('campaign-1',{status:'sent'}); await ops.updateBroadcastRecipient('campaign-1','chat-1',{status:'sent'});
-  assert.deepEqual(client.calls,['broadcast_contacts','broadcast_campaigns','broadcast_campaign_recipients','broadcast_campaigns','broadcast_campaign_recipients']);
+  await ops.updateBroadcastCampaign('campaign-1',{status:'sent'});
+  assert.deepEqual(client.calls,['broadcast_contacts','broadcast_campaigns','broadcast_campaign_recipients','broadcast_campaigns']);
 });
 
 test('6B.24 broadcasts propaga erro de cliente ausente sem escrita', async () => {

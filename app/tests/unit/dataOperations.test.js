@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { enrichSingleMediaEvent } from '../../src/services/media/singleMediaEvent.js';
 import { clearMediaUrlCache } from '../../src/services/media/mediaUrlService.js';
-import { loadContactAvatars, loadRelevantContacts } from '../../src/services/contacts/contactDataService.js';
+import { loadRelevantContacts } from '../../src/services/contacts/contactDataService.js';
 
 function queryClient(rowsByTable) {
   const queries = [];
@@ -56,17 +56,6 @@ test('relevant contacts retain tenant and WhatsApp filters with an injected clie
   assert.ok(calls.some((call) => call.join('|') === 'eq|tenant_id|tenant-a'));
   assert.ok(calls.some((call) => call.join('|') === 'eq|source_channel|whatsapp'));
   assert.deepEqual(calls.find((call) => call[0] === 'in')[2].sort(), ['5511888888888@s.whatsapp.net', '5511999999999@s.whatsapp.net']);
-});
-
-test('contact avatars keep their tenant scope and nullable-handle exclusion with an injected client', async () => {
-  const client = queryClient({ contacts: [{ tenant_id: 'tenant-a', source_channel: 'whatsapp', external_handle: '5511999999999@s.whatsapp.net', avatar_url: 'https://cdn.example/a.png' }] });
-  const avatars = await loadContactAvatars(client, 'tenant-a');
-
-  assert.equal(avatars[0].tenant_id, 'tenant-a');
-  const calls = client.queries[0].calls;
-  assert.ok(calls.some((call) => call.join('|') === 'eq|tenant_id|tenant-a'));
-  assert.ok(calls.some((call) => call.join('|') === 'is|deleted_at|'));
-  assert.ok(calls.some((call) => call.join('|') === 'not|external_handle|is|'));
 });
 
 test('contatos iniciam até três lotes e propagam falha de um lote', async () => {

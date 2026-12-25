@@ -30,8 +30,6 @@ import { getTrustedContactName, getUsefulTrustedContactName, isUsefulContactName
 export { getTrustedContactName, getUsefulTrustedContactName, isUsefulContactName };
 import { conversationPhoneFallback, formatWhatsAppPhone } from './services/contacts/contactPhones.js';
 export { conversationPhoneFallback, formatWhatsAppPhone };
-import { applyContactUpdateToConversations } from './services/contacts/contactUpdates.js';
-export { applyContactUpdateToConversations };
 import { extractAvatarUrlFromEvent, extractPayloadAvatar } from './services/contacts/contactPayload.js';
 export { extractAvatarUrlFromEvent, extractPayloadAvatar };
 import { resolveConversationDisplayName } from './services/contacts/contactDisplayName.js';
@@ -292,26 +290,6 @@ export async function enrichSingleMediaEvent(event, client, { force = false } = 
   return enrichSingleMediaEventWithClient(event, client || getClient(), { force });
 }
 
-// A identidade do contato pertence ao remetente inbound. Eventos outbound podem
-// carregar o nome salvo no momento do envio, mas esse valor descreve o contexto
-// da mensagem e nunca deve substituir a identidade do cliente.
-export function subscribeToContacts(onChange, tenantId) {
-  const supabase = getClient();
-  if (!supabase || !tenantId) return () => {};
-  const channel = supabase
-    .channel(`tenant-contacts:${tenantId}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'contacts', filter: `tenant_id=eq.${tenantId}` },
-      (payload) => onChange?.({ table: 'contacts', ...payload }),
-    )
-    .subscribe((status, err) => {
-      if (status === 'CHANNEL_ERROR') console.warn(`[Realtime] Erro no canal tenant-contacts:${tenantId}`, err);
-    });
-  return () => { supabase.removeChannel(channel); };
-}
-
-
 export async function loadTeamAgents(tenantSlug) {
   return loadTeamAgentsWithDependencies(tenantSlug, { getClient, isAuthRequired });
 }
@@ -320,10 +298,6 @@ const appointmentDataService = createAppointmentDataService({ getClient, loadTen
 export const { loadAppointmentScheduling, loadAppointmentAvailability, loadTenantSettings } = appointmentDataService;
 const broadcastOperations = createBroadcastOperations({ getClient, loadTenant, currentUserId });
 export const { upsertBroadcastContacts, createBroadcastCampaign } = broadcastOperations;
-export const updateBroadcastCampaign = (campaignId, patch, tenantSlug) =>
-  createBroadcastOperations({ getClient, loadTenant, currentUserId, getTenantSlug: () => tenantSlug }).updateBroadcastCampaign(campaignId, patch);
-export const updateBroadcastRecipient = (campaignId, externalConversationId, patch, tenantSlug) =>
-  createBroadcastOperations({ getClient, loadTenant, currentUserId, getTenantSlug: () => tenantSlug }).updateBroadcastRecipient(campaignId, externalConversationId, patch);
 const teamAgentManagement = createTeamAgentManagement({ getClient });
 export const { saveTeamAgent, updateTeamAgentStatus, removeTeamAgent } = teamAgentManagement;
 
