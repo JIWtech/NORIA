@@ -74,8 +74,6 @@ test('travas de segurança continuam iguais', async () => {
   await assert.rejects(selector.call({ helpers: h.helpers }, input, env), /legacy fallback blocked/);
   h = helpers([[{ id: 't1', status: 'paused', tenant_settings: [settingsRow] }]]);
   await assert.rejects(selector.call({ helpers: h.helpers }, input, env), /active tenant/);
-  h = helpers([[{ id: 't1', status: 'active', tenant_settings: [settingsRow] }]]);
-  await assert.rejects(selector.call({ helpers: h.helpers }, { ...input, tenant_resolution: { source: 'env_fallback' }, instance: '' }, env), /active tenant/);
   h = helpers([[]]);
   assert.equal((await selector.call({ helpers: h.helpers }, input, env)).json.use_conversation_core, false);
   h = helpers([[{ id: 't1', status: 'active', tenant_settings: [] }]]);

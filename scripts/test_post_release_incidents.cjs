@@ -37,12 +37,11 @@ test('entrada: tenant suspenso, canal pendente e associação ambígua são bloq
     await assert.rejects(ingress(async () => rows), /NORIA_CHANNEL_(?:INACTIVE|AMBIGUOUS)/);
   }
 });
-test('entrada: aliases registrados são preservados e ausência comprovada mantém legado', async () => {
+test('entrada: aliases registrados são preservados e instância sem cadastro é recusada', async () => {
   const alias = await ingress(async () => [{ ...channel, external_id: 'provider-id', config: { instance_name: 'registered-instance' } }]);
   assert.equal(alias.json.tenant_slug, 'tenant_a');
-  const absent = await ingress(async () => []);
-  assert.equal(absent.json.tenant_resolution.source, 'env_fallback');
-  assert.equal(absent.json.tenant_slug, 'legacy_tenant');
+  // Sem canal cadastrado não existe tenant padrão: a mensagem entraria no cliente errado.
+  await assert.rejects(ingress(async () => []), /NORIA_CHANNEL_UNKNOWN/);
 });
 test('entrada: resposta fora do formato não comprova ausência do canal', async () => {
   // O teto global de 201 canais saiu: o banco filtra pela instância recebida.

@@ -49,11 +49,18 @@ async function run({texts=['Quero Sandero GT Line','Maria Souza','Entrada de R$ 
     if(table==='tenants')return [{id:'tenant-sales',slug:'sales',status:'active',name:'Sales'}];
     if(table==='tenant_settings')return [{settings}];
     if(table==='channels')return [{external_id:'sales-instance'}];
-    if(table==='magia_claim_turn')return {claimed:true,token:'token',boundary_id:closeAt?'closed-boundary':'initial',messages:texts.map((text,i)=>({id:'m'+i,event_id:'e'+i,text,received_at:new Date().toISOString()}))};
-    if(table==='magia_commit_turn')return {committed:!stale,reason:stale?'new_messages':undefined};
-    if(table==='magia_finish_turn')return {};
-    if(table==='magia_begin_turn_delivery')return {id:'delivery-attempt'};
-    if(table==='magia_confirm_turn_delivery')return {confirmed:true};
+    const contract='noria_turn_lifecycle_v1';
+    if(table==='magia_turn_lifecycle_status')return {ready:true,contract};
+    if(table==='magia_turn_suppression_status')return {contract,evidence:{}};
+    if(table==='magia_gemini_reserve')return {allowed:true};
+    if(['magia_gemini_release','magia_gemini_commit'].includes(table))return {};
+    if(table==='contacts'||table==='conversation_turn_queue')return [];
+    if(table==='magia_fail_turn')return {finished:true,contract,outcome:'review'};
+    if(table==='magia_claim_turn')return {claimed:true,contract,token:'token',boundary_id:closeAt?'closed-boundary':'initial',messages:texts.map((text,i)=>({id:'m'+i,event_id:'e'+i,text,received_at:new Date().toISOString()}))};
+    if(table==='magia_commit_turn')return {committed:!stale,contract,reason:stale?'new_messages':undefined};
+    if(table==='magia_finish_turn')return {finished:true,contract,outcome:body.p_outcome};
+    if(table==='magia_begin_turn_delivery')return {id:'delivery-attempt',delivery_attempt_id:'delivery-attempt',dispatch_allowed:true,contract};
+    if(table==='magia_confirm_turn_delivery')return {confirmed:true,contract};
     if(table==='sales_leads')return currentLead?[humanRace?{...currentLead,revision:99}:currentLead]:[];
     if(table==='sales_documents')return documents;
     if(table==='magia_sales_save'){
@@ -79,7 +86,7 @@ async function run({texts=['Quero Sandero GT Line','Maria Souza','Entrada de R$ 
     {tenant_slug:'sales',tenant_id:'tenant-sales',remoteJid:'5511999999999@s.whatsapp.net',instance:'sales-instance',
       noria_client_policy:{profile:'vehicle_sales_v1',capability:'sales_v1',contract:'noria_policy_v2',tenant_slug:'sales',tenant_id:'tenant-sales',audio_enabled:false,scheduling_enabled:false}},
     {SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake',GEMINI_ENABLED:'true',GEMINI_API_KEY:'fake',
-      EVOLUTION_API_URL_SALES:'https://evo.test',EVOLUTION_API_KEY_SALES:'fake',EVOLUTION_INSTANCE_SALES:'sales-instance'}, {},()=>({}));
+      EVOLUTION_API_URL_SALES:'https://evo.test',EVOLUTION_API_KEY_SALES:'fake',EVOLUTION_INSTANCE_SALES:'sales-instance',NORIA_INGRESS_FORWARD_TOKEN_SALES:'fake'}, {},()=>({}));
   return {result:result.json,calls,sent,saved,generated};
 }
 
@@ -257,14 +264,12 @@ test('declared amounts are parsed only when the customer states them',()=>{
   assert.equal(context.salesAmount('Nao tenho 15 mil'),null);
   assert.equal(context.salesAmount('entrada 30%'),null);
 });
-test('pending onboarded channel cannot enter legacy fallback; existing legacy tenant still can',async()=>{
+test('selector: legacy tenant stays out of the core; contact exclusion requires it',async()=>{
   const selector=new AsyncFunction('$json','$env',fs.readFileSync(path.join(root,'n8n/code/whatsapp_select_core.js'),'utf8'));
-  const input={tenant_slug:'legacy',instance:'new-instance',tenant_resolution:{source:'env_fallback'}};
+  const input={tenant_slug:'legacy',instance:'new-instance',tenant_resolution:{source:'channels.config'}};
   const env={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake'};
-  const helpers={httpRequest:async({url})=>url.includes('/channels?')?[{status:'pending',config:{onboarding_package:'wesley'}}]:[]};
-  await assert.rejects(selector.call({helpers},input,env),/do not use fallback/);
   // The selector reads tenant and routing settings in one request (tenant_settings embedded, routing fields only).
-  helpers.httpRequest=async({url})=>url.includes('/channels?')?[]:[{id:'legacy',status:'active',tenant_settings:[{}]}];
+  const helpers={httpRequest:async()=>[{id:'legacy',status:'active',tenant_settings:[{}]}]};
   const legacy=await selector.call({helpers},input,env);assert.equal(legacy.json.use_conversation_core,false);
   helpers.httpRequest=async()=>[{id:'sales',status:'active',tenant_settings:[{exclusion:true}]}];
   await assert.rejects(selector.call({helpers},{...input,tenant_resolution:{source:'channels.external_id'}},env),/legacy fallback blocked/);

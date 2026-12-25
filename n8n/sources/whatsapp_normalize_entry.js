@@ -142,10 +142,9 @@ if (!messageText && messageType.toLowerCase().includes('audio')) {
 }
 
 const phone = remoteJid.split('@')[0].split(':')[0].replace(/\D/g, '');
-const instance = text(input.instance || input.instanceName || input.instanceId || data.instance || data.instanceName || data.instanceId || env('EVOLUTION_INSTANCE_JIW'));
-const fallbackTenant = normalizeSlug(env('WHATSAPP_TENANT_SLUG', env('DEFAULT_TENANT_SLUG', 'jiw'))) || 'jiw';
-let tenantSlug = fallbackTenant;
-let tenantResolution = { tenant_slug: fallbackTenant, source: 'env_fallback' };
+const instance = text(input.instance || input.instanceName || input.instanceId || data.instance || data.instanceName || data.instanceId);
+let tenantSlug;
+let tenantResolution;
 const supabaseUrl = text(env('SUPABASE_URL')).replace(/\/$/, '');
 const serviceKey = text(env('SUPABASE_SERVICE_ROLE_KEY'));
 const isEvolutionOwnerSaved = data.isMyContact === true
@@ -169,8 +168,8 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
       if (attempt !== 0 || !transient) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
     }
   }
-  // Resposta fora do formato não comprova ausência da instância. Falha ou ambiguidade
-  // não pode chegar ao fallback de tenant nem à gravação do contato.
+  // Falha, ambiguidade ou instância sem cadastro param aqui: não existe tenant padrão,
+  // e nada pode chegar à gravação do contato.
   if (!Array.isArray(rows)) throw new Error('NORIA_CHANNEL_RESOLUTION_UNAVAILABLE');
   const expected = normalizeSlug(instance);
   const matches = rows.filter(channel => {
@@ -180,11 +179,10 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
   });
   if (matches.length > 1) throw new Error('NORIA_CHANNEL_AMBIGUOUS');
   const match = matches[0];
-  if (match) {
-    if (match.status !== 'active' || match.tenants?.status !== 'active' || !normalizeSlug(match.tenants?.slug)) throw new Error('NORIA_CHANNEL_INACTIVE');
-    tenantSlug = normalizeSlug(match.tenants.slug);
-    tenantResolution = { tenant_slug: tenantSlug, source: 'channels.config', channel: match };
-  }
+  if (!match) throw new Error('NORIA_CHANNEL_UNKNOWN');
+  if (match.status !== 'active' || match.tenants?.status !== 'active' || !normalizeSlug(match.tenants?.slug)) throw new Error('NORIA_CHANNEL_INACTIVE');
+  tenantSlug = normalizeSlug(match.tenants.slug);
+  tenantResolution = { tenant_slug: tenantSlug, source: 'channels.config', channel: match };
 }
 
 // Per-tenant ingress forwarding credential. Other existing routes remain opt-in.

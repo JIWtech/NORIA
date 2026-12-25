@@ -16,12 +16,6 @@ const read = async url => {
     return this.helpers.httpRequest({ method: 'GET', url, headers, json: true, timeout: 5000 });
   }
 };
-// A registered but pending channel must never fall back to another tenant's legacy flow.
-if (input.tenant_resolution?.source === 'env_fallback' && input.instance) {
-  const registered = await read(base + '/rest/v1/channels?select=id,status,config&external_id=eq.' + encodeURIComponent(input.instance) + '&type=eq.whatsapp&limit=2');
-  if (registered.some(row => row.config?.onboarding_package || row.config?.transport_guard))
-    throw new Error('Registered channel not resolved as active; do not use fallback');
-}
 // One request with only the routing fields: the full settings carries prompts and snapshots (over 100 KB).
 const fields = 'mode:settings->>whatsapp_processing_mode,capability:settings->>conversation_capability,'
   + 'exclusion:settings->contact_exclusion_enabled,quiet:settings->debounce_window_ms,fragment:settings->fragment_debounce_window_ms';
@@ -34,9 +28,7 @@ const useCore = settings.mode === 'conversation_core_v1';
 if ((settings.exclusion === true || settings.exclusion === 'true') && !useCore) {
   throw new Error('Contact exclusions require the guarded conversation core; legacy fallback blocked');
 }
-if (useCore && (tenant.status !== 'active' || input.tenant_resolution?.source === 'env_fallback')) {
-  throw new Error('Core requires active tenant resolved by channel instance');
-}
+if (useCore && tenant.status !== 'active') throw new Error('Core requires active tenant');
 return { json: { ...input, tenant_id: tenant.id, use_conversation_core: useCore,
   core_sales: settings.capability === 'sales_v1',
   core_quiet_ms: Math.max(3000, Math.min(Number(settings.quiet) || 8000, 12000)),

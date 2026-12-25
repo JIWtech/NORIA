@@ -18,7 +18,8 @@ async function run({ texts=['Oi','Quero agendar','Bronze Classico','29/09/2099 a
         deposit_source:'tenant_settings',messages:{home_booking:'fixture',home_info:'fixture',clinic_prefix:'fixture',clinic_home_note:'fixture',home_schedule:'fixture',spray_schedule:'fixture'}}
     }};
   const environment={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake',GEMINI_ENABLED:'true',GEMINI_API_KEY:'fake',
-    EVOLUTION_API_URL_CLINIC:'https://evo.test',EVOLUTION_API_KEY_CLINIC:'fake',EVOLUTION_INSTANCE_CLINIC:'clinic'};
+    EVOLUTION_API_URL_CLINIC:'https://evo.test',EVOLUTION_API_KEY_CLINIC:'fake',EVOLUTION_INSTANCE_CLINIC:'clinic',NORIA_INGRESS_FORWARD_TOKEN_CLINIC:'fake'};
+  const contract='noria_turn_lifecycle_v1';
   const settings={whatsapp_processing_mode:enabled?'conversation_core_v1':'',ai_model:'gemini-2.5-flash-lite',ai_enabled:true,
     system_prompt:'Atendente da clinica',payment_signal_enabled:true,appointment_payment_trigger:'SINAL PAGO',
     payment_signal_ack_message:'Ta bom! Vou confirmar aqui, um momento',payment_signal_confirmation_message:'Reserva efetuada!',
@@ -42,15 +43,21 @@ async function run({ texts=['Oi','Quero agendar','Bronze Classico','29/09/2099 a
     if(u.hostname==='generativelanguage.googleapis.com'){generated++;return {candidates:[{content:{parts:[{text:typeof response==='object'?JSON.stringify(response):response}]},finishReason:'STOP'}],usageMetadata:{totalTokenCount:10}};}
     assert.equal(u.hostname,'db.test');
     const table=u.pathname.split('/').at(-1);
-    if(table==='magia_claim_turn')return {claimed:true,token:'claim-1',boundary_id:closeAt?'close-1':'initial',messages:texts.map((text,i)=>({event_id:'e'+i,id:'m'+i,text,name:'Cliente',received_at:new Date(Date.now()-1000).toISOString()}))};
-    if(table==='magia_begin_turn_delivery')return {id:'delivery-attempt-1'};
-    if(table==='magia_confirm_turn_delivery')return {confirmed:true};
+    if(table==='magia_turn_lifecycle_status')return {ready:true,contract};
+    if(table==='magia_turn_suppression_status')return {contract,evidence:{}};
+    if(table==='magia_gemini_reserve')return {allowed:true};
+    if(['magia_gemini_release','magia_gemini_commit'].includes(table))return {};
+    if(table==='contacts'||table==='conversation_turn_queue')return [];
+    if(table==='magia_fail_turn'){finishes.push('review');return {finished:true,contract,outcome:'review'};}
+    if(table==='magia_claim_turn')return {claimed:true,contract,token:'claim-1',boundary_id:closeAt?'close-1':'initial',messages:texts.map((text,i)=>({event_id:'e'+i,id:'m'+i,text,name:'Cliente',received_at:new Date(Date.now()-1000).toISOString()}))};
+    if(table==='magia_begin_turn_delivery')return {id:'delivery-attempt-1',delivery_attempt_id:'delivery-attempt-1',dispatch_allowed:true,contract};
+    if(table==='magia_confirm_turn_delivery')return {confirmed:true,contract};
     if(table==='magia_merge_channel_event_raw'){
       if(audioFailure==='persist')throw Error('DB failed');
       return {applied:true};
     }
-    if(table==='magia_commit_turn')return stale?{committed:false,reason:'new_messages'}:{committed:true};
-    if(table==='magia_finish_turn'){finishes.push(body.p_outcome);return {finished:true};}
+    if(table==='magia_commit_turn')return stale?{committed:false,reason:'new_messages',contract}:{committed:true,contract};
+    if(table==='magia_finish_turn'){finishes.push(body.p_outcome);return {finished:true,contract,outcome:body.p_outcome};}
     if(table==='magia_appointment_availability'){if(availabilityError)throw Error('RPC unavailable');return {available_starts:available};}
     if(['magia_reserve_appointment','magia_reserve_session_appointment'].includes(table)){
       if(failAppointment)throw Error('SLOT_UNAVAILABLE');

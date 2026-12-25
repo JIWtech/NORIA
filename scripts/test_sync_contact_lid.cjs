@@ -34,6 +34,62 @@ test('nome da própria empresa não é gravado no contato', async () => {
   assert.ok((await names('Núbia Souza')).includes('Núbia Souza'));
 });
 
+// Banco simulado com os filtros que o nó usa, para provar qual cadastro é aproveitado.
+async function syncWithContacts(input, contacts, { conflict } = {}) {
+  const calls = [];
+  const request = async ({ method, url, body }) => {
+    const u = new URL(url), table = u.pathname.split('/').at(-1);
+    if (table !== 'contacts') return table === 'tenants' ? [{ id: 't1' }] : [];
+    calls.push({ method, id: u.searchParams.get('id'), body });
+    if (method === 'GET') return contacts.filter(c => ['external_handle', 'phone'].every(k => {
+      const f = u.searchParams.get(k);
+      return !f || (f === 'is.null' ? c[k] == null : f === 'eq.' + c[k]);
+    }));
+    if (method === 'POST') {
+      if (conflict) { contacts.push(conflict); throw Object.assign(new Error('duplicate key'), { statusCode: 409 }); }
+      contacts.push({ id: 'novo', ...body });
+      return [contacts.at(-1)];
+    }
+    Object.assign(contacts.find(c => 'eq.' + c.id === u.searchParams.get('id')), body);
+    return [];
+  };
+  const out = await run.call({ helpers: { httpRequest: request } }, input, { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k' });
+  return { out: out.json, calls, contacts };
+}
+const jid = '5511999990000@s.whatsapp.net';
+const imported = () => ({ id: 'importado', tenant_id: 't1', name: 'Cliente Ana Agenda', phone: '5511999990000', external_handle: null, source_channel: 'vcf_import', metadata: { known_client: true } });
+
+test('contato importado sem identificador é aproveitado, sem criar outro', async () => {
+  const { out, calls, contacts } = await syncWithContacts({ ...base, remoteJid: jid }, [imported()]);
+  assert.equal(contacts.length, 1);
+  assert.ok(!calls.some(c => c.method === 'POST'));
+  assert.equal(out.contact_id, 'importado');
+  assert.equal(contacts[0].external_handle, jid);
+  // A IA continua usando o nome do WhatsApp; o da agenda fica guardado.
+  assert.equal(contacts[0].name, 'Ana');
+  assert.equal(contacts[0].metadata.known_client, true);
+  assert.equal(contacts[0].metadata.imported_name, 'Cliente Ana Agenda');
+});
+
+test('importado aproveitado numa mensagem da loja não vira o nome usado pela IA', async () => {
+  const { contacts } = await syncWithContacts({ ...base, remoteJid: jid, fromMe: true }, [imported()]);
+  assert.equal(contacts.length, 1);
+  assert.equal(contacts[0].name, null);
+  assert.equal(contacts[0].metadata.imported_name, 'Cliente Ana Agenda');
+});
+
+test('identificador @lid sem telefone não procura contato importado', async () => {
+  const { contacts } = await syncWithContacts({ ...base, remoteJid: '5511999990000@lid' }, [imported()]);
+  assert.equal(contacts.length, 2);
+});
+
+test('duas primeiras mensagens ao mesmo tempo: quem perde a corrida usa o cadastro que venceu', async () => {
+  const conflict = { id: 'vencedor', tenant_id: 't1', name: 'Ana', phone: '5511999990000', external_handle: jid, source_channel: 'whatsapp', metadata: {} };
+  const { out, contacts } = await syncWithContacts({ ...base, remoteJid: jid }, [], { conflict });
+  assert.equal(contacts.length, 1);
+  assert.equal(out.contact_id, 'vencedor');
+});
+
 test('JID normal continua gravando o telefone', async () => {
   const writes = await sync({ ...base, remoteJid: '5511999990000@s.whatsapp.net' });
   assert.ok(writes.some(w => w.table === 'contacts' && w.body && w.body.phone === '5511999990000'), JSON.stringify(writes));

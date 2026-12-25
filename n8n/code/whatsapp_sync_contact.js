@@ -132,6 +132,17 @@ async function syncWhatsappContact() {
       method: 'GET', url: `${supabaseUrl}/rest/v1/contacts?select=id,name,phone,external_handle,source_channel,avatar_url,avatar_fetched_at,metadata${filter}`, headers,
     });
     let contact = Array.isArray(rows) ? rows[0] || null : null;
+    // Cadastro importado da agenda tem telefone, mas não o identificador do WhatsApp: é a mesma pessoa.
+    // O nome do WhatsApp prevalece, como num cadastro novo; o da agenda fica em metadata.imported_name.
+    let adopted = false;
+    if (!contact && phone) {
+      const byPhone = await request.call(this, {
+        method: 'GET', url: `${supabaseUrl}/rest/v1/contacts?select=id,name,phone,external_handle,source_channel,avatar_url,avatar_fetched_at,metadata`
+          + `&tenant_id=eq.${encodeURIComponent(tenantId)}&external_handle=is.null&phone=eq.${encodeURIComponent(phone)}&deleted_at=is.null&order=created_at.asc,id.asc&limit=1`, headers,
+      });
+      contact = Array.isArray(byPhone) ? byPhone[0] || null : null;
+      adopted = Boolean(contact);
+    }
     const hasDuplicates = Array.isArray(rows) && rows.length > 1;
     const isOutbound = Boolean(input.is_manual_whatsapp_outbound || input.fromMe || input.direction === 'outbound');
     const candidateName = isOutbound ? '' : String(input.contactName || '').trim();
@@ -186,7 +197,7 @@ async function syncWhatsappContact() {
       const created = await request.call(this, {
         method: 'POST', url: `${supabaseUrl}/rest/v1/contacts`, headers: { ...headers, Prefer: 'return=representation' },
         body: { tenant_id: tenantId, name: incomingName, phone: phone || null, external_handle: handle, source_channel: 'whatsapp', metadata: initialMetadata },
-      });
+      }).catch(() => null);
       contact = Array.isArray(created) ? created[0] || null : created || null;
       // A concurrent first message may have won a database constraint race. Reuse
       // the deterministic oldest contact if it already exists; never create again.
@@ -221,7 +232,7 @@ async function syncWhatsappContact() {
     const currentIsUseful = usefulName(currentName, contact.phone || phone, input);
     const incomingIsUseful = Boolean(incomingName);
     let chosenName = currentName;
-    if (!currentIsUseful && incomingIsUseful) {
+    if (adopted || (!currentIsUseful && incomingIsUseful)) {
       chosenName = incomingName;
     } else if (currentIsUseful) {
       chosenName = currentName;
@@ -232,7 +243,8 @@ async function syncWhatsappContact() {
       phone: phone || contact.phone || null,
       external_handle: handle,
       source_channel: 'whatsapp',
-      ...(chosenName && chosenName !== currentName ? { name: chosenName } : {}),
+      ...((chosenName || adopted) && chosenName !== currentName ? { name: chosenName } : {}),
+      ...(adopted && currentName && chosenName !== currentName ? { metadata: { ...objectValue(contact.metadata), imported_name: currentName } } : {}),
     };
     if (Object.values(identityPatch).some((value) => value !== undefined)) {
       await request.call(this, {
