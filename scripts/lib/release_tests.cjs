@@ -70,7 +70,7 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_whatsapp_media_atomic_confirmation.cjs', 'scripts/test_whatsapp_media_ingestion.cjs',
   'scripts/lib/publicacao_n8n.test.cjs', 'clients/joyeria/catalogo_pdf/gerar_carga_catalogo.test.cjs',
   'clients/joyeria/configuracao/configuracao.test.cjs',
-  'scripts/test_banco_permissoes_e_contatos.cjs',
+  'scripts/test_banco_permissoes_e_contatos.cjs', 'scripts/test_limpar_midias_antigas.cjs',
   // Atualizados em 24/12/2026. Os casos de regra antiga aparecem como "todo", com o motivo (lib/casos_pendentes.cjs).
   'scripts/test_genesis_p0_trade_in.cjs', 'scripts/test_joao_victor_incident_repro.cjs',
   'scripts/test_out_of_hours_and_silence.cjs', 'scripts/test_p0_final_audit.cjs',
