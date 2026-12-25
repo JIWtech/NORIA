@@ -1,4 +1,4 @@
-// Proposta 20261113000000_appointment_requests_one_per_recipient (NÃO aplicada em produção), validada em PGlite:
+// Migração appointment_requests_one_per_recipient (registrada em produção), validada em PGlite:
 // um pedido aberto por pessoa atendida na conversa; sem recipient_key o comportamento da migração 031 é o mesmo.
 const test = require('node:test');
 const assert = require('node:assert/strict');

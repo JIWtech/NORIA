@@ -13,6 +13,8 @@ Leitura local em 21/11/2026. Este índice descreve os 59 arquivos encontrados na
 
 Não se deve reaplicar em lote: arquivos antigos podem ser substituídos por revisões, e rollback desfaz estado. Confira o estado remoto e o histórico antes de qualquer operação autorizada.
 
+**Atualização de 24/12/2026:** estes 11 SQL estão registrados em produção e foram para `supabase/migrations/`, com a versão registrada no nome (veja o [histórico](../migrations/HISTORICO.md)). As linhas deles abaixo ficam como registro da inspeção antiga: `genesis_inventory_vehicle_images`, `gemini_tenant_daily_budget`, `appointment_requests_one_per_recipient`, `salon_appointment_outcomes`, `channel_media_exact_tenant_scope`, `ingress_landline_commercial_v1`, `semantic_automated_contact_ignore_v1`, `slot_proposal_v1`, `turn_fail_provider_rejected_v1`, `turn_queue_closure_recovery_v1` e `turn_queue_retry_provisioning_v1`. Os rollbacks continuam aqui.
+
 ## Arquivos
 
 | Arquivo | Classificação/status pela evidência local | Evidência local | Referências diretas em scripts/testes |
