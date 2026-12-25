@@ -8,6 +8,7 @@ import {
   appointmentRequestErrorMessage,
   appointmentRequestState,
   mergeOpenAppointmentRequests,
+  signalDeliveryCheckable,
 } from '../../src/services/appointments/appointmentRequest.js';
 
 const CHAT = '5521999990001@s.whatsapp.net';
@@ -28,6 +29,21 @@ const keys = ['conversas_ia', 'aguardando_humano', 'confirmar_agendamento', 'age
 const config = (withColumn = true) => ({ columns: keys.filter((key) => withColumn || key !== 'confirmar_agendamento').map((key, position) => ({ id: key, title: key, automationKey: key, position })), appointmentOutcomeTracking: true });
 const columnOf = (columns) => columns.find((column) => column.cards.some((card) => card.externalConversationId === CHAT));
 const cardOf = (columns) => columnOf(columns)?.cards.find((card) => card.externalConversationId === CHAT);
+
+test('envio preso há mais de 2 minutos pode ser conferido, no pedido e no sinal; o recente ainda está enviando', () => {
+  const ago = (minutes) => new Date(NOW - minutes * 60000).toISOString();
+  const state = (minutes) => appointmentRequestState({ startsAt: FUTURE, metadata: { confirmation_state: 'sending', confirmation_at: ago(minutes) } }, { now: NOW });
+  assert.equal(state(1).sending, true);
+  assert.equal(state(1).uncertain, false);
+  assert.equal(state(3).sending, false);
+  assert.equal(state(3).uncertain, true);
+  const signal = (minutes) => signalDeliveryCheckable({ signal_confirmation_state: 'sending', signal_confirmation_at: ago(minutes) }, NOW);
+  assert.equal(signal(1), false);
+  assert.equal(signal(3), true);
+  assert.equal(signalDeliveryCheckable({ signal_confirmation_state: 'uncertain' }, NOW), true);
+  assert.equal(signalDeliveryCheckable({ signal_confirmation_state: 'sent' }, NOW), false);
+  assert.equal(signalDeliveryCheckable(undefined, NOW), false);
+});
 
 test('pedido aberto vai para a coluna e traz a ação de confirmar', () => {
   const columns = eventsToKanban([], 'ic_salon', [request()], config());

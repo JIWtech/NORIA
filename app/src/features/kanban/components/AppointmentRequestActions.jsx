@@ -5,6 +5,7 @@ import { appointmentRequestErrorMessage, appointmentRequestState, rejectionSucce
 import { AppointmentDetails } from './AppointmentDetails.jsx';
 import { SuggestedSlotDialog } from './SuggestedSlotDialog.jsx';
 import { AppointmentConfirmDialog } from '../../appointments/components/AppointmentConfirmDialog.jsx';
+import { DeliveryCheck } from './DeliveryCheck.jsx';
 import { ProposalDeliveryDialog } from './ProposalDeliveryDialog.jsx';
 
 const conflictLine = (item) => `${item.title || 'Agendamento'} (${new Date(item.starts_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })})`;
@@ -69,8 +70,7 @@ export function AppointmentRequestActions({ card, tenantSlug, staleHours, sugges
     }, rejectionSuccessMessage(extra), 'Não foi possível enviar o aviso.');
   };
 
-  const resolve = (event, resolution) => {
-    event.stopPropagation();
+  const resolve = (resolution) => {
     perform(resolution, () => send('confirm_appointment_request', { uncertain_resolution: resolution }),
       'Situação do pedido atualizada.', 'Não foi possível atualizar o pedido.');
   };
@@ -111,13 +111,7 @@ export function AppointmentRequestActions({ card, tenantSlug, staleHours, sugges
           <button type="button" className="appointment-request-secondary" disabled={Boolean(busy)} onClick={() => setCheckingProposal(true)}>Conferir proposta</button>
         </>
       ) : state.uncertain ? (
-        <>
-          <span className="appointment-request-alert"><AlertTriangle size={12} /> Veja no WhatsApp se a mensagem chegou</span>
-          <div className="appointment-request-buttons">
-            <button type="button" className="confirm-signal-button" disabled={Boolean(busy)} onClick={(event) => resolve(event, 'delivered')}>Chegou</button>
-            <button type="button" className="appointment-request-secondary" disabled={Boolean(busy)} onClick={(event) => resolve(event, 'not_delivered')}>Não chegou</button>
-          </div>
-        </>
+        <DeliveryCheck disabled={Boolean(busy)} onResolve={resolve} />
       ) : (
         <div className="appointment-request-buttons">
           {state.canConfirm && (

@@ -41,11 +41,12 @@ const NO_SHOW_CARD = {
   detachedFromConversation: true,
 };
 
-async function render(tenantSlug, outcome) {
+async function render(tenantSlug, outcome, card = NO_SHOW_CARD) {
   const Kanban = await setup();
   const { renderToStaticMarkup } = require('react-dom/server');
+  const key = card.targetColumnId;
   return renderToStaticMarkup(React.createElement(Kanban, {
-    kanbanColumns: [{ id: 'nao_compareceu', name: 'Não compareceu', title: 'Não compareceu', position: 0, automationKey: 'nao_compareceu', cards: [NO_SHOW_CARD] }],
+    kanbanColumns: [{ id: key, name: card.stage, title: card.stage, position: 0, automationKey: key, cards: [card] }],
     tenantSlug,
     tenantName: 'Teste',
     tenantSettings: { timezone: 'America/Sao_Paulo', settings: { appointment_outcome_tracking: true, ...(outcome ? { appointment_outcome: outcome } : {}) } },
@@ -55,6 +56,18 @@ async function render(tenantSlug, outcome) {
 test('o convite para remarcar aparece com o fluxo reschedule_invite, em qualquer tenant', async () => {
   assert.match(await render('ic_salon', { no_show_flow: 'reschedule_invite' }), /Convidar para remarcar/);
   assert.match(await render('outro_tenant', { no_show_flow: 'reschedule_invite' }), /Convidar para remarcar/);
+});
+
+test('sinal com entrega incerta: o cartão pergunta se a mensagem chegou, em vez de oferecer um novo envio', async () => {
+  const signalCard = (metadata) => ({ ...NO_SHOW_CARD, appointmentStatus: 'payment_reported', stage: 'Verificar sinal',
+    targetColumnId: 'verificar_sinal', actionType: 'confirm_signal', appointmentMetadata: metadata });
+  const uncertain = await render('arte_bronze', null, signalCard({ signal_confirmation_state: 'uncertain' }));
+  assert.match(uncertain, /Chegou<\/button>/);
+  assert.match(uncertain, /Não chegou<\/button>/);
+  assert.doesNotMatch(uncertain, /Confirmar sinal/);
+  const normal = await render('arte_bronze', null, signalCard({}));
+  assert.match(normal, /Confirmar sinal/);
+  assert.doesNotMatch(normal, /Não chegou/);
 });
 
 test('sem a opção, ou com a mensagem com Pix, o convite não aparece, nem no Salon', async () => {

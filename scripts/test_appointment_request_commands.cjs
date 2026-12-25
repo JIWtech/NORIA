@@ -239,6 +239,19 @@ for (const [label, router] of routers) {
     }
   });
 
+  test(label + ': envio preso há mais de 2 minutos pode ser conferido; recente, não', async () => { use();
+    const sending = (at) => ({ confirmation_state: 'sending', confirmation_action: 'confirm', confirmation_command: 'preso', confirmation_at: at });
+    const recent = await run({ metadata: sending(new Date().toISOString()), payload: { uncertain_resolution: 'delivered' } });
+    assert.equal(recent.result.ok, false);
+    assert.equal(recent.writes.length, 0);
+    const lost = await run({ metadata: sending('2026-01-01T00:00:00Z'), payload: { uncertain_resolution: 'not_delivered' } });
+    assert.equal(lost.result.ok, true, JSON.stringify(lost.result));
+    assert.equal(lost.sends, 0);
+    assert.equal(lost.row.status, 'pending_confirmation');
+    assert.equal(lost.row.metadata.confirmation_state, undefined);
+    assert.equal(lost.row.metadata.confirmation_at, undefined);
+  });
+
   test(label + ': confirmação contextual registra o identificador final e remove o texto temporário', async () => { use();
     const r = await run({ config: { ...request, reply_mode: 'contextual' } });
     assert.equal(r.result.ok, true, JSON.stringify(r.result));

@@ -11,7 +11,7 @@ const FLYER={id:'aviso_sem_remarcacao',title:'Aviso',active:true,storage_bucket:
   mime_type:'image/jpeg',file_name:'aviso.jpg',caption:''};
 
 // failMedia: true derruba todo envio de imagem; um texto derruba só a imagem cujo link termina com ele.
-async function run({status='payment_reported',chat='chat',member=true,race=false,failSend=false,failMedia=false,metadata={},settings={}}={}) {
+async function run({status='payment_reported',chat='chat',member=true,race=false,failSend=false,failMedia=false,metadata={},settings={},payload={}}={}) {
   const row={id:'appt',tenant_id:'clinic',channel_type:'whatsapp',external_conversation_id:chat,status,metadata,contact_name:'Ana Souza',
     starts_at:'2026-12-12T13:00:00Z',updated_at:'2026-09-25T10:00:00Z'};
   const sends=[];const writes=[];
@@ -47,7 +47,7 @@ async function run({status='payment_reported',chat='chat',member=true,race=false
     if(table==='magia_record_turn_control_event')return record(body.p_event,'control-event');
     throw Error('Unexpected '+url);
   };
-  const input={headers:{authorization:'Bearer test'},body:{command:'confirm_payment_signal',tenant_slug:'clinic',payload:{appointment_id:'appt',channel_type:'whatsapp',external_conversation_id:'chat'}}};
+  const input={headers:{authorization:'Bearer test'},body:{command:'confirm_payment_signal',tenant_slug:'clinic',payload:{appointment_id:'appt',channel_type:'whatsapp',external_conversation_id:'chat',...payload}}};
   const env={SUPABASE_URL:'https://db.test',SUPABASE_ANON_KEY:'anon',SUPABASE_SERVICE_ROLE_KEY:'fake',EVOLUTION_API_URL_CLINIC:'https://evo.test',EVOLUTION_API_KEY_CLINIC:'fake',EVOLUTION_INSTANCE_CLINIC:'clinic'};
   return {result:(await fn.call({helpers:{httpRequest:req}},input,env,{})).json,sends,writes,row};
 }
@@ -73,6 +73,32 @@ test('uncertain delivery remains blocked and is never confirmed or blindly resen
   const r=await run({failSend:true});assert.equal(r.result.ok,false);assert.equal(r.row.status,'payment_reported');
   assert.equal(r.row.metadata.signal_confirmation_state,'uncertain');
   const retry=await run({metadata:r.row.metadata});assert.equal(retry.sends.length,0);assert.equal(retry.result.ok,false);
+});
+test('entrega incerta do sinal: a equipe confere no WhatsApp e o cartão destrava, sem novo envio',async()=>{
+  const uncertain=(await run({failSend:true})).row.metadata;
+  const delivered=await run({metadata:uncertain,payload:{uncertain_resolution:'delivered'}});
+  assert.equal(delivered.result.ok,true,JSON.stringify(delivered.result));assert.equal(delivered.sends.length,0);
+  assert.equal(delivered.row.status,'confirmed');assert.equal(delivered.row.metadata.signal_confirmation_state,'sent');
+  assert.equal(delivered.row.metadata.payment_status,'confirmed_by_operator');
+  const lost=await run({metadata:uncertain,payload:{uncertain_resolution:'not_delivered'}});
+  assert.equal(lost.result.ok,true,JSON.stringify(lost.result));assert.equal(lost.sends.length,0);
+  assert.equal(lost.row.status,'payment_reported');assert.deepEqual(lost.row.metadata,{});
+  const retry=await run({metadata:lost.row.metadata});assert.equal(retry.row.status,'confirmed');assert.equal(retry.sends.length,1);
+});
+test('envio do sinal em andamento só pode ser conferido depois de 2 minutos',async()=>{
+  const sending=at=>({signal_confirmation_state:'sending',signal_confirmation_command:'envio',signal_confirmation_at:at});
+  const payload={uncertain_resolution:'delivered'};
+  const recent=await run({metadata:sending(new Date().toISOString()),payload});
+  assert.equal(recent.result.ok,false);assert.equal(recent.writes.length,0);
+  const stuck=await run({metadata:sending('2026-09-25T10:00:00Z'),payload});
+  assert.equal(stuck.result.ok,true,JSON.stringify(stuck.result));assert.equal(stuck.row.status,'confirmed');assert.equal(stuck.sends.length,0);
+});
+test('conferência do sinal é recusada sem entrega incerta, com resposta inválida ou se o cartão mudou',async()=>{
+  const uncertain={signal_confirmation_state:'uncertain',signal_confirmation_command:'envio'};
+  for(const options of [{metadata:{}},{metadata:uncertain,payload:{uncertain_resolution:'talvez'}},{metadata:uncertain,race:true},{metadata:uncertain,chat:'other'}]){
+    const r=await run({payload:{uncertain_resolution:'delivered'},...options});
+    assert.equal(r.result.ok,false);assert.equal(r.writes.length,0);assert.equal(r.sends.length,0);
+  }
 });
 
 test('sinal em 3 etapas: confirma direto de pending_payment (sinal pago no espaço) e aguardando_verificacao',async()=>{

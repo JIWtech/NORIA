@@ -3,7 +3,18 @@ import { userFacingError } from '../../utils/userFacingError.js';
 // Pedido de agendamento aguardando confirmação do dono (status pending_confirmation, migração 031).
 // O servidor confere versão e horário de novo: aqui só se decide o que o cartão mostra.
 
-const PROPOSAL_STUCK_MS = 2 * 60 * 1000;
+// 'sending' preso (o n8n caiu no meio do envio): depois de 2 minutos a equipe pode conferir, como no incerto.
+const SEND_STUCK_MS = 2 * 60 * 1000;
+function sendStuck(startedAt, now) {
+  const started = Date.parse(startedAt || '');
+  return Number.isFinite(started) && now - started > SEND_STUCK_MS;
+}
+
+// Confirmação do sinal com entrega não comprovada: a equipe confere no WhatsApp e responde no cartão.
+export function signalDeliveryCheckable(metadata, now = Date.now()) {
+  const state = metadata?.signal_confirmation_state;
+  return state === 'uncertain' || (state === 'sending' && sendStuck(metadata.signal_confirmation_at, now));
+}
 
 // O envio da proposta só funciona com as duas chaves: enviar e ler a resposta. O servidor confere de novo.
 // O slug fica de propósito (decisão de 27/11): só o motor de salão (n8n/sources/salon/salon_engine.js)
@@ -23,12 +34,12 @@ export function appointmentRequestState({ startsAt, metadata } = {}, { now = Dat
   const data = metadata || {};
   const version = Number(data.request_version) || 0;
   const expired = Date.parse(startsAt || '') <= now;
-  const sending = data.confirmation_state === 'sending';
   const proposalUncertain = data.confirmation_state === 'uncertain' && data.slot_proposal?.status === 'uncertain';
-  // 'sending' preso (o n8n caiu entre preparar e ativar): depois de 2 minutos a equipe pode conferir, como no incerto.
-  const preparedAt = Date.parse(data.slot_proposal?.prepared_at || '');
-  const proposalStuck = sending && data.slot_proposal?.status === 'sending' && Number.isFinite(preparedAt) && now - preparedAt > PROPOSAL_STUCK_MS;
-  const uncertain = data.confirmation_state === 'uncertain' && !proposalUncertain;
+  const proposalSending = data.slot_proposal?.status === 'sending';
+  const proposalStuck = data.confirmation_state === 'sending' && proposalSending && sendStuck(data.slot_proposal.prepared_at, now);
+  const requestStuck = data.confirmation_state === 'sending' && !proposalSending && sendStuck(data.confirmation_at, now);
+  const sending = data.confirmation_state === 'sending' && !requestStuck;
+  const uncertain = requestStuck || (data.confirmation_state === 'uncertain' && !proposalUncertain);
   const updatedAt = Date.parse(data.request_updated_at || '');
   const stale = Number(staleHours) > 0 && Number.isFinite(updatedAt) && now - updatedAt >= Number(staleHours) * 3600000;
   return {
@@ -64,7 +75,7 @@ const REFUSALS = [
   [/Envio em andamento/, 'Há um envio em andamento ou com entrega incerta. Confira no WhatsApp (ou use "Conferir proposta") antes de tentar de novo.'],
   [/alterado pela cliente/, 'A pessoa mudou este pedido. Confira os dados e tente de novo.'],
   [/alterado por outro operador|alterado simultaneamente/, 'Outra pessoa alterou este pedido. Confira os dados e tente de novo.'],
-  [/entrega (?:nao comprovada|incerta)/i, 'Não deu para comprovar a entrega. Veja no WhatsApp se a mensagem chegou.'],
+  [/entrega (?:da confirmacao )?(?:nao comprovada|incerta)/i, 'Não deu para comprovar a entrega. Veja no WhatsApp se a mensagem chegou.'],
   [/horario deste pedido ja passou/, 'O horário deste pedido já passou. Sugira outro horário à pessoa.'],
   [/nao esta mais aguardando confirmacao/, 'Este pedido já foi resolvido.'],
 ];

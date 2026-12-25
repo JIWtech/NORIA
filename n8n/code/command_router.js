@@ -260,7 +260,7 @@ function geminiKeyFor(tenantSlug) {
       p_board_id: boardId,
       p_positions: payload.orderedAutomationKeys.map((automation_key, position) => ({ automation_key, position })),
     });
-    return { ok: true, board_id: boardId, orderedAutomation_keys: payload.orderedAutomationKeys };
+    return { ok: true, board_id: boardId, orderedAutomationKeys: payload.orderedAutomationKeys };
   }
 
   function paymentSignalConfirmationMessage(settings = {}) {
@@ -308,10 +308,13 @@ function renderAppointmentRequest(template, appointment, timeZone, invalidMessag
     return guess;
   }
 
-  async function loadTenantTimezone(tenantId) {
-    const { supabaseUrl } = supabaseConfig();
-    const rows = await httpJson('GET', supabaseUrl + '/rest/v1/tenant_settings?select=timezone&tenant_id=eq.' + encodeURIComponent(tenantId) + '&limit=1', serviceHeaders());
-    return String((Array.isArray(rows) ? rows[0]?.timezone : '') || 'America/Sao_Paulo');
+  // Fuso do tenant, já trazido por loadTenantSettings.
+  const timeZoneOf = settings => String(settings.timezone || 'America/Sao_Paulo');
+
+  // Envio preso (o n8n caiu entre reservar e registrar): depois de 2 minutos a equipe pode conferir, como no incerto.
+  function sendStuck(startedAt) {
+    const age = Date.now() - Date.parse(startedAt || '');
+    return Number.isFinite(age) && age >= 120000;
   }
 
 // >>> shared_flyers
@@ -822,8 +825,7 @@ function geminiReleaseOutcome(error) {
       // Conferência humana do aviso com entrega incerta (ou preso em envio há mais de 2 minutos). Nunca reenvia.
       const resolution = String(payload.notice_resolution || '');
       if (!['delivered', 'not_delivered'].includes(resolution)) throw new Error('Resolucao do aviso invalida');
-      const noticeAge = Date.now() - Date.parse(metadata.cancellation_notice_at || '');
-      const stuck = metadata.cancellation_notice_state === 'sending' && Number.isFinite(noticeAge) && noticeAge > 120000;
+      const stuck = metadata.cancellation_notice_state === 'sending' && sendStuck(metadata.cancellation_notice_at);
       if (metadata.cancellation_notice_state !== 'uncertain' && !stuck) throw new Error('Este aviso nao tem entrega incerta para verificar');
       if (!row.updated_at) throw new Error('Agendamento sem versao para controle de envio');
       const now = new Date().toISOString();
@@ -927,8 +929,7 @@ function geminiReleaseOutcome(error) {
       if (!['delivered', 'not_delivered'].includes(resolution)) throw new Error('Resolucao da proposta invalida');
       const proposal = metadata.slot_proposal;
       // Incerta, ou presa em envio há mais de 2 minutos (n8n caiu entre preparar e ativar). O banco confere de novo.
-      const preparedAge = Date.now() - Date.parse(proposal?.prepared_at || '');
-      const stuck = proposal?.status === 'sending' && metadata.confirmation_state === 'sending' && Number.isFinite(preparedAge) && preparedAge > 120000;
+      const stuck = proposal?.status === 'sending' && metadata.confirmation_state === 'sending' && sendStuck(proposal.prepared_at);
       if (!proposal?.id || !((metadata.confirmation_state === 'uncertain' && proposal.status === 'uncertain') || stuck))
         throw new Error('Esta proposta nao tem entrega incerta para verificar');
       // O id é opcional: sem ele o banco usa o id gravado no envio ou registra a conferência manual sem id.
@@ -952,12 +953,12 @@ function geminiReleaseOutcome(error) {
       if (!Number.isInteger(Number(payload.request_version)) || Number(payload.request_version) !== Number(metadata.request_version)) throw new Error('Pedido alterado pela cliente. Atualize o quadro.');
       if (metadata.confirmation_state) throw new Error('Envio em andamento ou entrega incerta. Verifique no WhatsApp antes de tentar novamente.');
       // Futuro no fuso do tenant, antes de gastar uma chamada ao Gemini.
-      const proposalStart = zonedWallToEpoch(date, time, await loadTenantTimezone(tenant.id));
+      const proposalStart = zonedWallToEpoch(date, time, timeZoneOf(settings));
       if (!Number.isFinite(proposalStart)) throw new Error('Data ou horario da proposta invalido');
       if (proposalStart <= Date.now()) throw new Error('O horario proposto ja passou');
       // A conversa já está em andamento: sem cumprimento nem boas-vindas ("Olá! Que alegria ter você aqui" no meio do atendimento).
       const requestedAt = new Date(row.starts_at || '');
-      const horarioPedido = Number.isFinite(requestedAt.getTime()) ? new Intl.DateTimeFormat('pt-BR', { timeZone: await loadTenantTimezone(tenant.id),
+      const horarioPedido = Number.isFinite(requestedAt.getTime()) ? new Intl.DateTimeFormat('pt-BR', { timeZone: timeZoneOf(settings),
         weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(requestedAt) : '';
       const composed = await composeWithGemini(settings, tenant, row, 'A conversa com a pessoa já está em andamento: não cumprimente, não se apresente e não use boas-vindas. Em uma ou duas frases curtas e acolhedoras, diga que o horário pedido (horario_pedido) não está disponível e proponha o novo horário informado, perguntando se pode ser. Se o novo horário for no mesmo dia, cite o dia uma vez só. Escreva a data por extenso, como está em data. O novo horário ainda não está confirmado.', { date, time },
         horarioPedido ? { horario_pedido: horarioPedido } : {});
@@ -1004,7 +1005,7 @@ function geminiReleaseOutcome(error) {
     // Grava o resultado depois da entrega comprovada. O evento não é de controle: a IA continua na conversa.
     const finish = async (claimedMetadata, state, messageId, text) => {
       const now = new Date().toISOString();
-      const { confirmation_echo_text: _echoText, ...settledMetadata } = claimedMetadata;
+      const { confirmation_echo_text: _echoText, confirmation_at: _at, ...settledMetadata } = claimedMetadata;
       const isConfirmAction = claimedMetadata.confirmation_action === 'confirm';
       const isDepositStep = isConfirmAction && depositAfterAvailability;
       const done = messageRef => ({ ...settledMetadata, confirmation_state: 'sent', confirmation_message_id: messageRef,
@@ -1030,11 +1031,12 @@ function geminiReleaseOutcome(error) {
     };
 
     if (payload.uncertain_resolution) {
-      if (metadata.confirmation_state !== 'uncertain' || !metadata.confirmation_command) throw new Error('Este pedido nao tem entrega incerta para verificar');
-      if (payload.uncertain_resolution === 'delivered') return await finish(metadata, 'uncertain', null, '');
+      const checkable = metadata.confirmation_state === 'uncertain' || (metadata.confirmation_state === 'sending' && sendStuck(metadata.confirmation_at));
+      if (!checkable || !metadata.confirmation_command) throw new Error('Este pedido nao tem entrega incerta para verificar');
+      if (payload.uncertain_resolution === 'delivered') return await finish(metadata, metadata.confirmation_state, null, '');
       if (payload.uncertain_resolution !== 'not_delivered') throw new Error('Resolucao invalida');
-      const { confirmation_state: _state, confirmation_action: _action, confirmation_command: _command, confirmation_echo_text: _echoText, ...cleared } = metadata;
-      const updated = await httpJson('PATCH', currentClaimPath(metadata, 'uncertain'), serviceHeaders('return=representation'),
+      const { confirmation_state: _state, confirmation_action: _action, confirmation_command: _command, confirmation_echo_text: _echoText, confirmation_at: _at, ...cleared } = metadata;
+      const updated = await httpJson('PATCH', currentClaimPath(metadata, metadata.confirmation_state), serviceHeaders('return=representation'),
         { metadata: cleared, updated_at: new Date().toISOString() });
       if (updated.length !== 1) throw new Error('Pedido alterado por outro operador. Atualize o quadro.');
       return { ok: true, command, appointment: updated[0], resolved: true };
@@ -1042,11 +1044,11 @@ function geminiReleaseOutcome(error) {
     if (metadata.confirmation_state) throw new Error('Envio em andamento ou entrega incerta. Verifique no WhatsApp antes de tentar novamente.');
     if (Number(payload.request_version) !== Number(metadata.request_version)) throw new Error('Pedido alterado pela cliente. Atualize o quadro.');
     if (isConfirm && Date.parse(row.starts_at) <= Date.now()) throw new Error('O horario deste pedido ja passou');
-    const zoneRows = await httpJson('GET', supabaseUrl + '/rest/v1/tenant_settings?select=timezone&tenant_id=eq.' + encodeURIComponent(tenant.id) + '&limit=1', serviceHeaders());
+    const zone = timeZoneOf(settings);
     // O modelo do tenant valida a configuração, fornece os avisos obrigatórios ao Gemini e é o texto técnico de contingência.
     // O pedido de sinal vai literal: traz valores e dados de pagamento que o Gemini não pode reescrever.
     const templateText = renderAppointmentRequest(depositAfterAvailability ? config.deposit_request_template
-      : isConfirm ? config.confirmation_template : config.slot_rejected_template, row, zoneRows?.[0]?.timezone, TEMPLATE_INVALID_MESSAGE);
+      : isConfirm ? config.confirmation_template : config.slot_rejected_template, row, zone, TEMPLATE_INVALID_MESSAGE);
     if (isConfirm && payload.conflicts_acknowledged !== true) {
       const conflicts = await httpJson('POST', supabaseUrl + '/rest/v1/rpc/magia_appointment_request_conflicts', serviceHeaders(),
         { p_tenant: tenant.id, p_appointment: appointmentId });
@@ -1055,7 +1057,6 @@ function geminiReleaseOutcome(error) {
     let text = templateText;
     if (depositAfterAvailability) messageInfo.source = 'deposit_template_literal';
     else try {
-      const zone = String(zoneRows?.[0]?.timezone || 'America/Sao_Paulo');
       const wall = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         .formatToParts(new Date(row.starts_at)).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
       const expected = { date: wall.year + '-' + wall.month + '-' + wall.day, time: wall.hour + ':' + wall.minute, template: templateText,
@@ -1070,7 +1071,7 @@ function geminiReleaseOutcome(error) {
       messageInfo.fallback_reason = String(error?.message || error).slice(0, 160);
     }
     const claimedMetadata = { ...metadata, confirmation_state: 'sending', confirmation_action: isConfirm ? 'confirm' : 'reject',
-      confirmation_command: commandId, ...(config.reply_mode === 'contextual' ? { confirmation_echo_text: text } : {}) };
+      confirmation_command: commandId, confirmation_at: new Date().toISOString(), ...(config.reply_mode === 'contextual' ? { confirmation_echo_text: text } : {}) };
     const claimed = await httpJson('PATCH', openPath + '&updated_at=eq.' + encodeURIComponent(row.updated_at), serviceHeaders('return=representation'),
       { metadata: claimedMetadata, updated_at: new Date().toISOString() });
     if (claimed.length !== 1) throw new Error('Pedido alterado por outro operador. Atualize o quadro.');
@@ -1127,7 +1128,7 @@ function geminiReleaseOutcome(error) {
     if (reconciling) {
       const resolution = payload.invite_resolution;
       if (!['delivered', 'not_delivered'].includes(resolution)) throw new Error('Resultado de conferência inválido.');
-      const stuck = previous.state === 'sending' && Date.now() - Date.parse(previous.at || '') >= 120000;
+      const stuck = previous.state === 'sending' && sendStuck(previous.at);
       if (previous.state !== 'uncertain' && !stuck) throw new Error('O convite não está disponível para conferência.');
       if (resolution === 'not_delivered' && previous.message_id) throw new Error('O provedor já identificou o envio.');
       const invitation = { ...previous, state: resolution === 'delivered' ? 'sent' : 'not_delivered',
@@ -1189,16 +1190,31 @@ function geminiReleaseOutcome(error) {
       const signalStatuses = settings.appointment_request?.deposit_after_availability === true
         ? ['payment_reported', 'aguardando_verificacao', 'pending_payment'] : ['payment_reported'];
       if (!signalStatuses.includes(row.status)) throw new Error('Aguardando cliente informar o sinal');
-      if (row.metadata?.signal_confirmation_state) throw new Error('Confirmacao em andamento ou entrega incerta. Verifique antes de reenviar.');
       const initialStatus = row.status;
+      const versionPath = appointmentPath + '&status=eq.' + encodeURIComponent(initialStatus) + '&updated_at=eq.' + encodeURIComponent(row.updated_at);
+      const { signal_confirmation_state: signalState, signal_confirmation_command: _command, signal_confirmation_at: signalAt,
+        payment_confirmed_by: _confirmedBy, ...cleared } = row.metadata || {};
+      if (payload.uncertain_resolution !== undefined) {
+        // Conferência humana da entrega: registra o que a equipe viu no WhatsApp e nunca reenvia.
+        const resolution = payload.uncertain_resolution;
+        if (!['delivered', 'not_delivered'].includes(resolution)) throw new Error('Resolucao invalida');
+        if (signalState !== 'uncertain' && !(signalState === 'sending' && sendStuck(signalAt))) throw new Error('Este sinal nao tem entrega incerta para verificar');
+        const now = new Date().toISOString();
+        const settled = await httpJson('PATCH', versionPath, serviceHeaders('return=representation'), resolution === 'delivered'
+          ? { status: 'confirmed', updated_at: now, metadata: { ...cleared, signal_confirmation_state: 'sent', payment_confirmed_by: user.id,
+            payment_status: 'confirmed_by_operator', payment_confirmed_at: now } }
+          : { updated_at: now, metadata: cleared });
+        if (settled.length !== 1) throw new Error('Agendamento alterado por outro operador. Atualize o quadro.');
+        return { ok: true, command, resolved: true, appointment: settled[0] };
+      }
+      if (signalState) throw new Error('Confirmacao em andamento ou entrega incerta. Verifique antes de reenviar.');
       const configuredText = paymentSignalConfirmationMessage(settings);
       const confirmationText = /\{(nome|servicos|data|hora)\}/.test(configuredText)
-        ? renderAppointmentRequest(configuredText, row, await loadTenantTimezone(tenant.id), TEMPLATE_INVALID_MESSAGE)
+        ? renderAppointmentRequest(configuredText, row, timeZoneOf(settings), TEMPLATE_INVALID_MESSAGE)
         : configuredText;
       const claimedMetadata = { ...row.metadata, signal_confirmation_state: 'sending',
-        signal_confirmation_command: commandId, payment_confirmed_by: user.id };
-      const claimed = await httpJson('PATCH', appointmentPath + '&status=eq.' + encodeURIComponent(initialStatus) + '&updated_at=eq.'
-        + encodeURIComponent(row.updated_at), serviceHeaders('return=representation'),
+        signal_confirmation_command: commandId, signal_confirmation_at: new Date().toISOString(), payment_confirmed_by: user.id };
+      const claimed = await httpJson('PATCH', versionPath, serviceHeaders('return=representation'),
       { metadata: claimedMetadata, updated_at: new Date().toISOString() });
       if (claimed.length !== 1) throw new Error('Agendamento alterado por outro operador. Atualize o quadro.');
       let sent;

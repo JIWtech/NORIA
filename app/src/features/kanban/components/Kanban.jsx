@@ -1,4 +1,3 @@
-import { userFacingError } from '../../../utils/userFacingError.js';
 import React, { memo, useCallback, useState, useRef, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -45,7 +44,8 @@ import { markAppointmentOutcome } from '../../../services/appointments/outcomeAc
 import { useDepositRequired } from '../../appointments/utils/useDepositRequired';
 import { APPOINTMENT_OUTCOME_ACTIONS, AppointmentOutcomeActions } from '../../appointments/components/AppointmentOutcomeActions.jsx';
 import { AppointmentRequestActions } from './AppointmentRequestActions.jsx';
-import { slotProposalSuggestionEnabled } from '../../../services/appointments/appointmentRequest.js';
+import { DeliveryCheck } from './DeliveryCheck.jsx';
+import { appointmentRequestErrorMessage, signalDeliveryCheckable, slotProposalSuggestionEnabled } from '../../../services/appointments/appointmentRequest.js';
 import { slotProposalBadge } from '../../../services/appointments/slotProposalStatus.js';
 import { NoShowMessageDialog } from '../../appointments/components/NoShowMessageDialog.jsx';
 import { RescheduleInviteDialog } from '../../appointments/components/RescheduleInviteDialog.jsx';
@@ -285,7 +285,8 @@ export function Kanban({
     }
   }, []);
 
-  const confirmSignal = useCallback(async (card) => {
+  // Com resolution ('delivered' ou 'not_delivered'), só registra a conferência da entrega; sem ela, confirma e envia.
+  const confirmSignal = useCallback(async (card, resolution = '') => {
     if (!card?.appointmentId || confirmingCardId) return;
     setConfirmingCardId(card.id);
     setKanbanActionStatus('');
@@ -296,11 +297,14 @@ export function Kanban({
         external_conversation_id: card.externalConversationId,
         contact_name: card.title,
         sent_by_user: (agentsList?.length === 1 ? agentsList[0]?.name : null) || 'Operador NORIA',
+        ...(resolution ? { uncertain_resolution: resolution } : {}),
       }, tenantSlug);
-      setKanbanActionStatus('Sinal confirmado e mensagem enviada ao cliente.');
+      setKanbanActionStatus(resolution === 'not_delivered' ? 'Anotado. Confirme o sinal de novo para enviar a mensagem.'
+        : resolution ? 'Sinal confirmado.' : 'Sinal confirmado e mensagem enviada ao cliente.');
       await onChanged?.();
     } catch (error) {
-      setKanbanActionStatus(userFacingError(error, 'Não foi possível confirmar o sinal.'));
+      setKanbanActionStatus(appointmentRequestErrorMessage(error, 'Não foi possível confirmar o sinal.'));
+      await onChanged?.();
     } finally {
       setConfirmingCardId('');
     }
@@ -737,6 +741,7 @@ export function Kanban({
                         onChanged={onChanged}
                         onStatus={setKanbanActionStatus}
                         onConfirmSignal={handleConfirmSignal}
+                        onResolveSignal={confirmSignal}
                         onMarkOutcome={handleMarkOutcome}
                         onCopySchedulingLink={copySchedulingLink}
                         onCancelCard={setCancellingCard}
@@ -830,6 +835,7 @@ const KanbanCard = memo(function KanbanCard({
   onChanged,
   onStatus,
   onConfirmSignal,
+  onResolveSignal,
   onMarkOutcome,
   onCopySchedulingLink,
   onCancelCard,
@@ -1068,7 +1074,11 @@ const KanbanCard = memo(function KanbanCard({
               onStatus={onStatus}
             />
           )}
-          {actionMode === 'signal' && (
+          {actionMode === 'signal' && (signalDeliveryCheckable(card.appointmentMetadata) ? (
+            <div className="appointment-request">
+              <DeliveryCheck disabled={Boolean(confirmingCardId)} onResolve={(resolution) => onResolveSignal(card, resolution)} />
+            </div>
+          ) : (
             <button
               type="button"
               className="kanban-card-primary"
@@ -1078,7 +1088,7 @@ const KanbanCard = memo(function KanbanCard({
               <CheckCircle2 size={14} aria-hidden="true" />
               {confirmingCardId === card.id ? 'Confirmando…' : 'Confirmar sinal'}
             </button>
-          )}
+          ))}
           <KanbanCardMenu actions={menu} title={card.title} />
         </footer>
       )}
