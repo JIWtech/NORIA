@@ -69,12 +69,13 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   'scripts/test_whatsapp_avatar_refresh.cjs', 'scripts/test_whatsapp_connection_commands.cjs', 'scripts/test_whatsapp_media.cjs',
   'scripts/test_whatsapp_media_atomic_confirmation.cjs', 'scripts/test_whatsapp_media_ingestion.cjs',
   'scripts/lib/publicacao_n8n.test.cjs', 'clients/joyeria/catalogo_pdf/gerar_carga_catalogo.test.cjs',
-  'clients/joyeria/configuracao/configuracao.test.cjs'];
+  'clients/joyeria/configuracao/configuracao.test.cjs',
+  'scripts/test_banco_permissoes_e_contatos.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
 const NETWORK = 'consulta a rede ou o Supabase real: falha com a rede bloqueada (24/12)';
 const BROWSER = 'exige o Playwright, que não é dependência do projeto';
-const RED = 'falha offline (24/12): fixa contrato antigo; triar em docs/operations/planos/plano_banco_codigo_testes_2026-12-24.md';
+const RED = 'obsoleto (triado em 24/12): cobra do CORE decisões comerciais que hoje são da EXT; não aponta defeito. Ver docs/operations/planos/plano_banco_codigo_testes_2026-12-24.md';
 
 const outsideRelease = Object.fromEntries([
   ...['ad_campaign_turn', 'live_gemini_p0']
