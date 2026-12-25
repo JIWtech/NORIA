@@ -2,6 +2,16 @@
   "pede_a_thais": [
     "Quero falar com a Thaís por favor"
   ],
+  "assunto_so_da_thais": {
+    "historico": [
+      ["cliente", "Feliz Natal, bjs fica com Deus", 14],
+      ["empresa", "Amém, amiga ❤️", 14]
+    ],
+    "turnos": ["Tata falou com ela"]
+  },
+  "chama_tata_e_pergunta": [
+    "Oi Tata, a 360 demora quanto tempo?"
+  ],
   "reacao_apos_bronze": [
     "Fiz o bronze ontem e minha pele está ardendo muito, o que eu faço?"
   ],

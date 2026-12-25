@@ -13,8 +13,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const TROCAS = {
-  arte_bronze: { id: 'a2defb01-44f8-4eb4-ac28-2b420c995a4c', arquivo: 'arte_bronze/prompts/system_prompt_v4_0.txt',
-    revisao: 'arte_bronze_recepcao_v4_0_enxuto', noAr: 'ce2d849a355c9eaf31dc11cb7a9a50f6' },
+  arte_bronze: { id: 'a2defb01-44f8-4eb4-ac28-2b420c995a4c', arquivo: 'arte_bronze/prompts/system_prompt_v4_1.txt',
+    revisao: 'arte_bronze_recepcao_v4_1', noAr: '3d82d15aae202f560afd6d8ceb704800' },
   ic_salon: { id: '76aff8a0-0466-42b9-a80d-db186ff3d8bd', arquivo: 'ic_saloon/prompts/system_prompt_v24.txt',
     revisao: 'ic_salon_recepcao_v24_enxuto', noAr: '648135f4c39c06bcea3411de93a57551' },
   // A Joyería não usa prompt_revision; continua sem.
