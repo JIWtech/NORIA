@@ -60,23 +60,31 @@ const additional = ['scripts/test_business_hours_p3.cjs', 'scripts/test_claim_pi
   // Corrigidos em 24/12/2026: estavam vermelhos por fixarem contrato antigo.
   'scripts/test_all_7_fixes.cjs', 'scripts/test_genesis_fixes.cjs', 'scripts/test_genesis_rejected_brand.cjs',
   'scripts/test_noria_contextual_reply.cjs', 'scripts/test_genesis_instructions_single_source.cjs',
-  'scripts/test_sales_tenant_sql_proposals.cjs', 'scripts/test_no_conversational_regex_nubia_salon.cjs'];
+  'scripts/test_sales_tenant_sql_proposals.cjs', 'scripts/test_no_conversational_regex_nubia_salon.cjs',
+  // Triagem de 24/12/2026: constavam como "Gemini" ou "rede", mas passam com a rede bloqueada e sem chaves.
+  'scripts/test_broadcast_worker.cjs', 'scripts/test_cancel_appointment_ai.cjs', 'scripts/test_cancel_appointment_echo.cjs',
+  'scripts/test_capture_manual_echo.cjs', 'scripts/test_export_fixes_salon_nubia.cjs', 'scripts/test_manual_reply_attachment.cjs',
+  'scripts/test_noria_ignore_reactions.cjs', 'scripts/test_product_catalog_load.cjs', 'scripts/test_salon_calendario_e_revisor.cjs',
+  'scripts/test_salon_holiday_hours.cjs', 'scripts/test_salon_slot_proposal_router.cjs', 'scripts/test_sync_contact_lid.cjs',
+  'scripts/test_whatsapp_avatar_refresh.cjs', 'scripts/test_whatsapp_connection_commands.cjs', 'scripts/test_whatsapp_media.cjs',
+  'scripts/test_whatsapp_media_atomic_confirmation.cjs', 'scripts/test_whatsapp_media_ingestion.cjs',
+  'scripts/lib/publicacao_n8n.test.cjs', 'clients/joyeria/catalogo_pdf/gerar_carga_catalogo.test.cjs',
+  'clients/joyeria/configuracao/configuracao.test.cjs'];
 
 const GEMINI = 'chama o Gemini real (pago): rodar só sob demanda, um cenário por vez';
-const NETWORK = 'cita rede ou Supabase: conferir se roda offline antes de incluir no release';
-const RED = 'falha desde antes de 03/12; triar (docs/operations/plano_acao_entregas_04_e_05_12_2026-12-03.md, fase 4)';
+const NETWORK = 'consulta a rede ou o Supabase real: falha com a rede bloqueada (24/12)';
+const BROWSER = 'exige o Playwright, que não é dependência do projeto';
+const RED = 'falha offline (24/12): fixa contrato antigo; triar em docs/operations/planos/plano_banco_codigo_testes_2026-12-24.md';
 
 const outsideRelease = Object.fromEntries([
-  ...['ad_campaign_turn', 'cancel_appointment_ai', 'export_fixes_salon_nubia', 'genesis_p0_trade_in', 'joao_victor_incident_repro',
-    'live_gemini_p0', 'p0_catalog_hotfix', 'raphael_financing_p0_repro', 'salon_calendario_e_revisor',
-    'salon_holiday_hours', 'salon_slot_proposal_router', 'whatsapp_core', 'whatsapp_media', 'whatsapp_sales']
+  ...['ad_campaign_turn', 'live_gemini_p0']
     .map(name => [name, GEMINI]),
-  ...['broadcast_worker', 'cancel_appointment_echo', 'capture_manual_echo', 'genesis_images_integration',
-    'manual_reply_attachment', 'noria_ignore_reactions', 'p0_v2_1_28_ledger_integration', 'panel_loading_ui', 'product_catalog_load',
-    'sales_ui', 'sync_contact_lid', 'whatsapp_avatar_refresh', 'whatsapp_connection_commands', 'whatsapp_media_atomic_confirmation',
-    'whatsapp_media_ingestion']
+  ...['genesis_images_integration', 'p0_catalog_hotfix', 'p0_v2_1_28_ledger_integration']
     .map(name => [name, NETWORK]),
-  ...['out_of_hours_and_silence', 'p0_final_audit']
+  ...['panel_loading_ui', 'sales_ui']
+    .map(name => [name, BROWSER]),
+  ...['genesis_p0_trade_in', 'joao_victor_incident_repro', 'out_of_hours_and_silence', 'p0_final_audit',
+    'raphael_financing_p0_repro', 'whatsapp_core', 'whatsapp_sales']
     .map(name => [name, RED]),
 ].map(([name, reason]) => [`scripts/test_${name}.cjs`, reason]));
 
