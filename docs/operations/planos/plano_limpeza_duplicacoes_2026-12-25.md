@@ -85,6 +85,21 @@ Prompts no ar lidos por inteiro (seis clientes) e comparados por frases parecida
 - Rharo: a chave Pix do cadastro é fictícia.
 - Banco: a política `channel_events_select_member` enfraquece o isolamento por atendente; o módulo "extrator" está em produção sem fonte no git; follow-ups da Joyería não aparecem no painel.
 
+## Quinta rodada, 25/12: erros de Kanban e agendamento (só local)
+
+| Erro | Correção |
+| --- | --- |
+| Salões: pedido com horário já passado contava como aberto. Se a cliente pedisse outro dia, nada era gravado e a conversa ia para a equipe | O vencido sai do contexto da IA; o pedido novo da mesma pessoa ocupa a linha dele (o índice só admite um pendente por pessoa), sem herdar profissional, observações nem mudança pedida |
+| Painel: pedido vencido prendia a conversa em "Confirmar agendamento", na carga e em tempo real | Mensagem posterior ao horário solta o cartão (`movedPastAppointment`), com os botões mantidos |
+| Dois motores: "05/01" dito em dezembro virava janeiro do ano atual e era recusado | Sem ano escrito e com mais de seis meses para trás, vale o ano seguinte |
+| Painel: a agenda manual salvava fim antes do início (há um caso no I&C, 19/12) | O formulário recusa e explica |
+
+Validação: 1.960 testes da suíte e 1.149 do painel, 0 falhas; homologação simulada da NB Bronze, 17 de 17. Gemini real: uma mensagem no I&C com pedido vencido; o pedido novo foi gravado na linha antiga. O simulador passou a aceitar `pedidos` no cenário.
+
+Limitações: em 25/12 havia 113 pedidos vencidos sem resposta da equipe (Arte Bronze 101, I&C 11, Rharo 1). O código não os encerra; o destino deles é decisão do João. O CORE lê o pedido aberto sem olhar a data, mas nenhum cliente dele usa pedido de agendamento. O agendamento errado do I&C continua no banco.
+
+Volta: `git revert` dos commits desta rodada. Nada publicado.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
