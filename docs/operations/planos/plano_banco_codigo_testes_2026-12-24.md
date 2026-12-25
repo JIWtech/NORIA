@@ -23,13 +23,15 @@ Saiu dos prompts o que era repetido entre seções e o que o motor já instrui (
 
 | Cliente | No ar | Novo | Arquivo |
 | --- | --- | --- | --- |
-| Arte Bronze | 13.501 | 8.191 | `clients/arte_bronze/prompts/system_prompt_v4_0.txt` |
+| Arte Bronze | 13.501 | 8.353 | `clients/arte_bronze/prompts/system_prompt_v4_0.txt` |
 | I&C Salon | 9.372 | 7.075 | `clients/ic_saloon/prompts/system_prompt_v24.txt` |
 | Joyería | 9.131 | 7.001 | `clients/joyeria/prompts/system_prompt_v4.txt` |
-| Rharo | 12.746 | 8.177 | `clients/rharo/prompts/system_prompt_v28.txt` |
+| Rharo | 12.746 | 8.360 | `clients/rharo/prompts/system_prompt_v28.txt` |
 
 - **Gemini real:** 41 situações diferentes (14 na Arte Bronze, 11 no I&C, 9 na Joyería e 7 no Rharo), no máximo 3 rodadas do texto novo por situação. Os casos duvidosos também rodaram com o prompt do ar. O corte tinha piorado seis casos (saudação, imagem da montagem, "atende homem", gestante, aviso de confirmação e venda de produto); os seis foram corrigidos e repetidos. Os demais não foram repetidos depois dos últimos ajustes.
-- **Ficou aberto:** "Quanto custa um corte?" no Rharo passa do teto de 5 chamadas do simulador com o prompt novo e com o do ar. Na Arte Bronze, a resposta a gestante ainda diz que a Intensificação "deixa a cor linda", embora o prompt proíba citar benefício.
+- **Preço do corte no Rharo (corrigido no prompt):** com os dois cortes na mesma frase, a conferência de preços (`price_guard.cjs`) recusa o valor e a IA reescreve até passar do teto de chamadas. Um serviço por linha, com o nome do catálogo, é aceito. O prompt do ar tem o mesmo defeito.
+- **Gestante na Arte Bronze (corrigido):** a resposta diz só que gestante não faz bronze e que a única opção é a Intensificação.
+- **Comparação com as respostas reais de produção (05 a 24/12):** achou uma perda do corte, a imagem de aviso ao remarcar (12 envios desde 18/12), já devolvida ao prompt. As três correções passaram com uma mensagem cada. A Joyería não tem conversa real desde 14/12, antes do prompt que está no ar; a comparação dela é com o prompt anterior. Não há exemplo real de cartão com desconto, unha em gel e preço de progressiva (I&C) nem do corte com os preços atuais (Rharo).
 - **Aplicar e desfazer:** `node scripts/prompt_sql.cjs <cliente>` e `--desfazer`. O SQL trava se o prompt no ar tiver mudado. Os horários de fim de ano continuam no prompt da Arte Bronze e do I&C e devem sair depois de 01/01/2027.
 - As propostas 26 (Arte Bronze, reprovada) e 34 (I&C, superada) foram removidas.
 
