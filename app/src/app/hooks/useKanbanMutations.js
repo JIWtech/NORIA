@@ -8,6 +8,7 @@ import {
 import { placeKanbanCard } from '../../services/kanban/pendingKanbanMoves.js';
 import { normalizeChannel } from '../../services/identity/conversationIdentity.js';
 import { useStableCallback } from '../../utils/useStableCallback.js';
+import { userFacingError } from '../../utils/userFacingError.js';
 import { isSameScope } from '../appScope.js';
 
 export function matchesCardConversation(conv, card) {
@@ -38,6 +39,7 @@ export function useKanbanMutations({
   scopedKanbanColumns,
   scopedTenantSettings,
   setAppData,
+  setLoadError,
   refreshData,
 }) {
   const kanbanMoveInFlightRef = useRef(new Set());
@@ -211,7 +213,11 @@ export function useKanbanMutations({
       if (kanbanMoveInFlightRef.current.confirmedMoves?.has(card.id)) {
         kanbanMoveInFlightRef.current.confirmedMoves.delete(card.id);
       }
-      refreshData({ showLoading: false });
+      // A recarga devolve o card à coluna de origem e limpa o aviso; por isso o erro aparece depois dela.
+      await refreshData({ showLoading: false });
+      if (isSameScope(currentScope.current, requestedScope)) {
+        setLoadError?.(userFacingError(err, 'Não foi possível mover o card. Ele voltou para a etapa anterior.'));
+      }
     } finally {
       kanbanMoveInFlightRef.current.delete(moveKey);
       window.setTimeout(() => {
@@ -248,6 +254,9 @@ export function useKanbanMutations({
         refreshData({ showLoading: false });
       } catch (err) {
         console.warn('Falha ao encerrar conversa do Kanban:', err);
+        if (isSameScope(currentScope.current, requestedScope)) {
+          setLoadError?.(userFacingError(err, 'Não foi possível encerrar a conversa.'));
+        }
       }
       return;
     }

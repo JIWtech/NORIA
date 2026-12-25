@@ -74,7 +74,9 @@
   color: var(--text);
 }
 
-.panel-title button {
+.panel-title-note {
+  display: inline-flex;
+  align-items: center;
   height: 30px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -82,11 +84,6 @@
   color: var(--text);
   padding: 0 10px;
   font-size: 12px;
-}
-
-.panel-title button:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
 }
 
 .channel-list,
@@ -218,38 +215,6 @@
   border-color: var(--line);
 }
 
-
-
-.badge.atendimento_humano {
-  background: rgba(0, 224, 255, 0.12);
-  color: var(--blue);
-  border-color: rgba(0, 224, 255, 0.3);
-}
-
-.badge.aguardando_cliente {
-  background: rgba(251, 191, 36, 0.15);
-  color: var(--amber);
-  border-color: rgba(251, 191, 36, 0.35);
-}
-
-.badge.erro {
-  background: rgba(248, 113, 113, 0.15);
-  color: var(--red);
-  border-color: rgba(248, 113, 113, 0.35);
-}
-
-.badge.channel {
-  background: var(--surface-soft);
-  color: var(--text);
-  border-color: var(--line);
-}
-
-.badge.finalizada,
-.badge.finalizado {
-  background: var(--surface-soft);
-  color: var(--text);
-  border-color: var(--line);
-}
 
 /* ==========================================================================
    NORIA — Redesigned High-Fidelity Dashboard

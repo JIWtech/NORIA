@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CalendarCheck, X } from 'lucide-react';
 import { updateAppointment } from '../../../services/appointments/outcomeActions.js';
 import { appointmentEditDraft, buildAppointmentUpdate } from '../../../services/appointments/appointmentActions.js';
+import { useModalDialog } from '../../../utils/useModalDialog.js';
 
 // Edição de agendamento pelo painel. Não avisa a cliente.
 export function AppointmentEditDialog({ appointment, timeZone, onClose, onDone }) {
@@ -38,10 +39,12 @@ export function AppointmentEditDialog({ appointment, timeZone, onClose, onDone }
   }
 
   const close = () => { if (!busy) onClose?.(); };
+  const { dialogProps } = useModalDialog({ onClose, busy });
 
   return (
     <div className="modal-backdrop" onClick={close} role="presentation">
       <form
+        {...dialogProps}
         className="modal-panel confirm-modal-panel appointment-edit-dialog"
         role="dialog"
         aria-modal="true"

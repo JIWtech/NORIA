@@ -31,7 +31,7 @@ import { NoriaSelect } from '../../../components/NoriaSelect';
 import { ChannelIcon, getChannelClass } from '../../../components/ui/ChannelIcon';
 import { ContactAvatar } from '../../../components/ui/ContactAvatar';
 import { windowItems, KANBAN_CARDS_PAGE } from '../../../utils/renderWindow.js';
-import { KanbanLoadMore } from './KanbanLoadMore.jsx';
+import { ListLoadMore } from '../../../components/ui/ListLoadMore.jsx';
 import { SkeletonLine } from '../../../components/ui/Skeletons';
 
 import {
@@ -745,7 +745,7 @@ export function Kanban({
                     ))}
                     {(() => {
                       const { hidden } = windowItems(column.cards, cardLimits[column.id] || KANBAN_CARDS_PAGE, focusedCardId);
-                      return <KanbanLoadMore hidden={hidden} pageSize={KANBAN_CARDS_PAGE}
+                      return <ListLoadMore className="secondary-button kanban-show-more" hidden={hidden} pageSize={KANBAN_CARDS_PAGE}
                         onLoadMore={() => setCardLimits((current) => ({ ...current, [column.id]: (current[column.id] || KANBAN_CARDS_PAGE) + KANBAN_CARDS_PAGE }))} />;
                     })()}
                     {!column.cards.length && <div className="column-empty">Sem conversas nesta etapa</div>}

@@ -138,7 +138,10 @@ export function Conversations({
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assignToast, setAssignToast] = useState(null);
   const assignInFlight = useRef(false);
-  const [draft, setDraft] = useState('');
+  // Um rascunho por conversa: o texto digitado para uma pessoa não aparece (nem é enviado) na conversa de outra.
+  const [drafts, setDrafts] = useState({});
+  const draft = drafts[selectedId] || '';
+  const setDraft = (text) => setDrafts((current) => ({ ...current, [selectedId]: text }));
   const [sending, setSending] = useState(false);
   const [ending, setEnding] = useState(false);
   const [closedLocally, setClosedLocally] = useState({});
@@ -578,6 +581,8 @@ export function Conversations({
       URL.revokeObjectURL(attachment.previewUrl);
     }
     setAttachment(null);
+    setSendError('');
+    if (composerInputRef.current) composerInputRef.current.style.height = 'auto';
     if (isRecording) {
       cancelAudioRecording();
     }

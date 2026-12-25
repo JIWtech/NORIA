@@ -1,5 +1,4 @@
 import { loadClientDataWithClient } from './services/clientData/clientDataLoader.js';
-import { createClient } from '@supabase/supabase-js';
 import { getAuthClient, isAuthRequired } from './services/auth/authService.js';
 import { loadUserTenants } from './services/tenants/tenantAccess.js';
 import { isConversationClosed, requirePersistedClosure } from './services/conversations/conversationLifecycle.js';
@@ -145,8 +144,7 @@ export function hasSupabaseConfig() {
 }
 
 function getClient() {
-  if (!hasSupabaseConfig()) return null;
-  return getAuthClient() || createClient(supabaseUrl, supabaseAnonKey);
+  return hasSupabaseConfig() ? getAuthClient() : null;
 }
 
 import {

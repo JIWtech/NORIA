@@ -242,6 +242,7 @@ function App() {
     scopedKanbanColumns: scopedData.kanbanColumns,
     scopedTenantSettings,
     setAppData,
+    setLoadError,
     refreshData,
   });
 
@@ -799,7 +800,7 @@ function App() {
           {
             markIncomingAsRead,
             kanbanColumns: prev.kanbanColumns,
-            tenantSettings: scopedTenantSettings,
+            tenantSettings: prev.tenantSettings,
             teamAgents: resolvedTeamAgents,
           },
         );
@@ -1109,8 +1110,6 @@ function App() {
           <Dashboard
             key={scopeKey}
             conversations={scopedData.conversations}
-            dataSource={scopedData.source}
-            status={scopedData.status}
             ready={scopedReady}
             onOpenConversation={handleOpenChatFromKanban}
             kanbanColumns={scopedData.kanbanColumns}

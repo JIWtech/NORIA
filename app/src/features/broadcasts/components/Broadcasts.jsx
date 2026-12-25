@@ -34,6 +34,7 @@ import {
 } from '../../../services/broadcasts/broadcastStateMachine.js';
 import { getAuthClient, getCurrentSession } from '../../../services/auth/authService.js';
 import { CHANNEL_OPTIONS } from '../../../services/tenants/tenantAccess.js';
+import { findTenantBySlug } from '../../../services/tenants/tenantDataReads.js';
 import {
   parseContactFile,
   SUPPORTED_CONTACT_FORMATS,
@@ -84,12 +85,7 @@ export function Broadcasts({ conversations = [], contacts = [], campaigns = [], 
     return createBroadcastOperations({
       getClient: getAuthClient,
       getTenantSlug: () => tenantSlug,
-      loadTenant: async (slug) => {
-        const supabase = getAuthClient();
-        if (!supabase) return null;
-        const { data } = await supabase.from('tenants').select('id, slug, status').eq('slug', slug).single();
-        return data || null;
-      },
+      loadTenant: (slug) => findTenantBySlug(getAuthClient(), slug),
       currentUserId: async () => {
         const session = await getCurrentSession();
         return session?.user?.id || null;

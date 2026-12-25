@@ -49,10 +49,7 @@ export async function loadClientDataWithClient(supabase, fallback, activeTenantS
 
   // Apenas campanhas não participam dos estados derivados de conversas e Kanban.
   if (Array.isArray(options.resources) && options.resources.length === 1 && options.resources[0] === 'broadcastCampaigns') {
-    const { data, error } = await supabase.from('broadcast_campaigns').select('*')
-      .eq('tenant_id', tenant.id).order('created_at', { ascending: false }).limit(50);
-    if (error) throw new Error('Não foi possível carregar as campanhas.');
-    return { tenantId: tenant.id, broadcastCampaigns: data || [] };
+    return { tenantId: tenant.id, broadcastCampaigns: await loadBroadcastCampaignsWithClient(supabase, tenant.id) };
   }
 
   // As cabeças dependem apenas da janela de eventos, não dos outros domínios.

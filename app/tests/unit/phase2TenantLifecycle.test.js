@@ -71,6 +71,15 @@ test('lookup tem TTL de 60 segundos, separa slugs/clientes e é invalidado no lo
   } finally { Date.now = originalNow; caches.clearTenantScopedCaches(); }
 });
 
+test('buscas simultâneas da mesma empresa usam uma só consulta', async () => {
+  caches.clearTenantScopedCaches();
+  const client = tenantClient(async slug => ({ data: { id: slug }, error: null }));
+  const [first, second] = await Promise.all([findTenantBySlug(client, 'a'), findTenantBySlug(client, 'a')]);
+  assert.deepEqual([first, second], [{ id: 'a' }, { id: 'a' }]);
+  assert.equal(client.calls.length, 1);
+  caches.clearTenantScopedCaches();
+});
+
 test('lookup não armazena falhas nem resultados de requisição anterior à limpeza', async () => {
   let finish;
   const client = tenantClient(() => new Promise(resolve => { finish = resolve; }));

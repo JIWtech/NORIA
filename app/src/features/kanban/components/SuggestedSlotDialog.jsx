@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useModalDialog } from '../../../utils/useModalDialog.js';
 import { buildSuggestedSlot } from './suggestedSlot.js';
 import './suggestedSlotDialog.css';
 
@@ -9,25 +10,7 @@ export function SuggestedSlotDialog({ busy, onClose, onSubmit, suggestionEnabled
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [error, setError] = useState('');
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const previous = document.activeElement;
-    dialogRef.current?.focus();
-    return () => previous?.focus();
-  }, []);
-
-  function keyDown(event) {
-    if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose(); }
-    if (event.key !== 'Tab') return;
-    const controls = [...dialogRef.current.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
-    if (!controls.length) return;
-    if (event.shiftKey && (document.activeElement === controls[0] || document.activeElement === dialogRef.current)) {
-      event.preventDefault(); controls[controls.length - 1].focus();
-    } else if (!event.shiftKey && document.activeElement === controls[controls.length - 1]) {
-      event.preventDefault(); controls[0].focus();
-    }
-  }
+  const { dialogProps } = useModalDialog({ onClose, busy });
 
   function submit(event) {
     event.preventDefault();
@@ -37,7 +20,7 @@ export function SuggestedSlotDialog({ busy, onClose, onSubmit, suggestionEnabled
 
   return createPortal(
     <div className="modal-backdrop" role="presentation" onClick={(event) => { event.stopPropagation(); if (!busy) onClose(); }}>
-      <form ref={dialogRef} tabIndex={-1} className="modal-panel confirm-modal-panel suggested-slot-dialog" role="dialog" aria-modal="true" aria-labelledby="suggested-slot-title" onKeyDown={keyDown} onClick={(event) => event.stopPropagation()} onSubmit={submit}>
+      <form {...dialogProps} className="modal-panel confirm-modal-panel suggested-slot-dialog" role="dialog" aria-modal="true" aria-labelledby="suggested-slot-title" onClick={(event) => event.stopPropagation()} onSubmit={submit}>
         <div className="confirm-modal-header">
           <h3 id="suggested-slot-title" className="modal-title">Sugerir outro horário</h3>
           <button className="icon-button modal-close-btn" type="button" onClick={onClose} disabled={busy} aria-label="Fechar"><X size={18} /></button>

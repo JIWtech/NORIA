@@ -16,7 +16,6 @@ export function AppTopbar({
   onOpenMobileNav,
   refreshData,
   selectedTenant = {},
-  setMobileNavOpen,
   setTenantSlug,
   notificationTenantId,
   notificationUserId,
@@ -29,14 +28,6 @@ export function AppTopbar({
   onOpenNotificationConversation,
   onOpenNotificationCard,
 }) {
-  const handleOpenMobileNav = () => {
-    if (onOpenMobileNav) {
-      onOpenMobileNav();
-    } else if (setMobileNavOpen) {
-      setMobileNavOpen(true);
-    }
-  };
-
   const showSignOut = typeof isAuthRequired === 'function' ? isAuthRequired() : Boolean(isAuthRequired);
 
   return (
@@ -46,7 +37,7 @@ export function AppTopbar({
           <button
             type="button"
             className="mobile-menu-btn icon-button"
-            onClick={handleOpenMobileNav}
+            onClick={onOpenMobileNav}
             title="Menu"
             aria-label="Abrir navegação"
             aria-expanded={mobileNavOpen}

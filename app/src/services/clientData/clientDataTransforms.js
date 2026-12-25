@@ -12,7 +12,7 @@ export function buildStatus({ source, events, error, tenantSlug }) {
   const channels = Array.from(new Set((events || []).map((event) => normalizeChannel(event.channel_type).label)));
 
   const rawBot = events?.find((e) => e.raw_payload?.sent?.raw?.result?.from?.username)?.raw_payload?.sent?.raw?.result?.from?.username
-    || (tenantSlug === 'clinica_nubia' ? 'clinica_nubia_bot' : `${tenantSlug}_bot`);
+    || `${tenantSlug}_bot`;
   const botUsername = `@${rawBot.replace(/^@/, '')}`;
 
   return {

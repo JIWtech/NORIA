@@ -1,27 +1,8 @@
 import { sendN8nCommand } from '../../services/integration.js';
 import { isGenesisSalesTenant, moveKanbanCard } from '../../dataService.js';
 import { requirePersistedAssignment } from '../../services/conversations/conversationLifecycle.js';
-import { normalizeChannel } from '../../services/identity/conversationIdentity.js';
 import { isSameScope } from '../appScope.js';
-
-export function matchesConversationCard(card, selectedConversation) {
-  if (!card || !selectedConversation) return false;
-  if (card.tenantSlug && selectedConversation.tenantSlug && card.tenantSlug !== selectedConversation.tenantSlug) return false;
-  const cardChannel = card.channelType || card.channel;
-  const convChannel = selectedConversation.channelType || selectedConversation.channel;
-  if (cardChannel && convChannel && normalizeChannel(cardChannel).type !== normalizeChannel(convChannel).type) return false;
-  if (
-    (selectedConversation.canonicalKey && card.canonicalKey === selectedConversation.canonicalKey)
-    || (selectedConversation.id && card.id === selectedConversation.id)
-  ) {
-    return true;
-  }
-  if (!cardChannel || !convChannel) return false;
-  return Boolean(
-    (selectedConversation.normalizedExternalId && card.normalizedExternalId === selectedConversation.normalizedExternalId)
-    || (selectedConversation.externalConversationId && card.externalConversationId === selectedConversation.externalConversationId)
-  );
-}
+import { matchesCardConversation } from './useKanbanMutations.js';
 
 export function useAgentAssignment({
   activeTenantSlug,
@@ -96,7 +77,7 @@ export function useAgentAssignment({
       const nextKanbanColumns = (prev.kanbanColumns || []).map((col) => ({
         ...col,
         cards: (col.cards || []).map((card) => {
-          if (matchesConversationCard(card, selectedConversation)) {
+          if (matchesCardConversation(selectedConversation, card)) {
             return {
               ...card,
               owner: agent.name,

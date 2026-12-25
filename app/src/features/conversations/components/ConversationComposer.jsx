@@ -35,7 +35,6 @@ export function ConversationComposer({
   handleRemoveAttachment,
   headerSubtitleInfo,
   insertEmoji,
-  isAiActive,
   isRecording = false,
   recordingDuration = 0,
   sendError = null,
@@ -51,7 +50,7 @@ export function ConversationComposer({
   stopAndSaveAudioRecording,
   triggerFileInput,
 }) {
-  const isAi = Boolean(headerSubtitleInfo?.isAiActive ?? isAiActive);
+  const isAi = Boolean(headerSubtitleInfo?.isAiActive);
 
   return (
     <>

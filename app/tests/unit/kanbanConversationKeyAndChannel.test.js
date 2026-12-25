@@ -4,7 +4,6 @@ import { eventsToKanban } from '../../src/services/kanban/eventsToKanban.js';
 import { eventsToConversations } from '../../src/services/conversations/eventsToConversations.js';
 import { applyIncomingEventToConversations } from '../../src/services/conversations/applyIncomingEvent.js';
 import { matchesCardConversation } from '../../src/app/hooks/useKanbanMutations.js';
-import { matchesConversationCard } from '../../src/app/hooks/useAgentAssignment.js';
 import { mapAppointment } from '../../src/services/appointments/appointmentPresentation.js';
 
 const baseColumns = [
@@ -170,9 +169,6 @@ test('C4: fallback por externalConversationId exige o mesmo channelType em apply
 
   assert.equal(matchesCardConversation(existingWhatsappConv, tgCard), false);
   assert.equal(matchesCardConversation(existingWhatsappConv, waCard), true);
-
-  assert.equal(matchesConversationCard(tgCard, existingWhatsappConv), false);
-  assert.equal(matchesConversationCard(waCard, existingWhatsappConv), true);
 });
 
 test('C4: identificadores ausentes e tenants distintos não identificam a mesma conversa', () => {
@@ -180,5 +176,4 @@ test('C4: identificadores ausentes e tenants distintos não identificam a mesma 
   const conv = { tenantSlug: 'tenant_a', channelType: 'whatsapp', externalConversationId: '123' };
   const card = { tenantSlug: 'tenant_b', channelType: 'whatsapp', externalConversationId: '123' };
   assert.equal(matchesCardConversation(conv, card), false);
-  assert.equal(matchesConversationCard(card, conv), false);
 });

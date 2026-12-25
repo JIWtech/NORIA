@@ -13,14 +13,11 @@ import {
 
 export function Dashboard({
   conversations = [],
-  dataSource,
-  status,
   ready = true,
   onOpenConversation,
   kanbanColumns = [],
   tenantSettings = null,
   tenantSlug = '',
-  selectedTenant = null,
 }) {
   // Números comerciais/fixos e não-clientes são excluídos da tabela do Dashboard (e das métricas, na função do banco)
   const customerConversations = React.useMemo(() => {

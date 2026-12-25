@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import { getAuthClient } from '../auth/authService.js';
 import { hasSupabaseConfig } from '../tenants/tenantStorage.js';
 import { findTenantBySlug } from '../tenants/tenantDataReads.js';
@@ -13,8 +12,7 @@ const supabaseUrl = runtimeEnv.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = runtimeEnv.VITE_SUPABASE_ANON_KEY || '';
 
 function getClient() {
-  if (!hasSupabaseConfig(supabaseUrl, supabaseAnonKey)) return null;
-  return getAuthClient() || createClient(supabaseUrl, supabaseAnonKey);
+  return hasSupabaseConfig(supabaseUrl, supabaseAnonKey) ? getAuthClient() : null;
 }
 
 async function loadTenant(activeTenantSlug) {

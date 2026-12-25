@@ -4,11 +4,28 @@ import { tenantLookupCache, tenantCacheEpoch } from './tenantScopedCaches.js';
 
 export const TENANT_LOOKUP_TTL_MS = 60_000;
 
+// O cache guarda a própria consulta: pedidos feitos ao mesmo tempo (abertura do painel) usam uma só.
 export async function findTenantBySlug(supabase, activeTenantSlug) {
   if (!supabase || !activeTenantSlug) return null;
+  if (!tenantLookupCache.has(supabase)) tenantLookupCache.set(supabase, new Map());
+  const bySlug = tenantLookupCache.get(supabase);
+  const cached = bySlug.get(activeTenantSlug);
+  if (cached && Date.now() < cached.expiresAt) return cached.lookup;
+  const entry = { lookup: queryTenantBySlug(supabase, activeTenantSlug), expiresAt: Date.now() + TENANT_LOOKUP_TTL_MS };
+  bySlug.set(activeTenantSlug, entry);
+  const forget = () => { if (bySlug.get(activeTenantSlug) === entry) bySlug.delete(activeTenantSlug); };
+  try {
+    const tenant = await entry.lookup;
+    if (!tenant) forget();
+    return tenant;
+  } catch (error) {
+    forget();
+    throw error;
+  }
+}
+
+async function queryTenantBySlug(supabase, activeTenantSlug) {
   const epoch = tenantCacheEpoch();
-  const cached = tenantLookupCache.get(supabase)?.get(activeTenantSlug);
-  if (cached && Date.now() < cached.expiresAt) return cached.data;
   const { data, error } = await supabase
     .from('tenants')
     .select('id, slug, name')
@@ -18,10 +35,6 @@ export async function findTenantBySlug(supabase, activeTenantSlug) {
   if (error) {
     console.warn('Tenant lookup:', error.message);
     return null;
-  }
-  if (data && epoch === tenantCacheEpoch()) {
-    if (!tenantLookupCache.has(supabase)) tenantLookupCache.set(supabase, new Map());
-    tenantLookupCache.get(supabase).set(activeTenantSlug, { data, expiresAt: Date.now() + TENANT_LOOKUP_TTL_MS });
   }
   return epoch === tenantCacheEpoch() ? data : null;
 }

@@ -3,6 +3,7 @@ import { AlertCircle, RefreshCcw, Send, UserX, X } from 'lucide-react';
 import { sendN8nCommand } from '../../../services/integration.js';
 import { loadServiceCatalog, markAppointmentOutcome } from '../../../services/appointments/outcomeActions.js';
 import { buildNoShowPreview, sendNoShowMessageThenMark } from '../../../services/appointments/noShowMessage.js';
+import { useModalDialog } from '../../../utils/useModalDialog.js';
 
 // "Cliente não veio" com mensagem: prévia editável enviada só no clique em Enviar.
 // A mensagem sai antes do registro da falta (ver sendNoShowMessageThenMark).
@@ -57,10 +58,12 @@ export function NoShowMessageDialog({ appointment, tenantSlug, tenantSettings, s
   }
 
   const close = () => { if (!busy) onClose?.(); };
+  const { dialogProps } = useModalDialog({ onClose, busy: Boolean(busy) });
 
   return (
     <div className="modal-backdrop" onClick={close} role="presentation">
       <div
+        {...dialogProps}
         className="modal-panel confirm-modal-panel no-show-dialog"
         role="dialog"
         aria-modal="true"

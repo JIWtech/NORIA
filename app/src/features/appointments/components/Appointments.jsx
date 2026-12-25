@@ -144,6 +144,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
   const [selectedConversationKey, setSelectedConversationKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
+  const [listStatus, setListStatus] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -215,7 +216,7 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
     setEditing(null);
     setCancelling(null);
     setNoShowTarget(null);
-    setStatus(message);
+    setListStatus(message);
     await onChanged?.();
   }
 
@@ -229,13 +230,13 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
       return;
     }
     setOutcomeBusyId(appointment.id);
-    setStatus('');
+    setListStatus('');
     try {
       await archiveAppointment(appointment.id);
-      setStatus('Agendamento arquivado como concluído.');
+      setListStatus('Agendamento arquivado como concluído.');
       await onChanged?.();
     } catch (error) {
-      setStatus(error.message || 'Não foi possível atualizar o agendamento.');
+      setListStatus(error.message || 'Não foi possível atualizar o agendamento.');
     } finally {
       setOutcomeBusyId('');
     }
@@ -255,15 +256,15 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
       return;
     }
     setOutcomeBusyId(appointment.id);
-    setStatus('');
+    setListStatus('');
     try {
       const result = await markAppointmentOutcome(appointment.id, outcome);
-      setStatus(outcome === 'no_show'
+      setListStatus(outcome === 'no_show'
         ? (result?.closed_conversation ? 'Falta registrada e conversa encerrada.' : 'Falta registrada.')
         : 'Comparecimento registrado.');
       await onChanged?.();
     } catch (error) {
-      setStatus(error.message || 'Não foi possível registrar o desfecho.');
+      setListStatus(error.message || 'Não foi possível registrar o desfecho.');
     } finally {
       setOutcomeBusyId('');
     }
@@ -369,19 +370,19 @@ export function Appointments({ appointments = [], conversations = [], tenantSlug
           <label className="textarea-label appointment-field-label"><span className="appointment-label-text">Observações</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Detalhes internos do atendimento." /></label>
           <div className="header-actions appointment-save-row">
             <button className="primary-button" type="submit" disabled={saving || checking || !formReady}><CalendarCheck size={16} /> Salvar agendamento</button>
-            <small>{status}</small>
+            <small role="status">{status}</small>
           </div>
         </form>}
         {!schedule && status && <p role="status">{status}</p>}
       </section>
 
       <section className="panel appointment-list-panel">
-        <PanelTitle className="appointment-panel-title" icon={Clock3} title="Agenda" action={ready ? `${appointments.length} ${appointments.length === 1 ? 'agendamento' : 'agendamentos'}` : '— agendamentos'} />
+        <PanelTitle className="appointment-panel-title" icon={Clock3} title="Agenda" note={ready ? `${appointments.length} ${appointments.length === 1 ? 'agendamento' : 'agendamentos'}` : '— agendamentos'} />
         <label className="appointment-search">
           <Search size={15} aria-hidden="true" />
           <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Buscar por nome" aria-label="Buscar agendamento por nome" />
         </label>
-        {status && <small className="appointment-list-status" role="status">{status}</small>}
+        {listStatus && <small className="appointment-list-status" role="status">{listStatus}</small>}
         <div className="appointment-groups">
           {!ready ? (
             <div className="appointment-day appointment-day-skeleton">
