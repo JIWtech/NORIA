@@ -10,7 +10,7 @@ const { PGlite } = require(path.resolve(process.env.MAGIA_TEST_MODULES || path.j
 
 const root = path.join(__dirname, '..');
 const READ_POLICY = fs.readFileSync(path.join(root, 'supabase/migrations/014_channel_media_storage.sql'), 'utf8');
-const MIGRATION = fs.readFileSync(path.join(root, 'supabase/migrations/20261130120000_channel_media_operator_upload.sql'), 'utf8');
+const MIGRATION = fs.readFileSync(path.join(root, 'supabase/migrations/20261130152730_channel_media_operator_upload.sql'), 'utf8');
 const ROLLBACK = fs.readFileSync(path.join(root, 'supabase/migrations_pending_review/20261130120000_channel_media_operator_upload_rollback.sql'), 'utf8');
 
 const SALON = '11111111-1111-1111-1111-111111111111';

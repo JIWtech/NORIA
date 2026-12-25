@@ -48,8 +48,8 @@ async function setup({ withNew }) {
   await db.exec(STUBS);
   await db.exec(read('supabase/migrations/017_whatsapp_turn_queue.sql'));
   await db.exec(read(PENDING + 'turn_queue_lifecycle_v1.sql'));
-  await db.exec(read(PENDING + 'turn_queue_retry_provisioning_v1.sql'));
-  await db.exec(read(PENDING + 'turn_queue_closure_recovery_v1.sql'));
+  await db.exec(read('supabase/migrations/20261020052010_turn_queue_retry_provisioning_v1.sql'));
+  await db.exec(read('supabase/migrations/20261020084548_turn_queue_closure_recovery_v1.sql'));
   if (withNew) await db.exec(read(PENDING + 'turn_fail_provider_rejected_v1.sql'));
   // Politica de retry (necessaria para resume_unattempted) e operador de revisao.
   await db.exec(`

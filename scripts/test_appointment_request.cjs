@@ -24,7 +24,7 @@ async function bootstrap() {
       channel_type text, external_conversation_id text, contact_name text, notes text, created_by uuid,
       created_at timestamptz default now(), updated_at timestamptz default now());
   `);
-  await db.exec(read('supabase/migrations/031_appointment_requests.sql').replace(/notify pgrst[^;]*;/, ''));
+  await db.exec(read('supabase/migrations/20261106183458_appointment_requests.sql').replace(/notify pgrst[^;]*;/, ''));
   return db;
 }
 

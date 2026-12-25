@@ -12,7 +12,7 @@ const functionSql = (sql, name) => sql.match(new RegExp(`create or replace funct
 const proposal = read('supabase/migrations_pending_review/fase2_boundary.PROPOSAL.sql');
 const rollback = read('supabase/migrations_pending_review/fase2_boundary.ROLLBACK.PROPOSAL.sql');
 const knowledge = functionSql(read('supabase/migrations/011_ai_knowledge_pgvector.sql'), 'match_ai_knowledge').replace('extensions.vector(1536)', 'extensions.vector').replace(/\r\n/g, '\n');
-const salonSql = read('supabase/migrations_pending_review/20261113000100_salon_appointment_outcomes.sql');
+const salonSql = read('supabase/migrations/20261113221850_salon_appointment_outcomes.sql');
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
 async function fixture() {
   const db = new PGlite();
@@ -77,7 +77,7 @@ test('divergência do baseline aborta toda a transação', async () => {
 test('consultas extraídas de claim e sales comparam fronteiras em quatro cenários', async () => {
   const db = new PGlite();
   try {
-    const claimSource = functionSql(read('supabase/migrations_pending_review/turn_queue_closure_recovery_v1.sql'), 'magia_claim_turn');
+    const claimSource = functionSql(read('supabase/migrations/20261020084548_turn_queue_closure_recovery_v1.sql'), 'magia_claim_turn');
     const salesSource = functionSql(read('supabase/migrations/025_sales_capability.sql'), 'magia_sales_move');
     const claimMatch = claimSource.match(/select id::text,created_at into b,bt from public\.channel_events[\s\S]*?order by created_at desc,id desc limit 1/i);
     const salesMatch = salesSource.match(/select id::text from public\.channel_events where tenant_id=lead\.tenant_id[\s\S]*?order by created_at desc,id desc limit 1/i);

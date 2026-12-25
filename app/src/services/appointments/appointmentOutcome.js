@@ -2,7 +2,7 @@ import { canonicalConversationKey } from '../identity/conversationIdentity.js';
 
 // Desfecho de um agendamento: "cliente compareceu" (attended) ou "cliente não veio" (no_show).
 // A regra de negócio (quem faltou passa a exigir sinal) mora no banco: ver
-// supabase/migrations/030_appointment_outcomes_no_show.sql.
+// supabase/migrations/20261105170856_appointment_outcomes_no_show.sql.
 
 const OPEN_STATUSES = new Set(['scheduled', 'confirmed', 'pending_payment', 'payment_reported', 'reserved']);
 const OUTCOMES = new Set(['attended', 'no_show']);

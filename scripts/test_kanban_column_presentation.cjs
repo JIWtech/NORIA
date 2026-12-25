@@ -10,7 +10,7 @@ const { PGlite } = require(path.join(
   '@electric-sql/pglite'
 ));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const migration = read('supabase/migrations/032_kanban_column_presentation.sql').replace(/notify pgrst[^;]*;/, '');
+const migration = read('supabase/migrations/20261107152536_kanban_column_presentation.sql').replace(/notify pgrst[^;]*;/, '');
 const tenantA = '11111111-1111-1111-1111-111111111111';
 const tenantB = '22222222-2222-2222-2222-222222222222';
 

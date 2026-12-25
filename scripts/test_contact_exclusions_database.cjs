@@ -29,7 +29,7 @@ async function setup() {
       "sales":{"stage_keys":{"initial":"sales_new","qualifying":"sales_qualifying"},"stages":{"sales_new":{"allow_ai":true},"sales_qualifying":{"allow_ai":true}}}}',now()),
       ('${other}','{}',now());`);
   for (const name of ['019_follow_up_jobs.sql','026_tenant_ai_contact_exclusions.sql','027_sales_follow_up_guards.sql',
-    '20261204030000_panel_contact_exclusion_lookup.sql']) {
+    '20261204022741_panel_contact_exclusion_lookup.sql']) {
     await db.exec(fs.readFileSync(path.join(root, 'supabase/migrations', name), 'utf8'));
   }
   return db;

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
 
 const root = path.join(__dirname, '..');
-const MIGRATION = 'supabase/migrations_pending_review/20261205150000_appointment_messages.sql';
+const MIGRATION = 'supabase/migrations/20261216182629_appointment_messages.sql';
 const ROLLBACK = 'supabase/migrations_pending_review/20261205150000_appointment_messages_rollback.sql';
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 

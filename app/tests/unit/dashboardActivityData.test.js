@@ -10,7 +10,7 @@ import {
   getPeriodQuery,
 } from '../../src/features/dashboard/utils/activityData.js';
 
-// Resposta da função dashboard_period_metrics (supabase/migrations/20261214160000_dashboard_period_metrics.sql).
+// Resposta da função dashboard_period_metrics (supabase/migrations/20261214173011_dashboard_period_metrics.sql).
 function metrics(overrides = {}) {
   return {
     conversations: 0,

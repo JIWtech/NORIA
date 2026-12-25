@@ -8,7 +8,7 @@ const { PGlite } = require(path.join(
   process.env.MAGIA_TEST_MODULES || path.join(require('node:os').tmpdir(), 'magia-diag-tools/node_modules'),
   '@electric-sql/pglite'
 ));
-const migration = fs.readFileSync(path.join(__dirname, '../supabase/migrations/033_stale_turn_terminal_evidence.sql'), 'utf8')
+const migration = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261107155818_stale_turn_terminal_evidence.sql'), 'utf8')
   .replace(/notify pgrst[^;]*;/, '');
 const rollback = fs.readFileSync(path.join(__dirname, '../supabase/migrations_pending_review/033_stale_turn_terminal_evidence_rollback.sql'), 'utf8')
   .replace(/notify pgrst[^;]*;/, '');

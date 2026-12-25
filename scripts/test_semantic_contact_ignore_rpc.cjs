@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs');
 const { PGlite } = require('../app/node_modules/@electric-sql/pglite');
-const sql = fs.readFileSync(require.resolve('../supabase/migrations_pending_review/semantic_automated_contact_ignore_v1.sql'), 'utf8');
+const sql = fs.readFileSync(require.resolve('../supabase/migrations/20261027144322_semantic_automated_contact_ignore_v1.sql'), 'utf8');
 const tenant = '10000000-0000-4000-8000-000000000001', other = '10000000-0000-4000-8000-000000000002';
 const token = '20000000-0000-4000-8000-000000000001', event = '30000000-0000-4000-8000-000000000001';
 const proof = { contract: 'noria_semantic_contact_ignore_v1', kind: 'external_automated_contact', other_business: 'Estúdio Exemplo',

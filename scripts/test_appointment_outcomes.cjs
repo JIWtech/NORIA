@@ -61,7 +61,7 @@ async function bootstrap() {
       ('${tenantA}', '${viewerA}', 'leitor@salao.test', 'viewer', 'active'),
       ('${tenantB}', '${ownerB}', 'dono@outro.test', 'owner', 'active');
   `);
-  await db.exec(read('supabase/migrations/030_appointment_outcomes_no_show.sql'));
+  await db.exec(read('supabase/migrations/20261105170856_appointment_outcomes_no_show.sql'));
   return db;
 }
 
@@ -75,7 +75,7 @@ const required = async (db, tenant = tenantA) => (await db.query('select * from 
 test('Salon registra a falta por agendamento e mantém o sinal restrito à pessoa atendida', async () => {
   const db = await bootstrap();
   try {
-    await db.exec(read('supabase/migrations_pending_review/20261113000100_salon_appointment_outcomes.sql'));
+    await db.exec(read('supabase/migrations/20261113221850_salon_appointment_outcomes.sql'));
     await db.exec(`update tenants set slug = 'ic_salon' where id = '${tenantA}'`);
     const ana = await insertAppointment(db);
     const joao = await insertAppointment(db, { status: 'completed', startsAt: "now() - interval '1 hour'" });
@@ -230,7 +230,7 @@ test('a migração é reaplicável sem erro e não altera agendamentos existente
   try {
     const id = await insertAppointment(db);
     const before = (await db.query('select * from appointments where id = $1', [id])).rows[0];
-    await db.exec(read('supabase/migrations/030_appointment_outcomes_no_show.sql'));
+    await db.exec(read('supabase/migrations/20261105170856_appointment_outcomes_no_show.sql'));
     assert.deepEqual((await db.query('select * from appointments where id = $1', [id])).rows[0], before);
   } finally { await db.close(); }
 });

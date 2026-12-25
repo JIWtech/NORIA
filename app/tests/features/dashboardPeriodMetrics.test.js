@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 // Números do Dashboard por período, calculados no banco (dashboard_period_metrics). O painel só carrega os eventos
 // recentes, então períodos longos e "desde sempre" precisam do banco. Postgres local (PGlite), sem tocar no Supabase.
-const MIGRATION = new URL('../../../supabase/migrations/20261214160000_dashboard_period_metrics.sql', import.meta.url);
+const MIGRATION = new URL('../../../supabase/migrations/20261214173011_dashboard_period_metrics.sql', import.meta.url);
 
 let seq = 0;
 function event(tenant, conversation, at, fields = {}) {

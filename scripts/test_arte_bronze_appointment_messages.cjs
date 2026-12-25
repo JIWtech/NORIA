@@ -58,7 +58,7 @@ async function setup({ outcomeTracking = true } = {}) {
   // Silêncio desligado só no teste, para não depender da hora em que a suíte roda.
   await db.query("insert into tenant_settings(tenant_id, timezone, settings) values ($1, 'America/Sao_Paulo', $2)",
     [tenant, { appointment_outcome_tracking: outcomeTracking, follow_up_quiet_hours: { start: '00:00', end: '00:00' }, ai_enabled: false }]);
-  await db.exec(read('supabase/migrations_pending_review/20261205150000_appointment_messages.sql'));
+  await db.exec(read('supabase/migrations/20261216182629_appointment_messages.sql'));
   return db;
 }
 const settings = async db => (await db.query('select settings from tenant_settings where tenant_id = $1', [tenant])).rows[0].settings;

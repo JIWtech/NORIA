@@ -57,13 +57,13 @@ test('media confirmation uses an atomic RPC, never GET plus full raw_payload PAT
 });
 
 test('migration scopes confirmation and forbids stored-to-pending regression', () => {
-  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016193000_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016205410_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
   for (const fragment of ["p_media is null or jsonb_typeof(p_media) <> 'object'", 'invalid_media_status', "coalesce(p_media->>'verified', '') <> 'true'", "requested_mime = ''", "^[1-9][0-9]{0,7}$", "coalesce(o.metadata->>'size', '') ~ '^[0-9]{1,8}$'", 'object_row.size is null', 'storage_object_missing', 'storage_metadata_mismatch', 'stored_media_conflict', 'tenant_id = p_tenant', "current_media->>'status' = 'stored'", "'{media}'"]) assert.ok(sql.includes(fragment));
   for (const fragment of ['invalid_identity', 'p_channel text, p_conversation text', 'event_scope_mismatch', 'security invoker', 'grant execute']) assert.ok(sql.includes(fragment));
 });
 
 test('merge rejects a SQL NULL patch before concatenation and has no raw_payload output collision', () => {
-  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016193000_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016205410_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
   assert.ok(sql.includes('returns table (applied boolean, reason text, merged_payload jsonb)'));
   assert.ok(sql.includes("if p_patch is null or jsonb_typeof(p_patch) <> 'object'"));
   assert.ok(sql.includes('select coalesce(ce.raw_payload'));
@@ -72,7 +72,7 @@ test('merge rejects a SQL NULL patch before concatenation and has no raw_payload
 });
 
 test('both RPCs revoke direct anon and authenticated EXECUTE before granting service_role', () => {
-  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016193000_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016205410_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
   for (const signature of [
     'public.magia_confirm_whatsapp_media(uuid,uuid,text,text,text,jsonb) from public, anon, authenticated;',
     'public.magia_merge_channel_event_raw(uuid,uuid,text,text,text,jsonb,jsonb) from public, anon, authenticated;',
@@ -89,7 +89,7 @@ test('MIME normalization accepts only equivalent OGG/Opus forms and preserves st
   assert.equal(equivalentNoriaMime('audio/mpeg', 'audio/ogg'), false);
   assert.equal(normalizeNoriaMime('audio/ogg; charset=utf-8'), null);
   assert.equal(normalizeNoriaMime(''), null);
-  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016193000_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016205410_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
   for (const fragment of ["requested_mime = 'audio/ogg;codecs=opus'", "storage_mime = 'audio/ogg;codecs=opus'", "requested_mime_base <> 'audio/ogg'", 'current_mime_base = requested_mime_base']) assert.ok(sql.includes(fragment));
 });
 
@@ -141,7 +141,7 @@ test('product_snapshot uses compare-and-set: stale work cannot overwrite newer d
   const retry = mergeWithSnapshotCas(legitimate.next, { product_snapshot: vehicleC }, vehicleC);
   assert.equal(retry.applied, false);
   for (const key of ['media', 'audio_processing', 'untouched']) assert.deepEqual(retry.next[key], base[key]);
-  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016193000_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261016205410_noria_whatsapp_media_atomic_confirmation.sql'), 'utf8');
   for (const fragment of ['p_expected_product_snapshot jsonb default null', 'current_snapshot is not distinct from p_expected_product_snapshot', "patch_to_merge := p_patch - 'product_snapshot'", 'merged_product_snapshot_stale']) assert.ok(sql.includes(fragment));
 });
 

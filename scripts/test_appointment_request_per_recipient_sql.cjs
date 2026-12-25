@@ -9,7 +9,7 @@ const { PGlite } = require(path.join(
   '@electric-sql/pglite'
 ));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/notify pgrst[^;]*;/g, '');
-const PROPOSAL = 'supabase/migrations_pending_review/20261113000000_appointment_requests_one_per_recipient.sql';
+const PROPOSAL = 'supabase/migrations/20261113013445_appointment_requests_one_per_recipient.sql';
 const ROLLBACK = 'supabase/migrations_pending_review/20261113000000_appointment_requests_one_per_recipient_rollback.sql';
 const tenant = '11111111-1111-1111-1111-111111111111';
 const future = hours => new Date(Date.now() + hours * 3600000).toISOString();
@@ -24,7 +24,7 @@ async function bootstrap(applyProposal = true) {
       channel_type text, external_conversation_id text, contact_name text, notes text, created_by uuid,
       created_at timestamptz default now(), updated_at timestamptz default now());
   `);
-  await db.exec(read('supabase/migrations/031_appointment_requests.sql'));
+  await db.exec(read('supabase/migrations/20261106183458_appointment_requests.sql'));
   if (applyProposal) await db.exec(read(PROPOSAL));
   return db;
 }

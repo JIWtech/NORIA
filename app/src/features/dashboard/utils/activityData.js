@@ -1,5 +1,5 @@
 // Dashboard por período: os números vêm da função dashboard_period_metrics do banco
-// (supabase/migrations/20261214160000_dashboard_period_metrics.sql), que conta todas as conversas iniciadas no
+// (supabase/migrations/20261214173011_dashboard_period_metrics.sql), que conta todas as conversas iniciadas no
 // período. Aqui só se monta a tela a partir deles: cards, linhas dos cards, horários de pico, Quem atende e funil.
 
 export const DASHBOARD_HOURS = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));

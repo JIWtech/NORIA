@@ -2,7 +2,7 @@ import { asObject } from '../../utils/asObject.js';
 import { availableOutcomes } from './appointmentOutcome.js';
 
 // Editar, cancelar e arquivar um agendamento pelo painel. Nenhuma dessas ações avisa a cliente.
-// As RPCs ficam em supabase/migrations/034_appointment_manage_actions.sql (aplicada em 11/11/2026).
+// As RPCs ficam em supabase/migrations/20261112001001_034_appointment_manage_actions.sql (aplicada em 11/11/2026).
 
 const EDITABLE_STATUSES = new Set(['scheduled', 'confirmed', 'reserved', 'pending_payment', 'payment_reported', 'aguardando_verificacao']);
 

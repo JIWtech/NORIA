@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require('../app/node_modules/@electric-sql/pglite');
 const baseline = fs.readFileSync(path.join(__dirname,'../supabase/migrations/014_channel_media_storage.sql'),'utf8');
-const proposal = path.join(__dirname,'../supabase/migrations_pending_review/channel_media_exact_tenant_scope.PROPOSAL.sql');
+const proposal = path.join(__dirname,'../supabase/migrations/20261024025505_channel_media_exact_tenant_scope.sql');
 const user = '00000000-0000-0000-0000-000000000001';
 async function fixture() {
   const db = new PGlite();

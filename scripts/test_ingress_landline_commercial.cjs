@@ -11,7 +11,7 @@ const { PGlite } = require(path.join(process.env.MAGIA_TEST_MODULES || path.join
 
 const root = path.join(__dirname, '..');
 const PROD = fs.readFileSync(path.join(root, 'supabase/tests/fixtures/attest_turn_ingress_prod_2026_10_27.sql'), 'utf8');
-const FIX = fs.readFileSync(path.join(root, 'supabase/migrations_pending_review/ingress_landline_commercial_v1.sql'), 'utf8');
+const FIX = fs.readFileSync(path.join(root, 'supabase/migrations/20261027135120_ingress_landline_commercial_v1.sql'), 'utf8');
 const TENANT = '11111111-1111-4111-8111-111111111111', OTHER = '66666666-6666-4666-8666-666666666666';
 const SOURCE = '22222222-2222-4222-8222-222222222222', PRINCIPAL = '33333333-3333-4333-8333-333333333333';
 

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require(process.env.PGLITE_PATH
   || path.join(process.env.MAGIA_TEST_MODULES || path.join(__dirname, '../app/node_modules'), '@electric-sql/pglite'));
-const migration = fs.readFileSync(path.join(__dirname, '../supabase/migrations_pending_review/slot_proposal_v1.sql'), 'utf8');
+const migration = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261112150006_slot_proposal_v1.sql'), 'utf8');
 const rollback = fs.readFileSync(path.join(__dirname, '../supabase/migrations_pending_review/slot_proposal_v1_rollback.sql'), 'utf8');
 const enableFlags = fs.readFileSync(path.join(__dirname, '../clients/ic_saloon/14_proposta_slot_proposal_settings.sql'), 'utf8');
 const rollbackFlags = fs.readFileSync(path.join(__dirname, '../clients/ic_saloon/14_proposta_slot_proposal_settings_rollback.sql'), 'utf8');
@@ -109,7 +109,7 @@ test('aceite de proposta antiga com outro pedido pendente na conversa é recusad
     const rows = (await db.query(`select id, status, metadata->'slot_proposal'->>'status' as proposal from appointments order by id`)).rows;
     assert.deepEqual(rows.map(r => [r.id, r.status, r.proposal]), [[a, 'cancelled', 'sent'], [c, 'pending_confirmation', null]], 'nada muda');
     await db.exec('alter table appointments add column contact_name text, add column created_at timestamptz');
-    await db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations_pending_review/20261113000100_salon_appointment_outcomes.sql'), 'utf8'));
+    await db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261113221850_salon_appointment_outcomes.sql'), 'utf8'));
     await assert.rejects(() => rpc('magia_slot_proposal_resolve', [tenant, 'whatsapp', 'chat', a, 'p1', 'accept', turn]), /SLOT_PROPOSAL_OPEN_REQUEST_EXISTS/, 'pedido legado sem identidade mantém a proteção');
     await db.exec(`drop index one_open;
       create unique index one_open on appointments(tenant_id,channel_type,external_conversation_id,(coalesce(metadata->>'recipient_key',''))) where status='pending_confirmation';

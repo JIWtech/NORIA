@@ -8,7 +8,7 @@ import { eventsToKanban } from '../../src/dataService.js';
 import { COLUMN_ICONS, kanbanColumnPresentation } from '../../src/services/kanban/kanbanColumnPresentation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const migration = fs.readFileSync(path.join(__dirname, '../../../supabase/migrations/032_kanban_column_presentation.sql'), 'utf8');
+const migration = fs.readFileSync(path.join(__dirname, '../../../supabase/migrations/20261107152536_kanban_column_presentation.sql'), 'utf8');
 
 // Presets da migração 032, lidos do próprio SQL.
 const sqlValue = (value) => (value.trim() === 'null' ? null : value.trim().replace(/^'|'$/g, ''));
