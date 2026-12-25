@@ -57,6 +57,34 @@ A consulta passou de 8 s e falhou (1 em 20 em 24 horas). Com a autorização do 
 
 O Postgres não registrou leitura de disco. A explicação provável, ainda não provada, é falta de memória no servidor: parado, o sistema manda parte da memória do banco para o disco. O gráfico de memória e swap no painel do Supabase confirma ou descarta.
 
+## Quarta rodada, 25/12: erros achados na revisão com 10 agentes (só local)
+
+- **Painel:** o rascunho ficava na conversa errada ao trocar de cliente, e erro ao mover card não aparecia. Corrigidos.
+- **NB Bronze (CORE):** áudio que não dava para transcrever deixava a cliente sem resposta; agora ela é avisada e a equipe é chamada. Falha passageira do Gemini volta para a fila. As preparações de turno de serviços e varejo viraram uma só (`pipelinePrepareGates`). A auditoria lê "R$ 1.200,00" inteiro.
+- **Salões:** a apresentação se perdia quando a resposta era corrigida ou quando saía o texto fixo de dia fechado. Tag antiga de agendamento não grava mais nada em salão sem pedido de agendamento. A decisão de proposta de horário manda ao Gemini só a conversa, sem telefone nem registro interno. Resposta vazia gasta uma tentativa extra, não duas. O rascunho refeito para registrar conta no limite diário. O revisor recebe cada regra uma vez, e não recebe lista de faltas em salão que cobra sinal de todos.
+- **Disparadores:** retomada e leitura de pedido de saída tinham limite pequeno, sem controlar o raciocínio, e a resposta podia parar no meio. Os três usam `geminiShortReplyConfig`.
+- **Scripts:** a homologação simulada da NB Bronze dava 5 de 17 porque o simulador estava velho, não o motor; agora dá 17 de 17. O teste de cadastro do Wesley entrou na suíte. Saíram cópias do gerador e do comparador.
+
+**Nova conferência, a pedido do João:** comparação de todas as funções de `n8n/sources` e `n8n/code`, fora das regiões comuns. Os grupos de funções iguais caíram de 16 para 6; os que restam são linhas únicas de infraestrutura e uma verificação interna de cada motor. Viraram uma só: o bloqueio de número comercial ou contato salvo (estava 3 vezes), a devolução do turno que falhou, a ocultação de dados pessoais, a detecção de resposta cortada, a conferência de instância (EXTs NORIA e Joyería, entrada do WhatsApp), o acesso ao banco de dois disparadores, o erro de mídia e, na Gênesis, o download de arquivo e o registro de passagem.
+
+Validação: 1.956 testes, 0 falhas, 21 pulados; homologação simulada da NB Bronze, 17 de 17. No Gemini real, só os salões: dia fechado e pedido pendente no I&C, dia fechado no Rharo (o texto fixo saiu com a apresentação). Não testados no Gemini real: retomada, pedido de saída e proposta de horário. Nada publicado; volta por `git revert`.
+
+Prompts no ar lidos por inteiro (seis clientes) e comparados por frases parecidas. Horário, sinal, formas de pagamento e idade batem com o cadastro na Arte Bronze, I&C e Rharo. Não há regra repetida que mude a resposta. Restam:
+
+- Rharo: Claudia até 19h30, com o salão fechando às 19h.
+- Rharo e I&C: cópias antigas de prompt em `settings` (7 e 9); Joyería tem uma. Não vão ao Gemini. A limpeza está em `arquivar_copias_antigas_de_prompt.sql`.
+- NB Bronze: o v11 no ar ainda traz regras do contrato JSON antigo; o v12 (2.693 caracteres) tira isso, depois de publicar CORE e EXT.
+- NORIA: "passar para a equipe quando pedirem uma pessoa" aparece duas vezes, sem contradição.
+
+**Achados que ficaram sem mudança:**
+
+- Os dois motores ainda têm partes parecidas em `callGemini`, `runTurn` e `sendChannelMessage`. As regras são diferentes; unir exige decisão de arquitetura.
+- `extractFn` repetido em três testes; `genesis_dialogues_financing.json` sem uso (Gênesis parada).
+- EXT da NB Bronze exige `payment.enabled = true`; o CORE aceita a chave ausente quando há Pix configurado.
+- NB Bronze: a lista de feriados da taxa está vazia, então a taxa de feriado nunca é cobrada.
+- Rharo: a chave Pix do cadastro é fictícia.
+- Banco: a política `channel_events_select_member` enfraquece o isolamento por atendente; o módulo "extrator" está em produção sem fonte no git; follow-ups da Joyería não aparecem no painel.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
