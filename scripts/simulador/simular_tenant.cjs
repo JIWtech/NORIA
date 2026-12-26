@@ -66,9 +66,11 @@ function lerCenarios(arquivo) {
 function inserirPedidos(sessao, chatId, pedidos = []) {
   for (const [nome, servico, horas] of pedidos) {
     const criado = new Date(Date.now() - 72 * 3600000).toISOString();
+    // Minuto cheio, como na agenda real: com segundos, o motor não reconhecia o mesmo pedido.
+    const inicio = new Date(Math.round((Date.now() + horas * 3600000) / 60000) * 60000).toISOString();
     sessao.banco.inserir('appointments', { id: 'pedido-' + Math.random().toString(36).slice(2), tenant_id: sessao.tenant.id, channel_type: 'whatsapp',
       external_conversation_id: chatId, status: 'pending_confirmation', title: servico + ' - ' + nome, contact_name: nome, notes: null, ends_at: null,
-      starts_at: new Date(Date.now() + horas * 3600000).toISOString(), created_at: criado, updated_at: criado,
+      starts_at: inicio, created_at: criado, updated_at: criado,
       metadata: { services: [servico], customer_name: nome, recipient_key: nome.toLowerCase(), request_version: 1, request_key: 'turn:anterior' } });
   }
 }
