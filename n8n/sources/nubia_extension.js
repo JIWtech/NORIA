@@ -132,7 +132,7 @@ try {
   settingsRows = await get('tenant_settings?select=settings&tenant_id=eq.' + enc(identity.tenant_id) + '&limit=1');
   catalogRows = await get('tenant_service_catalog?select=external_id,name,category,active,price,metadata&tenant_id=eq.' + enc(identity.tenant_id) + '&limit=200');
   followUpRows = await get('follow_up_policies?select=enabled,steps&tenant_id=eq.' + enc(identity.tenant_id) + '&channel_type=eq.whatsapp&enabled=eq.true&limit=1');
-} catch (error) { return refuse('NUBIA_SOURCE_UNAVAILABLE'); }
+} catch (error) { return refuse('COMMERCIAL_SOURCE_UNAVAILABLE'); } // o CORE devolve o turno à fila
 if (!Array.isArray(settingsRows) || settingsRows.length !== 1) return refuse('NORIA_SETTINGS_INVALIDAS');
 const settings = isObj(settingsRows[0].settings) ? settingsRows[0].settings : {};
 if (settings.whatsapp_processing_mode !== 'conversation_core_v1') return refuse('NORIA_MOTOR_INATIVO_TENANT');

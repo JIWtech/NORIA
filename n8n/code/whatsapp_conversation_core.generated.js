@@ -92,9 +92,9 @@ function validateTenantPolicyContract() {
   }
 }
 const coreBuildMetadata = {
-  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_25',
-  built_at: '2026-12-25T23:59:45.310Z',
-  core_sha256: '8ba4c186017f83d5a2225ffaa5eb965987d100fe801ce3e6def3b38e2cc15ac3',
+  revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_26',
+  built_at: '2026-12-26T00:07:30.308Z',
+  core_sha256: '37fd984d4afa50a35866fa0a17591dd6fb4f6127a89f0c7a4030e8790e124e49',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -15818,7 +15818,8 @@ try {
     const retryable = (diagnostic.retryable === true
       && ['rate_limit', 'upstream_server', 'network_or_timeout'].includes(diagnostic.category))
       || (CONTRACT_CUTOVER_PATTERN.test(errorCode) && !sendAttempted)
-      || (!sendAttempted && (errorCode === 'TURN_CONTROL_ORIGIN_REQUIRED' || turnFailureIsTransient(diagnostic)));
+      // COMMERCIAL_SOURCE_UNAVAILABLE: a EXT não conseguiu ler o cadastro; ela só lê, então repetir não duplica nada.
+      || (!sendAttempted && (['TURN_CONTROL_ORIGIN_REQUIRED', 'COMMERCIAL_SOURCE_UNAVAILABLE'].includes(errorCode) || turnFailureIsTransient(diagnostic)));
     failure.finish_requested = deliveryConfirmed ? 'done' : 'fail';
     failure.failure_retryable = retryable;
     const deliveryRejected = turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted, deliveryConfirmed });

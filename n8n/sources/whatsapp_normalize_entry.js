@@ -50,6 +50,37 @@ function unwrapWhatsappMessage(raw) {
   return message;
 }
 // <<< shared_message_envelope
+// >>> shared_http_exchange
+// Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
+// corpo; por isso a resposta é pedida inteira e o erro é montado aqui, com o que o serviço respondeu. Projetado pelo build;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+async function httpExchange(httpHelpers, options) {
+  const response = await httpHelpers.httpRequest({ ...options, returnFullResponse: true, ignoreHttpStatusErrors: true });
+  const complete = response && typeof response === 'object' && Number.isInteger(response.statusCode) && 'body' in response;
+  if (!complete) return response;
+  if (response.statusCode < 400) return response.body;
+  const error = new Error('Request failed with status code ' + response.statusCode);
+  error.statusCode = response.statusCode;
+  error.response = { status: response.statusCode, headers: response.headers || {}, data: response.body };
+  error.message = supabaseRaisedToken(error) || error.message;
+  throw error;
+}
+
+// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
+// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
+function supabaseRaisedToken(error) {
+  const candidates = [error?.response?.data, error?.response?.body, error?.error,
+    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
+  for (let data of candidates) {
+    if (typeof data === 'string' && data.length <= 16384) {
+      try { data = JSON.parse(data); } catch { continue; }
+    }
+    const message = data && typeof data === 'object' ? data.message : null;
+    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
+  }
+  return '';
+}
+// <<< shared_http_exchange
 
 // Extrai o texto real de cada tipo de mensagem (texto, legenda, modelo, botões, listas).
 function extractMessageContent(msg = {}) {
@@ -181,10 +212,10 @@ if (!supabaseUrl || !serviceKey || !instance) throw new Error('NORIA_CHANNEL_RES
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       // Somente leitura: o banco devolve apenas os canais desta instância, nunca o cadastro de todos os tenants.
-      rows = await this.helpers.httpRequest({ method: 'POST', url: `${supabaseUrl}/rest/v1/rpc/magia_resolve_whatsapp_channel`, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, body: { p_instance: instance }, json: true, timeout: 7000 });
+      rows = await httpExchange(this.helpers, { method: 'POST', url: `${supabaseUrl}/rest/v1/rpc/magia_resolve_whatsapp_channel`, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, body: { p_instance: instance }, json: true, timeout: 7000 });
       break;
     } catch (error) {
-      const status = Number(error?.statusCode || error?.response?.status || error?.cause?.statusCode || 0);
+      const status = Number(error?.statusCode || 0);
       const errorCode = String(error?.code || error?.cause?.code || '');
       const transient = status === 408 || status === 429 || status >= 500 && status <= 599
         || !status && (['ECONNABORTED', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENETUNREACH', 'ECONNREFUSED'].includes(errorCode)

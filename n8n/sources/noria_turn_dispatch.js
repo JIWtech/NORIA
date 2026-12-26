@@ -16,8 +16,39 @@ if (input.noria_preclaimed_turn !== undefined) throw new Error('NORIA_TURN_ALREA
 const base = String($env.SUPABASE_URL || '').replace(/\/$/, ''), key = String($env.SUPABASE_SERVICE_ROLE_KEY || '');
 if (!base || !key) throw new Error('NORIA_TURN_DISPATCH_DB_UNAVAILABLE');
 const headers = { apikey: key, Authorization: 'Bearer ' + key };
-const post = (endpoint, body) => this.helpers.httpRequest({ method: 'POST', url: base + '/rest/v1/' + endpoint, headers, body, json: true, timeout: 7000 });
-const get = endpoint => this.helpers.httpRequest({ method: 'GET', url: base + '/rest/v1/' + endpoint, headers, json: true, timeout: 7000 });
+// >>> shared_http_exchange
+// Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
+// corpo; por isso a resposta é pedida inteira e o erro é montado aqui, com o que o serviço respondeu. Projetado pelo build;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+async function httpExchange(httpHelpers, options) {
+  const response = await httpHelpers.httpRequest({ ...options, returnFullResponse: true, ignoreHttpStatusErrors: true });
+  const complete = response && typeof response === 'object' && Number.isInteger(response.statusCode) && 'body' in response;
+  if (!complete) return response;
+  if (response.statusCode < 400) return response.body;
+  const error = new Error('Request failed with status code ' + response.statusCode);
+  error.statusCode = response.statusCode;
+  error.response = { status: response.statusCode, headers: response.headers || {}, data: response.body };
+  error.message = supabaseRaisedToken(error) || error.message;
+  throw error;
+}
+
+// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
+// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
+function supabaseRaisedToken(error) {
+  const candidates = [error?.response?.data, error?.response?.body, error?.error,
+    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
+  for (let data of candidates) {
+    if (typeof data === 'string' && data.length <= 16384) {
+      try { data = JSON.parse(data); } catch { continue; }
+    }
+    const message = data && typeof data === 'object' ? data.message : null;
+    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
+  }
+  return '';
+}
+// <<< shared_http_exchange
+const post = (endpoint, body) => httpExchange(this.helpers, { method: 'POST', url: base + '/rest/v1/' + endpoint, headers, body, json: true, timeout: 7000 });
+const get = endpoint => httpExchange(this.helpers, { method: 'GET', url: base + '/rest/v1/' + endpoint, headers, json: true, timeout: 7000 });
 let claim = null;
 try {
   // lifecycle-deployment-preflight: read-only and before any claim.
@@ -48,7 +79,7 @@ try {
   const existingPin = await get('channel_events?select=id&' + scope + '&external_message_id=eq.' + encodeURIComponent(pinKey) + '&limit=1');
   if (!Array.isArray(existingPin)) throw new Error('NORIA_TURN_PIPELINE_PIN_NOT_PERSISTED');
   if (!existingPin.length) {
-    const saved = await this.helpers.httpRequest({ method: 'POST', url: base + '/rest/v1/channel_events', headers: { ...headers, Prefer: 'return=representation' }, json: true, timeout: 7000, body: {
+    const saved = await httpExchange(this.helpers, { method: 'POST', url: base + '/rest/v1/channel_events', headers: { ...headers, Prefer: 'return=representation' }, json: true, timeout: 7000, body: {
       tenant_id: input.tenant_id, tenant_slug: input.tenant_slug, channel_type: 'whatsapp', external_conversation_id: input.remoteJid, external_message_id: pinKey,
       direction: 'outbound', sender_type: 'system', message_text: '', service: 'noria_pipeline_pin', stage: 'Pipeline', handoff: false, ai_provider: 'noria_turn_dispatch',
       delivery_status: 'internal', raw_payload: { contract: 'noria_pipeline_pin_v1', version: pipeline.contract_version, capability: pipeline.capability, request_id: requestId, session_id: sessionId } } });
@@ -59,7 +90,7 @@ try {
       session_id: sessionId, request_id: requestId, provenance: 'noria_turn_dispatch_v1' } } };
 } catch (error) {
   // turn-dispatch-lifecycle-v1: no blind retry or swallowed persistence error.
-  const status = Number(error?.statusCode || error?.response?.status || error?.response?.statusCode || 0);
+  const status = Number(error?.statusCode || 0);
   const retryable = status === 429 || (status >= 500 && status <= 599)
     || ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(String(error?.code || ''));
   let finish = { retry_queued: false, finish_persisted: false };

@@ -322,7 +322,7 @@ test('build: cadeia de serviços v2 remontada sobre o Motor atual, só alcançá
   }
 
   // O despachante é a fonte genérica; as três fases chamam o MESMO Motor que a Gênesis usa.
-  assert.equal(by('CORE | Serviços | Preparar dispatch').parameters.jsCode, read('n8n/sources/noria_turn_dispatch.js').replace(/\r\n/g, '\n'));
+  assert.equal(by('CORE | Serviços | Preparar dispatch').parameters.jsCode, read('n8n/sources/noria_turn_dispatch.js').replace(/\r\n/g, '\n').trimEnd());
   for (const [name, phase] of [['Preparar resposta', 'prepare'], ['Verificar disponibilidade', 'availability'], ['Finalizar resposta', 'finalize']]) {
     const call = by('CORE | Serviços | ' + name);
     assert.equal(call.type, 'n8n-nodes-base.executeWorkflow', name);

@@ -19,7 +19,8 @@ const ROUTER_NODE_SHARED_MODULES = {
   // Também está em ENGINE_SHARED_MODULES: é o único módulo comum aos motores e aos nós.
   http_exchange: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_follow_up_dispatch.js',
-    'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_select_core.js'],
+    'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_select_core.js',
+    'n8n/sources/noria_turn_dispatch.js', 'n8n/sources/whatsapp_normalize_entry.js'],
   quiet_hours: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
   gemini_reservation: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],

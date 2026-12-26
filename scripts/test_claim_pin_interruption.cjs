@@ -3,10 +3,33 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n, HttpFailure } = require('./lib/n8n_http.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const root = path.join(__dirname, '..');
 const source = name => fs.readFileSync(path.join(root, 'n8n/sources', name), 'utf8');
 const router = source('noria_router.js');
+
+test('falha depois de pegar o turno: queda do banco volta para a fila; recusa vai para revisão com o motivo', async () => {
+  const failTurn = async failure => {
+    const slug = 'clinica_nubia_oficial';
+    const event = { tenant_id: 't', tenant_slug: slug, instance: 'inst', remoteJid: '5524999990001@s.whatsapp.net', noria_client_policy: {
+      contract: 'noria_policy_v2', tenant_id: 't', tenant_slug: slug,
+      modules: { turn_pipeline: { contract: 'noria_turn_pipeline_v1', capability: 'services_v1', contract_version: '2.0' } } } };
+    let failed;
+    const httpRequest = asN8n(async ({ url, body }) => {
+      const name = url.split('/rest/v1/')[1];
+      if (name === 'rpc/magia_turn_lifecycle_status') return { ready: true, contract: 'noria_turn_lifecycle_v1' };
+      if (name === 'rpc/magia_claim_turn') return { claimed: true, contract: 'noria_turn_lifecycle_v1', token: 'token', boundary_id: 'initial', tenant_slug: slug, instance: 'inst', messages: [{ event_id: 'ev1' }] };
+      if (name === 'rpc/magia_fail_turn') { failed = body; return { finished: true, contract: 'noria_turn_lifecycle_v1', retry_queued: body.p_retryable }; }
+      return failure;
+    });
+    const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k', NORIA_INGRESS_FORWARD_TOKEN_CLINICA_NUBIA_OFICIAL: 't' };
+    await new AsyncFunction('$json', '$env', source('noria_turn_dispatch.js')).call({ helpers: { httpRequest } }, event, env);
+    return [failed.p_retryable, failed.p_error];
+  };
+  assert.deepEqual(await failTurn(new HttpFailure(503)), [true, 'Request failed with status code 503']);
+  assert.deepEqual(await failTurn(new HttpFailure(400, { message: 'PIN_RECUSADO' })), [false, 'PIN_RECUSADO']);
+});
 
 test('dispatch reivindicado sem pino: roteador usa a declaração válida', async () => {
   const tenant = '22222222-2222-4222-8222-222222222222';

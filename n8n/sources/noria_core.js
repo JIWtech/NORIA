@@ -15817,7 +15817,8 @@ try {
     const retryable = (diagnostic.retryable === true
       && ['rate_limit', 'upstream_server', 'network_or_timeout'].includes(diagnostic.category))
       || (CONTRACT_CUTOVER_PATTERN.test(errorCode) && !sendAttempted)
-      || (!sendAttempted && (errorCode === 'TURN_CONTROL_ORIGIN_REQUIRED' || turnFailureIsTransient(diagnostic)));
+      // COMMERCIAL_SOURCE_UNAVAILABLE: a EXT não conseguiu ler o cadastro; ela só lê, então repetir não duplica nada.
+      || (!sendAttempted && (['TURN_CONTROL_ORIGIN_REQUIRED', 'COMMERCIAL_SOURCE_UNAVAILABLE'].includes(errorCode) || turnFailureIsTransient(diagnostic)));
     failure.finish_requested = deliveryConfirmed ? 'done' : 'fail';
     failure.failure_retryable = retryable;
     const deliveryRejected = turnDeliveryRejectedByProvider(error, { sendAttempted, providerAccepted, deliveryConfirmed });

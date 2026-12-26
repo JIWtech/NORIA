@@ -33,6 +33,7 @@ async function run({ settings = baseSettings(), semantic, extra = {}, tenantSlug
     if (url.includes('/tenants?')) return [{ id: TENANT, slug: 'clinica_nubia_oficial', status: 'active' }];
     if (url.includes('/channels?')) return [{ external_id: 'inst', status: 'active' }];
     if (url.includes('/tenant_settings?')) return [{ settings }];
+    if (url.includes('/tenant_service_catalog?') && !catalogRows) throw new Error('Request failed with status code 503');
     if (url.includes('/tenant_service_catalog?')) return catalogRows;
     if (url.includes('/follow_up_policies?')) return [{ enabled: true, steps: [{ key: 's1' }] }];
     throw new Error('unexpected request ' + url);
@@ -52,6 +53,12 @@ const slots = { unit_id: 'u1', date: '2030-01-15', time: '10:00', customer_name:
 const availability = { source: 'magia_appointment_availability', tenant_id: TENANT, remote_jid: '5500@s.whatsapp.net', session_id: 'initial', request_id: 'm1:' + TOKEN, turn_token: TOKEN,
   unit_id: 'u1', service_id: 'svc_a', date: '2030-01-15', time: '10:00', available_starts: ['10:00'] };
 const bookingProof = { contract: 'current_booking_authorization_v1', identity: { tenant_id: TENANT, instance: 'inst', remote_jid: '5500@s.whatsapp.net', session_id: 'initial', request_id: 'm1:' + TOKEN, turn_token: TOKEN }, proposal: { service_id: 'svc_a', unit_id: 'u1', date: slots.date, time: slots.time, customer_name: slots.customer_name }, status: 'accepted', evidence_ids: ['m1'] };
+
+test('banco sem resposta na leitura do cadastro usa o código que o CORE devolve para a fila', async () => {
+  const out = await run({ semantic: { primary_intent: 'other' }, catalogRows: null });
+  assert.equal(out.commercial_decision_status, 'error');
+  assert.equal(out.commercial_decision_error, 'COMMERCIAL_SOURCE_UNAVAILABLE');
+});
 
 test('ambiguidade preserva bloco comum, fatos independentes e segurança', async () => {
   const settings = baseSettings();

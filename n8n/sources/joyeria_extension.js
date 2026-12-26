@@ -10,7 +10,8 @@
 
 const input = $json || {};
 // Qualquer falha (identidade, cadastro, leitura do banco) vira erro estruturado, nunca exceção: o CORE recebe
-// commercial_decision_status 'error', recusa a decisão e fecha o turno para revisão (sem efeito nenhum). Uma exceção
+// commercial_decision_status 'error', recusa a decisão e fecha o turno para revisão, sem efeito nenhum
+// (COMMERCIAL_SOURCE_UNAVAILABLE volta para a fila). Uma exceção
 // aqui interromperia o roteador antes da finalização e o turno só seria liberado pela recuperação da fila.
 const decisionError = code => ({ json: { ...input, noria_phase: 'finalize', commercial_decision: null,
   commercial_decision_status: 'error', commercial_decision_error: code, commercial_identity: null } });
@@ -69,7 +70,8 @@ const key = String($env.SUPABASE_SERVICE_ROLE_KEY || '');
 if (!base || !key) throw new Error('JOYERIA_EXT_CREDENCIAIS_AUSENTES');
 const enc = encodeURIComponent;
 const get = endpoint => this.helpers.httpRequest({ method: 'GET', url: base + '/rest/v1/' + endpoint,
-  headers: { apikey: key, Authorization: 'Bearer ' + key }, json: true, timeout: 7000 });
+  headers: { apikey: key, Authorization: 'Bearer ' + key }, json: true, timeout: 7000 })
+  .catch(() => { throw new Error('COMMERCIAL_SOURCE_UNAVAILABLE'); }); // o CORE devolve o turno à fila
 
 // >>> shared_tenant_identity
 // Funções puras projetadas nos nós n8n; manter autocontidas.
@@ -421,5 +423,5 @@ try {
 } catch (error) {
   // Só códigos próprios (sem mensagem de rede, URL ou dado da requisição).
   const code = String(error?.message || '');
-  return decisionError(/^JOYERIA_EXT_[A-Z_]+$/.test(code) ? code : 'JOYERIA_EXT_LEITURA_FALHOU');
+  return decisionError(/^(?:JOYERIA_EXT_[A-Z_]+|COMMERCIAL_SOURCE_UNAVAILABLE)$/.test(code) ? code : 'JOYERIA_EXT_FALHA_INTERNA');
 }

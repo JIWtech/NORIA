@@ -641,6 +641,17 @@ async function main() {
     return { text: event?.message_text };
   });
 
+  await scenario('K banco sem resposta na leitura do cadastro pela EXT: o lote volta para a fila e a nova tentativa responde uma vez', async check => {
+    const world = createWorld(bookingModel(false)); withName(world);
+    world.faultFor = (method, pathname) => (!world.faultFired && pathname.endsWith('/follow_up_policies') ? (world.faultFired = true, transient()) : null);
+    const first = await runTurn(world, 'Quero agendar o Bronze Comfort dia 15/03/2031 às 10:00');
+    check('a leitura falhou e o lote voltou a ready, sem envio nem reserva', world.faultFired === true && first.finalized.ok === false && queueOf(world).phase === 'ready'
+      && world.log.simulated_sends.length === 0 && !world.counters.reserve_calls, { queue: queueOf(world), failures: world.log.failures });
+    const second = await runTurn(world, null, { resume: true });
+    check('a nova tentativa responde uma única vez', second.finalized.ok === true && world.log.simulated_sends.length === 1, world.log.simulated_sends.length);
+    return { failures: world.log.failures, sends: world.log.simulated_sends.length };
+  });
+
   await scenario('J lote fixado: o marcador persiste entre falha e re-claim; desligar a declaração não muda o turno em andamento nem duplica; só novos lotes voltam ao v1', async check => {
     const world = createWorld(bookingModel(false)); withName(world);
     const ROUTER = 'n8n/sources/noria_router.js';

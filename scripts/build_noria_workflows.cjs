@@ -100,7 +100,6 @@ const noriaExtCode = projectTenantIdentity(readSource(path.join(root, 'n8n/sourc
 // read the declaration. The services chain below is reachable only through this selection.
 const coreRouterSourcePath = path.join(root, 'n8n/sources/noria_router.js');
 const routerSourceCode = projectSharedRegion(projectTenantIdentity(readSource(coreRouterSourcePath)), 'whatsapp_jid', whatsappJidSource);
-const servicesDispatchCode = fs.readFileSync(path.join(root, 'n8n/sources/noria_turn_dispatch.js'), 'utf8').replace(/\r\n/g, '\n');
 // Fallback recovery of the WhatsApp queue. The webhook path processes messages on arrival; this trigger only picks up
 // leftovers (expired leases, retries), so a longer interval cuts idle executions without changing the happy path.
 const RECOVERY_TRIGGER_SECONDS = 30;
@@ -109,6 +108,7 @@ const recoveryCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_recover_
 // recebia só trechos e outros nós vinham do export, e correções da fonte não chegavam ao n8n.
 const routerNodeCode = file => projectMarkedRegions(readSource(path.join(root, file)),
   name => readSource(path.join(root, 'n8n/sources/shared/' + name + '.js'))).trimEnd();
+const servicesDispatchCode = routerNodeCode('n8n/sources/noria_turn_dispatch.js');
 const ROUTER_NODE_SOURCES = {
   'Normalizar Entrada WhatsApp': 'n8n/sources/whatsapp_normalize_entry.js',
   'Executar Comando1': 'n8n/code/command_router.js',

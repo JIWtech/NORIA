@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { asN8n, HttpFailure } = require('./lib/n8n_http.cjs');
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const code = fs.readFileSync('n8n/sources/whatsapp_normalize_entry.js', 'utf8');
@@ -25,6 +26,21 @@ test('resolve só a instância recebida, sem baixar o cadastro de todos os tenan
   assert.equal(calls[0].method, 'POST');
   assert.equal(calls[0].url, 'https://db.test/rest/v1/rpc/magia_resolve_whatsapp_channel');
   assert.deepEqual(calls[0].body, { p_instance: 'inst-a' });
+});
+
+// Sem a segunda tentativa, a mensagem do cliente se perde antes de chegar à fila.
+test('banco fora do ar por um instante: a entrada tenta de novo; recusa definitiva não insiste', async () => {
+  const receive = async failures => {
+    let calls = 0;
+    const httpRequest = asN8n(async () => { calls += 1; return failures.length ? new HttpFailure(failures.shift()) : channelRows; });
+    const body = base({ remoteJid: '5511999990000@s.whatsapp.net', id: 'Q1' }, { message: { conversation: 'oi' } });
+    const outcome = await run.call({ helpers: { httpRequest } }, { body }, { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k' })
+      .then(({ json }) => json.tenant_slug, error => error.message);
+    return [outcome, calls];
+  };
+  for (const status of [503, 429]) assert.deepEqual(await receive([status]), ['tenant_a', 2], String(status));
+  assert.deepEqual(await receive([401]), ['NORIA_CHANNEL_RESOLUTION_UNAVAILABLE', 1]);
+  assert.deepEqual(await receive([503, 503]), ['NORIA_CHANNEL_RESOLUTION_UNAVAILABLE', 2]);
 });
 
 // 24/12/2026: a conta da NB Bronze manda "NB Bronze Núbia" como nome, e ele virava o nome da cliente.

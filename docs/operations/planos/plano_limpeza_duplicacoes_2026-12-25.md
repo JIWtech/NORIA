@@ -100,6 +100,27 @@ Limitações: em 25/12 havia 113 pedidos vencidos sem resposta da equipe (Arte B
 
 Volta: `git revert` dos commits desta rodada. Nada publicado.
 
+## Sexta rodada, 25/12: o motivo do erro não chegava (só local)
+
+O n8n entrega ao nó de código só "Request failed with status code N", sem status nem corpo. Os testes simulavam um erro mais completo e passavam sem provar nada; agora usam `scripts/lib/n8n_http.cjs`, que imita o n8n. Os motores, o Roteador, os disparadores e três nós de entrada pedem a resposta inteira e montam o erro num módulo só (`shared/http_exchange.js`).
+
+| Erro | Correção |
+| --- | --- |
+| Queda passageira do banco ou do Gemini virava revisão; a conversa ficava muda até a equipe encerrar o atendimento (9 casos com erro 400, Arte Bronze 7 e NB Bronze 2, ficaram sem o motivo registrado) | 429 e 5xx voltam para a fila; a recusa do banco é registrada com o motivo |
+| Painel recebia "status code 400" em vez de "esse horário já passou" | Recebe o motivo; entraram também "outra pessoa alterou" e "entrega incerta" |
+| Escolha do motor e download de mídia não tentavam de novo em 5xx e 429 | Uma segunda tentativa |
+| Foto de perfil: contato sem foto (404) contava como falha, e três seguidas pausavam o cliente na rodada | 404 é "sem foto" |
+| Mídia descrita de três jeitos; o tamanho ficava 0 em cerca de 3.600 mídias de dez dias | Um módulo só (`shared/message_media.js`). Saiu o `audio_metadata`, que repetia `source_media` |
+| Banco sem resposta na reserva da cota travava a conversa | Volta para a fila |
+| Entrada (todos os clientes): banco fora do ar por um instante perdia a mensagem antes da fila | Uma segunda tentativa em 5xx e 429 |
+| NB Bronze, Joyería e NORIA: queda do banco logo depois de pegar o turno, ou na leitura do cadastro pela EXT, travava a conversa em revisão | Volta para a fila. As duas EXTs usam o mesmo código, `COMMERCIAL_SOURCE_UNAVAILABLE`; até ali só houve leitura, então repetir não duplica nada |
+
+No painel saíram o segundo motor de disparo e uma escuta de contatos que nunca avisava.
+
+Limitações: não foi provado no servidor que o n8n respeita `ignoreHttpStatusErrors` nos motores; se ignorar, tudo segue como hoje. Conferir na primeira publicação. Com o tamanho real, o limite de 5 MB por áudio passa a valer antes do download. As conversas já travadas (46 chamados fora da Gênesis) não se soltam com o código: a equipe encerra no painel.
+
+Volta: `git revert` dos commits desta rodada. Nada publicado.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.

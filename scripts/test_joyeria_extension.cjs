@@ -40,6 +40,7 @@ async function run({ semantic, cfg = settings(), images = ASSETS.map((asset_id, 
     if (method !== 'GET') throw new Error('EXT só pode ler');
     if (url.includes('/tenants?')) return [{ id: TENANT, slug: 'joyeria', status: 'active' }];
     if (url.includes('/channels?')) return [{ external_id: 'joyeria', status: 'active' }];
+    if (url.includes('/tenant_settings?') && !cfg) throw new Error('Request failed with status code 503');
     if (url.includes('/tenant_settings?')) return [{ settings: cfg }];
     if (url.includes('/product_catalog_items?') && url.includes('item_code=in.')) {
       const codes = decodeURIComponent(/item_code=in\.\(([^)]*)\)/.exec(url)[1]).split(',');
@@ -441,6 +442,8 @@ test('identidade do turno divergente ou outro tenant é rejeitada antes de ler o
     [{ semantic: {}, extra: { noria_business_context: { session_id: 'initial', request_id: 'm1:outro-token' } } }, 'JOYERIA_EXT_TURNO_INVALIDO'],
     [{ semantic: {}, extra: { tenant_slug: 'outro' } }, 'JOYERIA_EXT_TENANT_INCORRETO'],
     [{ semantic: {}, cfg: settings({ noria_client_policy: { profile: 'services_booking_v2' } }) }, 'JOYERIA_EXT_POLITICA_INCOMPATIVEL'],
+    // Banco sem resposta: código que o CORE devolve para a fila.
+    [{ semantic: {}, cfg: null }, 'COMMERCIAL_SOURCE_UNAVAILABLE'],
   ]) {
     const { out } = await run(args);
     assert.equal(out.commercial_decision_status, 'error', code);
