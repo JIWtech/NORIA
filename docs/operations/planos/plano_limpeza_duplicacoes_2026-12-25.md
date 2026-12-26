@@ -195,6 +195,8 @@ Gemini real: a primeira passada teve uma mensagem por situação; 18 foram repet
 
 Volta: `git revert` do commit desta rodada. Nada publicado.
 
+**Em produção, 26/12, a pedido do João:** o I&C abre na segunda, 28/12, das 9h às 18h, e fecha em 30/12, 31/12 e 01/01. O horário e o texto da IA mudaram juntos (`clients/ic_saloon/34_fim_de_ano_ate_29_12.sql`; volta no `_rollback.sql`). Falta saber quando o salão reabre: 02/01 (sábado) segue aberto.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
