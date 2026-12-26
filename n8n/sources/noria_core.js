@@ -7517,7 +7517,6 @@ function salesIsProductSelected(turnText = '', product = null) {
 
 async function salesInventory(context, forceRefresh = false) {
   if (!forceRefresh && Array.isArray(salesInventoryMemo)) return salesInventoryMemo;
-  const settings = settingsFor(context);
   let canonical;
   const opResult = await executeCommercialOperation(context, 'inventory.list', { forceRefresh });
   if (opResult.status === 'ok' && Array.isArray(opResult.data?.items)) {
@@ -8488,7 +8487,6 @@ function salesSanitizeSemanticState(state, messages, selectionProofs = new Map()
   const sellVehicleEvidence = customerEvidence(s.sell_vehicle.evidence_ids);
   if (s.sell_vehicle.category !== 'unknown' && !sellVehicleEvidence.length) s.sell_vehicle.category = 'unknown';
   if (s.sell_vehicle.mileage_km !== null) {
-    const mileage = String(s.sell_vehicle.mileage_km);
     const evidenced = sellVehicleEvidence.some(id => salesMileageMentioned(byId.get(id)?.text, s.sell_vehicle.mileage_km, s.sell_vehicle.year));
     if (!Number.isSafeInteger(s.sell_vehicle.mileage_km) || s.sell_vehicle.mileage_km < 0 || !evidenced) s.sell_vehicle.mileage_km = null;
   }
@@ -12738,7 +12736,6 @@ async function runSalesTurnFinalize(context, history, event, control, intermedia
     event.raw_payload = { ...(event.raw_payload || {}), ad_campaign_source_id: adCampaign.source_id, ad_campaign_intent: 'buy' };
   }
   if ((adCampaign?.intent === 'sell' || salesDirectSellInquiry(currentTurnText)) && !ownVehicleOffer && !/\b(?:quero comprar|vou comprar|quero financiar|gostaria de comprar)\b/.test(normalizeText(currentTurnText))) {
-    const previousSell = ['sell', 'buy_and_sell'].includes(salesModeFor(lead?.state || {}));
     const previousBuy = ['buy', 'buy_and_sell'].includes(salesModeFor(lead?.state || {}));
     generated.state.transaction_mode = previousBuy ? 'buy_and_sell' : 'sell';
     generated.state.intent = 'sell';
@@ -13015,7 +13012,6 @@ async function runSalesTurnFinalize(context, history, event, control, intermedia
   let reply = generated.reply;
   let pendingRequirement = '';
   let catalogItems = [];
-  let catalogPresented = false;
   let catalogChoiceAcknowledged = false;
   let optionalHumanOffer = null;
   let followUpDisposition = '';
@@ -13573,7 +13569,6 @@ async function runSalesTurnFinalize(context, history, event, control, intermedia
       reply = 'Qual valor você pretende dar de entrada, ou seria uma compra à vista?';
       pendingRequirement = 'deposit';
     } else if (mode === 'buy' && s.payment_mode === 'financing' && salesMissingFinancingDocuments(documentStatus, context).length) {
-      const missing = salesMissingFinancingDocuments(documentStatus, context);
       reply = 'Para seguir com a simulação, preciso do próximo documento configurado. Pode enviar, por favor?';
       pendingRequirement = 'documents';
     } else if (!['buy', 'sell'].includes(mode)) {
@@ -14444,7 +14439,6 @@ async function runSalesTurnFinalize(context, history, event, control, intermedia
   // event only after the provider accepts the exact final text.
   const presentedCatalogItems = salesUsesStructuredDialogue() && catalogRequested && !inventoryUnavailable
     ? salesCatalogPresentedItems(reply, catalogItems) : [];
-  catalogPresented = presentedCatalogItems.length > 0;
   Object.assign(event, {
     ai_provider: 'sales_core', ai_model: generated.model || null, ai_usage: generated.usage || {},
     service: register ? 'sales_interest' : 'sales_qualification', stage: cfg.stages[saved.stage_key]?.name || saved.stage_key,
