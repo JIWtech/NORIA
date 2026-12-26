@@ -2466,30 +2466,24 @@ test('recusa sem base numa reescrita também troca só a frase, em vez de reprov
 
 // Pedido do responsável (04/12): passar para a equipe só quando necessário. Gemini real: reclamação de espera + preços +
 // pedido de marcar virou "a equipe continua a partir das 9h... [HUMANO_SOLICITADO]". O revisor, com as regras do salão,
-// aponta a passagem desnecessária e a frase dela; o adaptador tira a marcação e essa frase, mantendo as respostas.
-test('passagem desnecessária (leitura do revisor com as regras do salão): tira a marcação e a frase de passagem literal', async () => {
-  const quote = 'A equipe continua por aqui, considerando o expediente.';
-  const draft = 'Sinto muito pela espera da outra vez. O primeiro atendimento não exige sinal. ' + quote + ' [HUMANO_SOLICITADO]';
-  const verdict = { ...okVerdict, handoff_unneeded: true, handoff_quote: quote };
-  const kept = await run({ currentText: 'Da outra vez esperei muito. Precisa de sinal?', draft, verdict });
-  assert.equal(kept.text, 'Sinto muito pela espera da outra vez. O primeiro atendimento não exige sinal.');
-  assert.equal(kept.diagnostics.adapter_outcome, 'handoff_removed');
-  assert.equal(kept.generations.length, 1, 'sem reescrita');
-  // Frase que não está literalmente no rascunho: reescreve sem a passagem (a revisão da reescrita, sem a marcação, ainda
-  // aponta se ela deixa algo para a equipe, e aí a passagem volta).
-  const unsure = await run({ draft, verdict: { ...verdict, handoff_quote: 'A equipe responde.' } });
-  assert.equal(unsure.text, repairText);
-  assert.deepEqual(unsure.diagnostics.adapter_trail, ['handoff_unneeded']);
+// aponta a passagem desnecessária. Produção (25/12, Arte Bronze): cortar só a frase da passagem deixava a mensagem vazia de
+// resposta ("Ta certo amanhã?" recebeu "Bom dia, amiga!") ou pela metade; sem correção do revisor, a resposta é reescrita.
+test('passagem desnecessária (leitura do revisor com as regras do salão): reescreve a resposta, nunca corta só a frase', async () => {
+  const draft = 'Bom dia, amiga! A equipe continua por aqui, considerando o expediente. [HUMANO_SOLICITADO]';
+  const verdict = body => body.draft === draft ? { ...okVerdict, handoff_unneeded: true } : okVerdict;
+  const kept = await run({ currentText: 'Bom dia. Tá certo amanhã?', draft, verdict });
+  assert.equal(kept.text, repairText);
+  assert.equal(kept.diagnostics.adapter_outcome, 'repaired');
+  assert.deepEqual(kept.diagnostics.adapter_trail, ['handoff_unneeded']);
   // Sem leitura do revisor (campo ausente), nada muda.
   assert.equal((await run({ draft, verdict: okVerdict })).text, draft);
   const reviewSystem = kept.requests.find(item => JSON.stringify(item.body || {}).includes('Valide a resposta do salão')).body;
-  for (const field of ['handoff_unneeded', 'handoff_quote']) assert.ok(reviewSystem.generationConfig.responseSchema.required.includes(field), field);
+  assert.ok(reviewSystem.generationConfig.responseSchema.required.includes('handoff_unneeded'));
   const rule = reviewSystem.system_instruction.parts[0].text;
   assert.match(rule, /Em handoff_unneeded use true/);
   assert.match(rule, /Pedido de atendimento humano é sempre necessário/);
   // Gemini real (04/12, caso Camila): o revisor olhava o rascunho ("ainda deixa o sinal para a equipe") e mantinha a passagem.
   assert.match(rule, /Decida pela mensagem atual da pessoa, não pelo que o rascunho fez/);
-  assert.match(rule, /Use texto vazio quando o rascunho não tem frase de aviso \(só a tag\)/);
   // Gemini real (04/12): "dps das 3" e a avaliação da progressiva bastaram para o revisor achar a passagem necessária.
   assert.match(rule, /pedido de marcar com faixa de horário \(as regras mandam perguntar o horário exato\)/);
   // Gemini real (04/12): a recusa sem base deixava allowed=false e a reprovação geral vinha antes da troca da frase.
@@ -2501,7 +2495,7 @@ test('passagem desnecessária (leitura do revisor com as regras do salão): tira
 test('passagem desnecessária sem frase de aviso para cortar: reescreve sem a passagem, nunca força a equipe', async () => {
   const draft = 'O pé e mão custa R$ 57,00. Qual horário exato você prefere na sexta? [HUMANO_SOLICITADO]';
   const verdict = body => body.draft === draft
-    ? { ...okVerdict, handoff_unneeded: true, handoff_quote: '', handoff_notice_clear: false } : okVerdict;
+    ? { ...okVerdict, handoff_unneeded: true, handoff_notice_clear: false } : okVerdict;
   const result = await run({ currentText: 'qnto ta o pe e mao? quero sexta dps das 3', draft, verdict });
   assert.equal(result.text, repairText);
   assert.equal(result.diagnostics.adapter_outcome, 'repaired');
@@ -2539,13 +2533,11 @@ test('revisor devolve a resposta corrigida: sai sem nova geração nem nova revi
     ? { ...okVerdict, style_violation: true, corrected_reply: 'Combinado! [ACAO: CRIAR_AGENDAMENTO|nome=X]' } : okVerdict });
   assert.equal(action.text, repairText);
   assert.ok(action.diagnostics.adapter_trail.includes('review_correction_invalid'), JSON.stringify(action.diagnostics));
-  // Passagem desnecessária com correção: a correção vale mais que cortar a frase (Gemini real 04/12: o corte levava junto
-  // a pergunta do horário exato).
-  const quote = 'A equipe confirma o horário.';
-  const handoffDraft = 'O primeiro atendimento não exige sinal. ' + quote + ' [HUMANO_SOLICITADO]';
+  // Passagem desnecessária com correção: sai a correção, sem reescrita.
+  const handoffDraft = 'O primeiro atendimento não exige sinal. A equipe confirma o horário. [HUMANO_SOLICITADO]';
   const better = 'O primeiro atendimento não exige sinal. Qual horário exato você prefere?';
   const preferred = await run({ draft: handoffDraft, verdict: body => body.draft === handoffDraft
-    ? { ...okVerdict, handoff_unneeded: true, handoff_quote: quote, corrected_reply: better } : okVerdict });
+    ? { ...okVerdict, handoff_unneeded: true, corrected_reply: better } : okVerdict });
   assert.equal(preferred.text, better);
   assert.deepEqual(preferred.diagnostics.adapter_trail, ['handoff_unneeded', 'review_correction_sent']);
   // Correção com a marcação, quando a passagem é obrigatória, segue com ela.
@@ -2635,9 +2627,8 @@ test('toda reescrita recebe o calendário do sistema (hoje e próximos dias com 
 // Gemini real (04/12, caso Camila): o rascunho foi reprovado por estilo ("Passuei") e a reescrita herdou a passagem do
 // rascunho, mesmo sem necessidade. Com a passagem apontada como desnecessária, a reescrita de qualquer motivo vai sem ela.
 test('reescrita por outro motivo não herda a passagem que o revisor apontou como desnecessária', async () => {
-  const quote = 'Passei a conversa para a equipe.';
-  const draft = 'Bom dia! O pé e mão custa R$ 57,00. ' + quote + ' [HUMANO_SOLICITADO]';
-  const unneeded = { ...okVerdict, style_violation: true, handoff_unneeded: true, handoff_quote: quote };
+  const draft = 'Bom dia! O pé e mão custa R$ 57,00. Passei a conversa para a equipe. [HUMANO_SOLICITADO]';
+  const unneeded = { ...okVerdict, style_violation: true, handoff_unneeded: true };
   const result = await run({ draft, verdict: body => body.draft === draft ? unneeded : okVerdict });
   assert.equal(result.text, repairText);
   assert.deepEqual(result.diagnostics.adapter_trail, ['style_violation']);
@@ -2649,19 +2640,18 @@ test('reescrita por outro motivo não herda a passagem que o revisor apontou com
   assert.match(needed.generations.at(-1).at(-1).text, /A conversa vai para a equipe neste turno/);
 });
 
-test('reescrita que passa para a equipe sem necessidade: tira a marcação e a frase literal; reescrita forçada mantém', async () => {
-  const quote = 'A equipe continua por aqui.';
-  const rewritten = 'Qual horário exato você prefere na sexta? ' + quote + ' [HUMANO_SOLICITADO]';
+test('reescrita que passa para a equipe sem necessidade: sai a correção do revisor; sem ela, fica a passagem', async () => {
+  const rewritten = 'Fica tranquila! A equipe continua por aqui. [HUMANO_SOLICITADO]';
   const draft = 'Bem-vinda! Qual horário você prefere?';
-  const verdict = body => body.draft === draft ? { ...okVerdict, style_violation: true }
-    : { ...okVerdict, handoff_unneeded: true, handoff_quote: quote };
-  const result = await run({ draft, verdict, repairs: [rewritten] });
-  assert.equal(result.text, 'Qual horário exato você prefere na sexta?');
-  assert.ok(result.diagnostics.adapter_trail.includes('repair_handoff_removed'), JSON.stringify(result.diagnostics));
-  // Frase fora do texto: a reescrita fica como veio, com a passagem (lado seguro).
-  const unsure = await run({ draft, verdict: body => body.draft === draft ? { ...okVerdict, style_violation: true }
-    : { ...okVerdict, handoff_unneeded: true, handoff_quote: 'Outra frase.' }, repairs: [rewritten] });
-  assert.match(unsure.text, /\[HUMANO_SOLICITADO\]$/);
+  const better = 'Qual horário exato você prefere na sexta?';
+  const withReply = corrected_reply => body => body.draft === draft ? { ...okVerdict, style_violation: true }
+    : { ...okVerdict, handoff_unneeded: true, corrected_reply };
+  const result = await run({ draft, verdict: withReply(better), repairs: [rewritten] });
+  assert.equal(result.text, better);
+  assert.deepEqual(result.diagnostics.adapter_trail.slice(-2), ['repair_handoff_unneeded', 'repair_correction_sent']);
+  // Sem correção do revisor, a reescrita fica como veio, com a passagem (lado seguro).
+  const unsure = await run({ draft, verdict: withReply(''), repairs: [rewritten] });
+  assert.equal(unsure.text, rewritten);
 });
 
 // Gemini real (04/12, caso Camila, duas execuções): sem nenhuma falta registrada, o rascunho escreveu "como o sistema indica

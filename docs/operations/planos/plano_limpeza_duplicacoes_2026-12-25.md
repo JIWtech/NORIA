@@ -114,10 +114,14 @@ O n8n entrega ao nó de código só "Request failed with status code N", sem sta
 | Banco sem resposta na reserva da cota travava a conversa | Volta para a fila |
 | Entrada (todos os clientes): banco fora do ar por um instante perdia a mensagem antes da fila | Uma segunda tentativa em 5xx e 429 |
 | NB Bronze, Joyería e NORIA: queda do banco logo depois de pegar o turno, ou na leitura do cadastro pela EXT, travava a conversa em revisão | Volta para a fila. As duas EXTs usam o mesmo código, `COMMERCIAL_SOURCE_UNAVAILABLE`; até ali só houve leitura, então repetir não duplica nada |
+| Salões: ao tirar uma passagem desnecessária, o motor cortava a frase e podia mandar só "Bom dia, amiga!" (Arte Bronze, 25/12, a quem perguntou se estava certo para amanhã; 6 de 7 casos em três semanas) | Sai a correção do revisor ou uma reescrita. Saiu o corte e o campo `handoff_quote` da revisão |
+| Edição de mensagem (`[secretencrypted]`) abria turno; a IA dizia "vou ver com a equipe" a quem só corrigiu o texto (181 em 45 dias) | A entrada ignora, como já fazia com os outros tipos de edição. O texto corrigido continua ilegível para nós |
 
 No painel saíram o segundo motor de disparo e uma escuta de contatos que nunca avisava.
 
 Limitações: não foi provado no servidor que o n8n respeita `ignoreHttpStatusErrors` nos motores; se ignorar, tudo segue como hoje. Conferir na primeira publicação. Com o tamanho real, o limite de 5 MB por áudio passa a valer antes do download. As conversas já travadas (46 chamados fora da Gênesis) não se soltam com o código: a equipe encerra no painel.
+
+Validação: 1.983 testes de workflows e scripts (21 pulados) e 1.140 do painel, sem falhas; homologação simulada da NB Bronze 18/18. No Gemini real, uma conversa da Arte Bronze ("Ta certo amanhã?" com pedido pendente) saiu completa e com o endereço; nela a IA não tentou passar para a equipe, então a troca do corte pela reescrita está provada só nos testes.
 
 Volta: `git revert` dos commits desta rodada. Nada publicado.
 

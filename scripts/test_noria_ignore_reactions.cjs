@@ -34,8 +34,11 @@ test('reação do atendente pelo celular não vira resposta manual', async () =>
   assert.equal(out.json.shouldProcess, false);
 });
 
-test('apagamento/edição (protocolMessage) e voto de enquete não são processados', async () => {
-  for (const [type, message] of [['protocolMessage', { protocolMessage: { type: 0 } }], ['pollUpdateMessage', { pollUpdateMessage: {} }]]) {
+// secretEncryptedMessage é a edição cifrada: em 45 dias, as 181 recebidas vieram até 20 minutos depois de outra mensagem da
+// mesma pessoa. Nos salões, a IA respondia "vou ver com a equipe" a quem só tinha corrigido o texto (Arte Bronze, 25/12).
+test('apagamento/edição (protocolMessage e edição cifrada) e voto de enquete não são processados', async () => {
+  for (const [type, message] of [['protocolMessage', { protocolMessage: { type: 0 } }], ['pollUpdateMessage', { pollUpdateMessage: {} }],
+    ['secretEncryptedMessage', { messageContextInfo: {}, secretEncryptedMessage: { targetMessageKey: { id: 'x' } } }]]) {
     const out = await run.call(context, inbound(message, { data: { messageType: type } }), env, {});
     assert.equal(out.json.shouldProcess, false, type);
   }

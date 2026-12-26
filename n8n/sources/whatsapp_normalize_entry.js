@@ -323,8 +323,8 @@ function isBusinessOrTenantName(candidate, slug = '', inst = '') {
 
 const eventSupported = !event || ['messages.upsert', 'messages.update'].includes(event);
 // Reações, apagamentos/edições e votos são eventos de protocolo, não mensagens:
-// não abrem turno da IA nem contam como resposta manual do atendente.
-const nonConversational = ['reactionMessage', 'protocolMessage', 'pollUpdateMessage', 'senderKeyDistributionMessage', 'keepInChatMessage', 'pinInChatMessage']
+// não abrem turno da IA nem contam como resposta manual do atendente. secretEncryptedMessage é a edição cifrada, sem texto legível.
+const nonConversational = ['reactionMessage', 'protocolMessage', 'secretEncryptedMessage', 'pollUpdateMessage', 'senderKeyDistributionMessage', 'keepInChatMessage', 'pinInChatMessage']
   .some(type => messageType === type || (Object.keys(message).length > 0 && Object.keys(message).every(key => key === type || key === 'messageContextInfo')));
 // ACK/recibo de entrega (messages.update sem conteúdo) não é mensagem: não abre turno.
 const statusOnlyUpdate = event === 'messages.update' && Object.keys(message).length === 0;

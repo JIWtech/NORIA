@@ -383,7 +383,6 @@ function createSalonHelpers(helpers, input, env, profile) {
           'Em unsupported_denial_items liste, com as palavras do rascunho, cada serviço, técnica, produto, pacote ou condição recusado sem base em salon_rules (por exemplo, "botox capilar"). Sem recusa sem base, use lista vazia.',
           'Em handoff_unneeded use true somente quando o rascunho contém [HUMANO_SOLICITADO] e a passagem para a equipe não é necessária. Decida pela mensagem atual da pessoa, não pelo que o rascunho fez: é desnecessária quando a mensagem atual não pede atendimento humano, não se encaixa em nenhum caso em que salon_rules manda passar para a equipe, e tudo o que ela pede pode ser respondido com o catálogo e salon_rules ou seguido perguntando o dado que falta para marcar, mesmo que o rascunho tenha deixado esse ponto para a equipe (por exemplo, a pessoa pergunta preço, sinal, pagamento ou avaliação que as regras respondem, faz pedido de marcar com faixa de horário (as regras mandam perguntar o horário exato), ou faz uma reclamação comum que salon_rules não manda para a equipe). Pedido de atendimento humano é sempre necessário: use false. Em dúvida, use false.',
           'Uma recusa sem base (unsupported_denial) ou uma passagem desnecessária (handoff_unneeded), sozinhas, não tornam allowed false: o sistema corrige esses trechos. Aponte-as nos campos próprios e decida allowed pelos demais critérios.',
-          'Em handoff_quote, quando handoff_unneeded for true, copie, literalmente e sem alterar nada, a frase completa do rascunho que avisa a passagem para a equipe, do início da frase até a pontuação final dela, sem a tag. Use texto vazio quando o rascunho não tem frase de aviso (só a tag), quando mais de uma frase deixa algo para a equipe, ou quando handoff_unneeded for false.',
           'Em unsupported_denial_quote copie, literalmente e sem alterar nada, a frase completa do rascunho que contém a recusa sem base, do início da frase até a pontuação final dela (inclua o resto da frase, como uma sugestão de outro serviço). Sem recusa sem base, use texto vazio.',
           'Em unanswered_quotes liste cada pergunta ou pedido da mensagem atual do cliente (current) que o rascunho deixou sem resposta, copiando o trecho literalmente, sem alterar nada. Conta como sem resposta: não responder; responder só outra parte da mensagem; só anunciar que vai passar ou mandar a informação (valores, lista, promoção, endereço) sem trazê-la no texto, sem draft_flyer que a mostre e sem tag de catálogo; deixar para a equipe algo que o catálogo ou salon_rules respondem (preço cadastrado, sinal, pagamento, diferença entre serviços, regra de cancelamento); ignorar um pedido de marcar com dia ou horário. Não conta: cumprimento, agradecimento, comentário sem pergunta, o que o rascunho segue pedindo o dado que falta para marcar e o que o rascunho passa para a equipe por um dos casos em que salon_rules mandam passar. Sem rascunho e sem booking, ou sem nada assim, use lista vazia.',
           'Na conferência de um registro (com booking), liste em unanswered_quotes os trechos da mensagem atual que pedem algo que o registro de booking não cobre, como serviço, dia ou horário para outra pessoa ou outra pergunta; o próprio registro (nome, serviço, dia e hora de booking) não entra.',
@@ -408,7 +407,7 @@ function createSalonHelpers(helpers, input, env, profile) {
           temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json',
           ...(judgeThinking && /^gemini-3\./.test(judgeModel || modelOf(options.url)) ? { thinkingConfig: { thinkingLevel: judgeThinking } } : {}),
           responseSchema: { type: 'OBJECT', required: ['allowed', 'evidence_id', 'existing_acknowledged', 'deposit_acknowledged', 'remove_suffix',
-            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'handoff_quote', 'unanswered_quotes', ...(opening ? ['introduction_text', 'introduction_quote', 'greeting_quote'] : []), 'corrected_reply'], properties: {
+            'remove_prefix', 'claims_registration', 'claims_availability', 'price_unrequested', 'wrong_contact_name', 'recipient_assumed', 'first_visit_stated', 'booking_in_progress', 'claims_cancellation', 'shares_payment_or_contact', 'price_request_quote', 'style_violation', 'name_implausible', 'fact_mismatch', 'closed_day', 'skipped_registration', 'wants_service_list', 'slot_stated', 'defers_to_team', 'handoff_notice_clear', 'unsupported_denial', 'unsupported_denial_items', 'unsupported_denial_quote', 'handoff_unneeded', 'unanswered_quotes', ...(opening ? ['introduction_text', 'introduction_quote', 'greeting_quote'] : []), 'corrected_reply'], properties: {
             ...(opening ? { introduction_text: { type: 'STRING' }, introduction_quote: { type: 'STRING' }, greeting_quote: { type: 'STRING' } } : {}),
             allowed: { type: 'BOOLEAN' }, evidence_id: { type: 'STRING' }, existing_acknowledged: { type: 'BOOLEAN' },
             deposit_acknowledged: { type: 'BOOLEAN' },
@@ -418,7 +417,7 @@ function createSalonHelpers(helpers, input, env, profile) {
             booking_in_progress: { type: 'BOOLEAN' }, claims_cancellation: { type: 'BOOLEAN' }, shares_payment_or_contact: { type: 'BOOLEAN' }, style_violation: { type: 'BOOLEAN' }, name_implausible: { type: 'BOOLEAN' }, fact_mismatch: { type: 'BOOLEAN' }, closed_day: { type: 'BOOLEAN' }, skipped_registration: { type: 'BOOLEAN' }, wants_service_list: { type: 'BOOLEAN' }, slot_stated: { type: 'BOOLEAN' },
             defers_to_team: { type: 'BOOLEAN' }, handoff_notice_clear: { type: 'BOOLEAN' }, unsupported_denial: { type: 'BOOLEAN' },
             unsupported_denial_items: { type: 'ARRAY', items: { type: 'STRING' } }, unsupported_denial_quote: { type: 'STRING' },
-            handoff_unneeded: { type: 'BOOLEAN' }, handoff_quote: { type: 'STRING' },
+            handoff_unneeded: { type: 'BOOLEAN' },
             unanswered_quotes: { type: 'ARRAY', items: { type: 'STRING' } }, corrected_reply: { type: 'STRING' },
           } },
         },
@@ -915,14 +914,6 @@ function createSalonHelpers(helpers, input, env, profile) {
       const notice = midSentence && /^\p{Lu}\p{Ll}/u.test(rendered) ? rendered[0].toLocaleLowerCase('pt-BR') + rendered.slice(1) : rendered;
       return text.replace(quote, () => notice);
     };
-    // Passagem desnecessária (revisor: handoff_unneeded + handoff_quote): tira a marcação e a frase literal do aviso, mantendo as
-    // respostas. Devolve '' quando a frase não está uma única vez no texto ou quando não sobra texto; aí quem decide é a reescrita.
-    const dropHandoff = (text, verdict) => {
-      const quote = typeof verdict?.handoff_quote === 'string' ? verdict.handoff_quote.trim() : '';
-      if (!/\p{L}{2}/u.test(quote) || text.split(quote).length !== 2) return '';
-      const kept = text.replace(quote, '').replace(/\s*\[HUMANO_SOLICITADO\]/giu, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-      return /\p{L}{2}/u.test(kept) ? kept : '';
-    };
     // Último recurso técnico: texto visível do tenant (ou padrão do código) e revisão da equipe. Nunca a tag sozinha.
     const processingError = () => finish('processing_error', withHandoff(renderTemplate('processing_error_template')));
     // A marca de sinal é do sistema: a vinda do modelo é sempre removida e só volta quando o histórico exige.
@@ -1058,7 +1049,7 @@ function createSalonHelpers(helpers, input, env, profile) {
         }
         let handing = handoff || handoffTag.test(text);
         // O aviso de passagem só é exigido do texto que o revisor viu como passagem (a troca da recusa traz o próprio aviso).
-        let noticeRequired = handing;
+        const noticeRequired = handing;
         const verdict = await review(options, handing ? tagged(text) : text, null, current, [], identityContext);
         // Se esta reescrita for reprovada, a correção do revisor é a próxima tentativa.
         pendingCorrection = correctionOf(verdict) ? { text: correctionOf(verdict), quote: verdict.price_request_quote } : null;
@@ -1088,16 +1079,13 @@ function createSalonHelpers(helpers, input, env, profile) {
           handing = true;
         }
         const denialFixed = verdict.unsupported_denial === true;
-        // A reescrita passou para a equipe por conta própria (não era obrigada) e o revisor aponta que não precisava: tira a
-        // marcação e a frase literal. Sem frase literal, fica como veio, com a passagem (lado seguro).
-        if (handing && !handoff && !denialFixed && verdict.handoff_unneeded === true) {
-          const dropped = dropHandoff(text, verdict);
-          if (dropped) {
-            note('repair_handoff_removed');
-            text = dropped;
-            handing = false;
-            noticeRequired = false;
-          }
+        // A reescrita passou para a equipe por conta própria (não era obrigada) e o revisor aponta que não precisava: sai a
+        // correção dele. Sem correção, fica como veio, com a passagem (lado seguro).
+        if (handing && !handoff && !denialFixed && verdict.handoff_unneeded === true && pendingCorrection) {
+          note('repair_handoff_unneeded');
+          const sent = await repairCorrection(pendingCorrection, false);
+          if (sent) return sent;
+          pendingCorrection = null;
         }
         if (verdict.claims_availability !== false) {
           note('repair_availability');
@@ -1502,22 +1490,11 @@ function createSalonHelpers(helpers, input, env, profile) {
     // O aviso de passagem precisa dizer que a equipe responde por aqui, sem a atendente se apresentar (regressão 03/12);
     // aviso confuso vira reescrita com a transferência. Campo fora do contrato não libera.
     // Passagem desnecessária (leitura do revisor com as regras do salão; pedido do responsável em 04/12, Gemini real: reclamação
-    // de espera + preços + pedido de marcar ia para a equipe). Tira a marcação e a frase de passagem literal, mantendo as
-    // respostas. Passagem que vem da troca da recusa sem base fica (o aviso promete a equipe). Sem frase literal para cortar
-    // (Gemini real 04/12, caso Camila: só a marcação), a reescrita vai sem a passagem; antes caía no "aviso pouco claro", que
-    // forçava a equipe.
-    let handoffRemoved = false;
-    if (handoffUnneeded && !denialReplaced) {
-      // Com a correção do revisor, ela vale mais que cortar a frase (Gemini real 04/12: o corte levava junto a pergunta do
-      // horário exato). O fallback a envia; sem ela, a reescrita.
-      if (reviewCorrection) return fallback('handoff_unneeded');
-      const kept = dropHandoff(reply, verdict);
-      if (!kept) return fallback('handoff_unneeded');
-      reply = kept;
-      handoffRemoved = true;
-      note('handoff_removed');
-    }
-    if (!handoffRemoved && (draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
+    // de espera + preços + pedido de marcar ia para a equipe): sai a correção do revisor ou, sem ela, a reescrita sem passagem.
+    // Cortar só a frase do aviso deixava a pessoa sem resposta (Arte Bronze, 25/12). Passagem que vem da troca da recusa sem
+    // base fica (o aviso promete a equipe).
+    if (handoffUnneeded && !denialReplaced) return fallback('handoff_unneeded');
+    if ((draftHandoff || deferral) && verdict.handoff_notice_clear !== true) {
       return fallback(draftHandoff ? 'handoff_notice_unclear' : 'team_deferral_unclear',
         'O aviso anterior não deixava claro que a conversa foi passada para a equipe.', { handoff: true });
     }
@@ -1536,7 +1513,6 @@ function createSalonHelpers(helpers, input, env, profile) {
       const final = keepFlyerTag(sanitizeTags(cut));
       // O aviso da recusa sem base promete a confirmação da equipe: a conversa vai para ela (sem passagem, ninguém responderia).
       if (denialReplaced) return finish('unsupported_denial_replaced', withHandoff(final));
-      if (handoffRemoved) return finish('handoff_removed', plainReply(withIntroduction(options, verdict, final)));
       if (deferral) {
         note('team_deferral_handoff');
         return finish('team_deferral_handoff', withHandoff(final));
@@ -1550,7 +1526,7 @@ function createSalonHelpers(helpers, input, env, profile) {
     // quando há, é auditada antes da reescrita do preço, que pede rascunho e revisão completa (~20 s) e estourava o tempo.
     if (reviewCorrection) {
       note('price_rejected_correction');
-      const corrected = await sendCorrection(denialReplaced || deferral || (draftHandoff && !handoffRemoved));
+      const corrected = await sendCorrection(denialReplaced || deferral || draftHandoff);
       if (corrected) return corrected;
     }
     if (audit.reason === 'price_not_requested') return fallback('price_unrequested', noUnrequestedPrice());
