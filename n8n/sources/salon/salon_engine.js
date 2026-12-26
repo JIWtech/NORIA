@@ -367,18 +367,6 @@ function businessExtraTimes(bh, isoDate) {
   return extra.times.map(time => String(time).trim()).filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time));
 }
 
-// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente). Horário extra da data (extra_times do
-// status) aceita o pedido fora do expediente, mas não em dia fechado.
-function appointmentOutsideBusinessHours(context, startsAt) {
-  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
-  const day = status?.configured ? status.day_hours : null;
-  if (!day || day.is_24h) return false;
-  if (day.closed === true) return true;
-  if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
-  return status.is_open === false;
-}
-
 // Fonte única do horário de funcionamento: coluna tenant_settings.business_hours, depois settings.business_hours,
 // depois business_facts.opening_hours. Usada para "aberto agora?" e para os fatos citáveis do horário.
 function tenantBusinessHoursSource(context = {}) {
@@ -1675,12 +1663,8 @@ function parseAppointmentRequestAction(text) {
   };
 }
 
-// >>> shared_appointment_request
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Pedido de agendamento aguardando confirmação da equipe
-// (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
-// Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
-// Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
+// Pedido de agendamento aguardando confirmação da equipe (settings.appointment_request): configuração, repetição do pedido
+// pendente e gravação ou cancelamento otimista. Só os salões registram pedido. Configuração inválida nunca grava.
 
 // O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
 function bookingServiceNamesRule(catalog) {
@@ -1689,22 +1673,6 @@ function bookingServiceNamesRule(catalog) {
   if (!names.length) return [];
   return ['- No campo servicos, use somente nomes exatos desta lista do catálogo, sem acrescentar palavras: ' + names.join('; ')
     + '. Se o que a pessoa pediu não corresponder claramente a um desses nomes, pergunte qual deles é o desejado antes de registrar.'];
-}
-
-function groundingIsFullName(value) {
-  const normalizedName = normalizeText(value)
-    .replace(/[^a-z\s'-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalizedName || normalizedName.length > 160) return false;
-  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
-  // Reject conversational expressions even when they contain two words.
-  // The name_evidence check still requires the customer's original message.
-  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
-  const words = normalizedName.split(' ');
-  if (words.some(part => conversational.has(part))) return false;
-  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
-  return significant.length >= 2;
 }
 
 function appointmentRequestConfig(context) {
@@ -1771,11 +1739,10 @@ async function cancelContextualAppointmentRequest(context, open) {
   if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
   return { cancelled: true, appointment: rows[0] };
 }
-// <<< shared_appointment_request
 
 // >>> shared_appointment_template
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js),
-// projetado pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
+// Módulo do motor dos salões (salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js), projetado
+// pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
 // mensagem do tenant ({nome}, {servicos}, {data} e {hora}) com os dados do agendamento, no fuso do tenant.
 function renderAppointmentRequest(template, appointment, timeZone, invalidMessage = 'APPOINTMENT_REQUEST_TEMPLATE_INVALID') {
   const zone = String(timeZone || 'America/Sao_Paulo');
@@ -2005,6 +1972,18 @@ async function salonResolveSlotProposalSafely(context, decision) {
   }
 }
 
+// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
+// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente). Horário extra da data (extra_times do
+// status) aceita o pedido fora do expediente, mas não em dia fechado.
+function appointmentOutsideBusinessHours(context, startsAt) {
+  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
+  const day = status?.configured ? status.day_hours : null;
+  if (!day || day.is_24h) return false;
+  if (day.closed === true) return true;
+  if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
+  return status.is_open === false;
+}
+
 async function saveAppointmentRequest(context, action, open, openRequests = open ? [open] : [], expiredRequests = []) {
   if (action.kind === 'forbidden' || (action.kind === 'create' && action.status !== 'pending_confirmation')) throw new Error('APPOINTMENT_REQUEST_STATUS_INVALID');
   if (action.kind === 'update' && !open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
@@ -2094,6 +2073,22 @@ function parseAppointmentCreationTag(text) {
     status: normalizeText(details.status || details.situacao || details.estado || ''),
     raw: match[0],
   };
+}
+
+function groundingIsFullName(value) {
+  const normalizedName = normalizeText(value)
+    .replace(/[^a-z\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalizedName || normalizedName.length > 160) return false;
+  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  // Reject conversational expressions even when they contain two words.
+  // The name_evidence check still requires the customer's original message.
+  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
+  const words = normalizedName.split(' ');
+  if (words.some(part => conversational.has(part))) return false;
+  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
+  return significant.length >= 2;
 }
 
 function isoDateInTenantTimezone(offsetDays = 0, context = {}) {

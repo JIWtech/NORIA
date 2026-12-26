@@ -57,18 +57,6 @@ function businessExtraTimes(bh, isoDate) {
   return extra.times.map(time => String(time).trim()).filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time));
 }
 
-// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente). Horário extra da data (extra_times do
-// status) aceita o pedido fora do expediente, mas não em dia fechado.
-function appointmentOutsideBusinessHours(context, startsAt) {
-  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
-  const day = status?.configured ? status.day_hours : null;
-  if (!day || day.is_24h) return false;
-  if (day.closed === true) return true;
-  if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
-  return status.is_open === false;
-}
-
 // Fonte única do horário de funcionamento: coluna tenant_settings.business_hours, depois settings.business_hours,
 // depois business_facts.opening_hours. Usada para "aberto agora?" e para os fatos citáveis do horário.
 function tenantBusinessHoursSource(context = {}) {

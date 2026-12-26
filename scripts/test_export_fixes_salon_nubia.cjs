@@ -81,7 +81,8 @@ for (const [label, file] of Object.entries(ENGINES)) {
     assert.match(schema, /required: \['text', 'category', 'support', 'reference', 'quote', 'polarity'\]/);
   });
 
-  test(`[${label}] pedido fora do horário de funcionamento configurado é barrado`, () => {
+  // Só os salões registram pedido de horário.
+  if (['salon', 'fonte salon'].includes(label)) test(`[${label}] pedido fora do horário de funcionamento configurado é barrado`, () => {
     const names = ['resolveTenantDayHours', 'tenantBusinessHoursSource', 'tenantSpecialDateHours', 'tenantBusinessHoursStatus','appointmentOutsideBusinessHours', 'businessExtraTimes'];
     const outside = new Function('settingsFor', 'tenantTimeZone', 'normalizeText',
       names.map(name => topFunction(code, name)).join('\n') + ';return appointmentOutsideBusinessHours')(

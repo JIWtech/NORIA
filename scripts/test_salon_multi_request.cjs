@@ -159,6 +159,78 @@ const second = { ...mother, id: 'namorada', title: 'Escova - Ana Julia Souza', c
   metadata: { ...mother.metadata, services: ['Escova'], customer_name: 'Ana Julia Souza', first_visit: null } };
 const girlfriend = 'Certo [ACAO: CRIAR_AGENDAMENTO|nome=Ana Julia Souza|servicos=Escova|data=2099-09-30|hora=15:00|status=pending_confirmation]';
 
+test('vários serviços somam a duração do catálogo; sem duração cadastrada o fim fica vazio e a da tag é ignorada', async () => {
+  const tag = extra => 'Ok [ACAO: CRIAR_AGENDAMENTO|nome=Maria Silva|' + extra + '|data=2099-09-29|hora=10:00|status=pending_confirmation]';
+  const two = (await run({ request: contextual, response: tag('servicos=Corte;Escova|profissional=Ana') })).posted[0];
+  assert.deepEqual(two.metadata.services, ['Corte', 'Escova']);
+  assert.equal(two.metadata.professional, 'Ana');
+  assert.equal(Date.parse(two.ends_at) - Date.parse(two.starts_at), 90 * 60000);
+  const unknown = (await run({ request: contextual, response: tag('servicos=Drenagem|duracao=45') })).posted[0];
+  assert.equal(unknown.ends_at, null);
+});
+
+test('serviço fora do catálogo: nada é gravado, o registro diz qual nome não bateu e sai o texto do tenant', async () => {
+  const r = await run({ request: { ...contextual, missing_details_template: 'TPL dados do pedido' },
+    response: '[ACAO: CRIAR_AGENDAMENTO|nome=Maria Silva|servicos=Corte cabelo;Escova|data=2099-09-29|hora=10:00|status=pending_confirmation]' });
+  assert.deepEqual(r.posted, []);
+  assert.equal(r.sentText, 'TPL dados do pedido');
+  const failed = r.events.find(e => e.raw_payload?.appointment_request)?.raw_payload.appointment_request.failed;
+  assert.match(failed, /^Invalid appointment details: unknown_services=Corte cabelo\s*$/);
+});
+
+test('a instrução lista os nomes exatos do catálogo para o campo servicos', async () => {
+  const r = await run({ request: contextual, response: 'Qual horário você prefere?' });
+  assert.match(r.prompt, /servicos.*somente nomes exatos[^\n]*Corte; Escova; Drenagem/);
+});
+
+test('pedido que mudou depois da leitura não é sobrescrito nem cancelado: a equipe assume', async () => {
+  const cancel = 'Tudo bem, retirei. [ACAO: CANCELAR_PEDIDO|pedido=a-open|nome=Maria Silva]';
+  const explained = 'A equipe vai conferir esse pedido com você.';
+  const replaced = { ...open, updated_at: '2099-01-01T00:09:00Z', metadata: { ...open.metadata, request_version: 2 } };
+  const sending = { ...open, metadata: { ...open.metadata, confirmation_state: 'sending' } };
+  for (const input of [
+    { appointments: [open], replaceBeforeWrite: [replaced], response: [cancel, explained] },
+    { appointments: [sending], response: [cancel, explained] },
+    { replaceBeforeWrite: [open], response: [CREATE, explained] },
+  ]) {
+    const r = await run({ request: contextual, ...input });
+    assert.deepEqual(r.posted, []); assert.deepEqual(r.patched, []);
+    assert.equal(r.sentText, explained);
+    assert.ok(r.events.some(e => e.handoff === true && e.raw_payload?.appointment_request?.failed));
+  }
+});
+
+test('modelo de recibo ausente ou com variável desconhecida nunca chega à pessoa: a equipe assume', async () => {
+  const missing = await run({ request: { ...contextual, received_template: '' } });
+  assert.deepEqual(missing.posted, []);
+  const wrong = await run({ request: { ...contextual, received_template: 'Oi {apelido}' } });
+  assert.doesNotMatch(wrong.sentText, /\{apelido\}/);
+  for (const r of [missing, wrong]) assert.ok(r.events.some(e => e.handoff === true));
+});
+
+test('agradecimento com a tag do pedido repetida: o pedido não muda e o Gemini responde sem repetir o recibo', async () => {
+  const receipt = 'Anotei, Maria Silva: Corte, 10:00.';
+  const r = await run({ request: contextual, appointments: [open], texts: ['Muito obrigado'],
+    history: [{ direction: 'outbound', message_text: receipt }], response: [CREATE, receipt, 'Por nada!'] });
+  assert.equal(r.sentText, 'Por nada!');
+  assert.equal(r.sent, 1);
+  assert.deepEqual(r.posted, []); assert.deepEqual(r.patched, []);
+});
+
+test('mensagem manual da equipe impede o envio automático seguinte', async () => {
+  for (const origin of ['noria', 'whatsapp']) {
+    const r = await run({ request: contextual, suppression: { human_control: { kind: 'human_control', event_id: 'manual-' + origin } } });
+    assert.equal(r.sent, 0);
+    assert.ok(!r.calls.some(c => c.url.includes('generateContent')));
+  }
+});
+
+test('resposta só com pedido de atendente envia o aviso de encaminhamento, nunca texto vazio', async () => {
+  const r = await run({ request: contextual, response: '[HUMANO_SOLICITADO]' });
+  assert.equal(r.sent, 1);
+  assert.ok(r.sentText.trim());
+});
+
 test('pedido para outra pessoa na mesma conversa é gravado como novo pedido e não toca o pendente', async () => {
   const r = await run({ request: contextual, appointments: [mother], response: girlfriend, texts: ['Agora para minha namorada Ana Julia Souza'] });
   assert.equal(r.result.ok, true, JSON.stringify(r.result));

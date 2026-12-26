@@ -8,7 +8,7 @@ function functions(file, names, globals) {
   const source = ast.statements.filter(ts.isFunctionDeclaration).filter(n => names.includes(n.name.text)).map(n => n.getText(ast)).join('\n');
   return new Function(...Object.keys(globals), source + '\nreturn {' + names.join(',') + '};')(...Object.values(globals));
 }
-const HOURS = ['resolveTenantDayHours', 'tenantBusinessHoursSource', 'tenantSpecialDateHours', 'tenantBusinessHoursStatus', 'businessExtraTimes', 'appointmentOutsideBusinessHours'];
+const HOURS = ['resolveTenantDayHours', 'tenantBusinessHoursSource', 'tenantSpecialDateHours', 'tenantBusinessHoursStatus', 'businessExtraTimes'];
 const [core, salon] = ['n8n/sources/noria_core.js', 'n8n/sources/salon/salon_engine.js'].map(file => functions(file, HOURS, {
   normalizeText: s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   tenantTimeZone: c => c.settings.timezone, settingsFor: c => c.settings.settings || {},
@@ -59,7 +59,6 @@ for (const [name, engine] of [['CORE', core], ['Salon', salon]]) {
     assert.equal(open({ holidays: ['12-25'], holiday: { start: '10:00', end: '14:00' }, holiday_dates: ['2026-12-25'] }, '2026-12-25'), true);
     const status = engine.tenantBusinessHoursStatus(context({ ...hours, date_hours: { '2026-12-25': { closed: true }, '2026-12-26': { closed: true } } }), noonSP('2026-12-25'));
     assert.equal(status.next_opening.formatted, 'segunda-feira às 09:00', 'pula o sábado fechado e o domingo');
-    assert.equal(engine.appointmentOutsideBusinessHours(context({ ...hours, date_hours: { '2026-12-25': { closed: true } } }), '2026-12-25T14:00:00Z'), true);
   });
   test(name + ' avança por data civil ao mudar horário de verão', () => {
     const bh = { ...hours, days: ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'],

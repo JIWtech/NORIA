@@ -119,6 +119,7 @@ O n8n entrega ao nó de código só "Request failed with status code N", sem sta
 | Foto, PDF ou áudio em conversa temporária chegava ao motor como `[ephemeral]` (7 em 45 dias); o motor não sabia o que era e não transcrevia áudio | Vale o tipo do conteúdo |
 | A cópia em alta qualidade de uma foto ou vídeo (`[associatedchild]`, 12 em 45 dias, sempre logo depois da própria mídia) entrava como outra mensagem | A entrada ignora |
 | Quatro nós liam as credenciais do WhatsApp do cliente, e os dois disparadores repetiam conferência do canal, envio e gravação da mensagem | `evolutionFor` em `tenant_credentials`; `whatsappSender`, `sendWhatsappText` e `recordSentMessage` em `dispatch_http`. A retomada confere a credencial antes de gastar o Gemini |
+| O motor geral guardava uma cópia antiga do pedido de horário dos salões (configuração, prompt, gravação e cancelamento). Nenhum cliente dele usa: só os três salões têm `appointment_request`, e a rota os leva ao motor próprio (0 eventos em 60 dias) | A cópia saiu, com o módulo `appointment_request`. Os casos que só ela testava passaram para o motor dos salões |
 
 No painel saíram o segundo motor de disparo e uma escuta de contatos que nunca avisava.
 

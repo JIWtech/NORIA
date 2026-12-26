@@ -299,8 +299,8 @@ function supabaseRaisedToken(error) {
 
   const TEMPLATE_INVALID_MESSAGE = 'Modelo de mensagem invalido. Revise a configuracao do pedido.';
 // >>> shared_appointment_template
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js),
-// projetado pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
+// Módulo do motor dos salões (salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js), projetado
+// pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
 // mensagem do tenant ({nome}, {servicos}, {data} e {hora}) com os dados do agendamento, no fuso do tenant.
 function renderAppointmentRequest(template, appointment, timeZone, invalidMessage = 'APPOINTMENT_REQUEST_TEMPLATE_INVALID') {
   const zone = String(timeZone || 'America/Sao_Paulo');

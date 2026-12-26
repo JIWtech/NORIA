@@ -93,8 +93,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_26',
-  built_at: '2026-12-26T00:07:30.308Z',
-  core_sha256: '37fd984d4afa50a35866fa0a17591dd6fb4f6127a89f0c7a4030e8790e124e49',
+  built_at: '2026-12-26T10:20:32.562Z',
+  core_sha256: 'd36fa7da2fc5aa20945885b4deb0595468726cbdf87869141872a2214ce6bff0',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -364,18 +364,6 @@ function businessExtraTimes(bh, isoDate) {
   const from = limit(extra.valid_from), until = limit(extra.valid_until);
   if (from === null || until === null || (from && isoDate < from) || (until && isoDate > until)) return [];
   return extra.times.map(time => String(time).trim()).filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time));
-}
-
-// Pedido para dia fechado ou horário fora do funcionamento configurado do tenant não é gravado. Sem configuração ou sem
-// regra conhecida para o dia, não bloqueia (a equipe confirma o pedido pendente). Horário extra da data (extra_times do
-// status) aceita o pedido fora do expediente, mas não em dia fechado.
-function appointmentOutsideBusinessHours(context, startsAt) {
-  const status = tenantBusinessHoursStatus(context, new Date(startsAt));
-  const day = status?.configured ? status.day_hours : null;
-  if (!day || day.is_24h) return false;
-  if (day.closed === true) return true;
-  if (status.is_open === false && Array.isArray(status.extra_times) && status.extra_times.includes(status.current_time)) return false;
-  return status.is_open === false;
 }
 
 // Fonte única do horário de funcionamento: coluna tenant_settings.business_hours, depois settings.business_hours,
@@ -1623,198 +1611,7 @@ function appointmentTagDetails(rawTail) {
 }
 // <<< shared_appointment_state
 
-// Pedido aguardando confirmação do dono (settings.appointment_request). A intenção é do Gemini; aqui só se lê o formato da tag.
-function parseAppointmentRequestAction(text) {
-  const source = String(text || '').replace(/\[A[C\u00c7][A\u00c3]O\s*:/gi, '[ACAO:');
-  const match = source.match(/\[ACAO:\s*(CRIAR_AGENDAMENTO|AGENDAMENTO_CONFIRMADO|ATUALIZAR_PEDIDO|CANCELAR_PEDIDO)([^\]]*)\]/i);
-  if (!match) return null;
-  const kind = { CRIAR_AGENDAMENTO: 'create', AGENDAMENTO_CONFIRMADO: 'forbidden', ATUALIZAR_PEDIDO: 'update', CANCELAR_PEDIDO: 'cancel' }[match[1].toUpperCase()];
-  const details = appointmentTagDetails(match[2]);
-  const services = String(details.servicos || details.servico || details.service || '').split(';').map(item => item.trim()).filter(Boolean);
-  return {
-    kind, services, customerName: details.nome || details.cliente || '', date: details.data || details.date || '',
-    time: details.hora || details.horario || details.time || '', professional: details.profissional || '',
-    firstVisit: details.primeira_vez || '', status: normalizeText(details.status || ''), requestId: details.pedido || '',
-  };
-}
-
-// >>> shared_appointment_request
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
-// regiões; ver scripts/lib/shared_regions.cjs. Pedido de agendamento aguardando confirmação da equipe
-// (settings.appointment_request): configuração, repetição do pedido pendente e gravação ou cancelamento otimista.
-// Lê do motor: chatId; usa parseAppointmentStartAt, settingsFor, normalizeText e os auxiliares REST do Supabase.
-// Só vale no caminho legado: os outros têm autoridade própria sobre reserva. Configuração inválida nunca grava pedido.
-
-// O pedido só aceita o nome exato de um serviço ativo do catálogo; a lista vem do catálogo do tenant, nunca do código.
-function bookingServiceNamesRule(catalog) {
-  const names = [...new Set((Array.isArray(catalog?.matches) ? catalog.matches : [])
-    .map(item => String(item?.name || '').trim()).filter(Boolean))];
-  if (!names.length) return [];
-  return ['- No campo servicos, use somente nomes exatos desta lista do catálogo, sem acrescentar palavras: ' + names.join('; ')
-    + '. Se o que a pessoa pediu não corresponder claramente a um desses nomes, pergunte qual deles é o desejado antes de registrar.'];
-}
-
-function groundingIsFullName(value) {
-  const normalizedName = normalizeText(value)
-    .replace(/[^a-z\s'-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalizedName || normalizedName.length > 160) return false;
-  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
-  // Reject conversational expressions even when they contain two words.
-  // The name_evidence check still requires the customer's original message.
-  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
-  const words = normalizedName.split(' ');
-  if (words.some(part => conversational.has(part))) return false;
-  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
-  return significant.length >= 2;
-}
-
-function appointmentRequestConfig(context) {
-  const settings = settingsFor(context);
-  const config = settings.appointment_request;
-  if (config?.mode !== 'operator_confirmation') return null;
-  const valid = ['received_template', 'confirmation_template', 'slot_rejected_template'].every(key => typeof config[key] === 'string' && config[key].trim())
-    && !settings.grounding_mode && settings.noria_turn_pipeline?.enabled !== true && settings.appointment_scheduling?.enabled !== true;
-  return { ...config, valid };
-}
-
-function keepsAiOnTeamReview(context) {
-  const request = settingsFor(context).appointment_request;
-  return request?.mode === 'operator_confirmation' && request.team_review_control === 'manual_reply';
-}
-
-function repeatsPendingAppointmentRequest(action, pending, context) {
-  if (!pending || !['create', 'update'].includes(action?.kind) || Date.parse(pending.starts_at) <= Date.now()) return false;
-  const saved = pending.metadata || {};
-  const proposedStart = parseAppointmentStartAt(action.date || saved.requested_date, action.time || saved.requested_time, context);
-  if (!proposedStart || Date.parse(proposedStart) !== Date.parse(pending.starts_at)) return false;
-  const serviceKey = values => JSON.stringify(values.map(normalizeText).sort());
-  const sameServices = !action.services.length || serviceKey(action.services) === serviceKey(saved.services || []);
-  return sameServices && [
-    [action.customerName, saved.customer_name], [action.professional, saved.professional], [action.firstVisit, saved.first_visit],
-  ].every(([proposed, previous]) => !proposed || normalizeText(proposed) === normalizeText(previous));
-}
-
-function appointmentRequestSnapshotPath(context, open) {
-  if (open.metadata?.confirmation_state) throw new Error('APPOINTMENT_REQUEST_BUSY');
-  return '/rest/v1/appointments?tenant_id=eq.' + encodeFilter(context.tenant.id)
-    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
-    + '&id=eq.' + encodeFilter(open.id) + '&status=eq.pending_confirmation'
-    + (open.updated_at ? '&updated_at=eq.' + encodeFilter(open.updated_at) : '&updated_at=is.null')
-    + (open.metadata?.request_version == null ? '&metadata->>request_version=is.null'
-      : '&metadata->>request_version=eq.' + encodeFilter(open.metadata.request_version))
-    + '&metadata->>confirmation_state=is.null';
-}
-
-async function writeContextualAppointmentRequest(context, open, fields, details, requestKey) {
-  if (open?.metadata?.request_key === requestKey) return open;
-  const metadata = { ...(open?.metadata || {}), ...details, source: 'ai_appointment_request', request_key: requestKey,
-    request_version: (Number(open?.metadata?.request_version) || 0) + 1, request_updated_at: new Date().toISOString() };
-  const payload = { ...fields, metadata };
-  let rows;
-  try {
-    rows = open
-      ? await supabasePatch(appointmentRequestSnapshotPath(context, open), { ...payload, updated_at: new Date().toISOString() })
-      : await supabasePost('/rest/v1/appointments', { ...payload, tenant_id: context.tenant.id, channel_type: 'whatsapp',
-        external_conversation_id: String(chatId), status: 'pending_confirmation' });
-  } catch (error) {
-    if (supabaseErrorText(error).includes('appointments_one_open_request_idx')) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-    throw error;
-  }
-  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-  return rows[0];
-}
-
-async function cancelContextualAppointmentRequest(context, open) {
-  if (!open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
-  const now = new Date().toISOString();
-  const rows = await supabasePatch(appointmentRequestSnapshotPath(context, open), { status: 'cancelled', updated_at: now,
-    metadata: { ...open.metadata, cancel_reason: 'customer_cancelled', cancelled_by: 'ai', cancelled_at: now } });
-  if (!rows?.[0]?.id) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-  return { cancelled: true, appointment: rows[0] };
-}
-// <<< shared_appointment_request
-
-function recordTeamReviewWithoutTransfer(context, event) {
-  if (!event.handoff || !keepsAiOnTeamReview(context)) return;
-  event.handoff = false;
-  event.stage = 'Conversas IA';
-  event.service = 'atendimento_humano';
-  event.raw_payload.team_review_requested = true;
-}
-
-// >>> shared_appointment_template
-// Módulo dos dois motores (noria_core.js e salon/salon_engine.js) e do roteador de comandos (n8n/code/command_router.js),
-// projetado pelo build. Edite aqui e copie para as regiões; ver scripts/lib/shared_regions.cjs. Preenche o modelo de
-// mensagem do tenant ({nome}, {servicos}, {data} e {hora}) com os dados do agendamento, no fuso do tenant.
-function renderAppointmentRequest(template, appointment, timeZone, invalidMessage = 'APPOINTMENT_REQUEST_TEMPLATE_INVALID') {
-  const zone = String(timeZone || 'America/Sao_Paulo');
-  const start = new Date(appointment.starts_at);
-  const values = {
-    nome: appointment.contact_name || '',
-    // Pedido de avaliação presencial: a mensagem deixa claro que é a avaliação, não o serviço.
-    servicos: (appointment.metadata?.evaluation_visit === true ? 'Avaliação de ' : '') + (appointment.metadata?.services || []).join(' e '),
-    data: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' }).format(start),
-    hora: new Intl.DateTimeFormat('pt-BR', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start),
-  };
-  const text = String(template || '').replace(/\{(nome|servicos|data|hora)\}/g, (_, key) => values[key]);
-  if (/[{}]/.test(text) || !text.trim()) throw new Error(invalidMessage);
-  return text.trim();
-}
-// <<< shared_appointment_template
-
-async function loadOpenAppointmentRequest(context) {
-  const rows = await supabaseGet('/rest/v1/appointments?select=*&tenant_id=eq.' + encodeFilter(context.tenant.id)
-    + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId) + '&status=eq.pending_confirmation&limit=1');
-  if (!Array.isArray(rows)) throw new Error('Appointments unavailable');
-  return rows[0] || null;
-}
-
-async function saveAppointmentRequest(context, action, open) {
-  if (action.kind === 'forbidden' || (action.kind === 'create' && action.status !== 'pending_confirmation')) throw new Error('APPOINTMENT_REQUEST_STATUS_INVALID');
-  if (action.kind === 'update' && !open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
-  const contextual = appointmentRequestConfig(context)?.reply_mode === 'contextual';
-  if (contextual && action.kind === 'create' && open) throw new Error('APPOINTMENT_REQUEST_CHANGED');
-  const base = action.kind === 'update' ? open.metadata || {} : {};
-  const customerName = action.customerName || base.customer_name || '';
-  const wanted = action.services.length ? action.services : base.services || [];
-  const date = action.date || base.requested_date || '';
-  const time = action.time || base.requested_time || '';
-  const catalog = await supabaseGet('/rest/v1/tenant_service_catalog?select=name,estimated_hours&tenant_id='
-    + 'eq.' + encodeFilter(context.tenant.id) + '&active=eq.true&limit=200');
-  const services = wanted.map(name => catalog.find(item => normalizeText(item.name) === normalizeText(name)));
-  const startsAt = parseAppointmentStartAt(date, time, context);
-  if (!groundingIsFullName(customerName)) throw new Error('APPOINTMENT_FULL_NAME_REQUIRED');
-  if (!services.length || services.some(item => !item) || !startsAt || Date.parse(startsAt) <= Date.now()) {
-    // Diz o que não bateu (nomes de serviço não são dado pessoal) para o turno poder ser diagnosticado depois.
-    const unknown = wanted.filter((_, index) => !services[index]);
-    const reasons = [!wanted.length ? 'no_services' : '', unknown.length ? 'unknown_services=' + unknown.join(';') : '',
-      !startsAt ? 'invalid_date_time' : (Date.parse(startsAt) <= Date.now() ? 'past_date_time' : '')].filter(Boolean);
-    throw new Error('Invalid appointment details: ' + reasons.join(' '));
-  }
-  if (appointmentOutsideBusinessHours(context, startsAt)) throw new Error('Invalid appointment details: outside_business_hours');
-  // A duração vem do catálogo. Sem ela para algum serviço, o fim fica em aberto e o card avisa.
-  const hours = services.map(item => Number(item.estimated_hours));
-  const knownDuration = services.every(item => item.estimated_hours !== null && item.estimated_hours !== undefined) && hours.every(value => value > 0);
-  const durationMinutes = knownDuration ? Math.round(hours.reduce((sum, value) => sum + value, 0) * 60) : null;
-  const names = services.map(item => item.name);
-  const title = names.join(' + ') + ' - ' + customerName;
-  const endsAt = durationMinutes ? new Date(Date.parse(startsAt) + durationMinutes * 60000).toISOString() : null;
-  const details = { tenant_slug: tenantSlug, services: names, customer_name: customerName, requested_date: date, requested_time: time,
-    professional: action.professional || base.professional || null, first_visit: action.firstVisit || base.first_visit || null,
-    duration_minutes: durationMinutes, conversation_session_id: turn?.boundary_id || null };
-  const requestKey = 'turn:' + (turn?.messages?.at(-1)?.event_id || turn?.token || '');
-  if (contextual) {
-    return writeContextualAppointmentRequest(context, open, { title, contact_name: customerName, starts_at: startsAt, ends_at: endsAt }, details, requestKey);
-  }
-  const result = await supabasePost('/rest/v1/rpc/magia_upsert_appointment_request', {
-    p_tenant: context.tenant.id, p_channel: 'whatsapp', p_chat: String(chatId), p_contact: customerName,
-    p_title: title, p_starts_at: startsAt, p_ends_at: endsAt, p_details: details, p_request: requestKey,
-  });
-  if (!result?.appointment?.id) throw new Error('Appointment not persisted');
-  return result.appointment;
-}
+// O pedido de horário confirmado pela equipe (settings.appointment_request) é só do motor dos salões (salon/salon_engine.js).
 
 // >>> shared_appointment_booking
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
@@ -1837,6 +1634,22 @@ function parseAppointmentCreationTag(text) {
     status: normalizeText(details.status || details.situacao || details.estado || ''),
     raw: match[0],
   };
+}
+
+function groundingIsFullName(value) {
+  const normalizedName = normalizeText(value)
+    .replace(/[^a-z\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalizedName || normalizedName.length > 160) return false;
+  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  // Reject conversational expressions even when they contain two words.
+  // The name_evidence check still requires the customer's original message.
+  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
+  const words = normalizedName.split(' ');
+  if (words.some(part => conversational.has(part))) return false;
+  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
+  return significant.length >= 2;
 }
 
 function isoDateInTenantTimezone(offsetDays = 0, context = {}) {
@@ -2054,11 +1867,9 @@ async function flushGeminiUsage() {
 }
 // <<< shared_gemini_usage
 
-async function callGemini(context, history, catalog, appointments, repairInstruction = '') {
+async function callGemini(context, history, catalog, appointments) {
   const agent = context.agent || {};
   const settings = settingsFor(context);
-  const bookingEnabled = appointmentRequestConfig(context)?.valid === true;
-  const contextualBooking = bookingEnabled && settings.appointment_request.reply_mode === 'contextual';
   const dateContext = buildDateContext(context);
   const model = settings.ai_model || agent.model || env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
 
@@ -2079,49 +1890,17 @@ async function callGemini(context, history, catalog, appointments, repairInstruc
     Boolean(item?.message_text || item?.response_text)
   );
 
-  // Protocolo de agendamento só para o tenant que registra pedido por aqui (appointment_request, confirmado pela equipe). A
-  // agenda própria (appointment_scheduling) é atendida pelo canonical_v2 e pelo services_v1, não por este texto livre.
-  const bookingRules = bookingEnabled ? [
-    '- O agendamento deste tenant é por pedido: a equipe confirma o horário. Você não confirma e não reserva horário.',
-    '- Durante o agendamento, conduza a conversa até registrar o pedido no sistema, sem chamar a equipe só para conferir a agenda. Pergunte o próximo dado que faltar; nunca peça nome, dia e horário juntos.',
-    '- Quando tiver nome completo, serviço, data e horário exatos, registre o pedido com a tag interna exatamente neste formato: [ACAO: CRIAR_AGENDAMENTO|nome=NOME|servicos=SERVICO 1;SERVICO 2|data=AAAA-MM-DD|hora=HH:mm|status=pending_confirmation].',
-    '- A data da tag deve ser sempre no formato AAAA-MM-DD. A hora deve ser sempre HH:mm.',
-    ...bookingServiceNamesRule(catalog),
-    ...(contextualBooking ? [
-      '- Crie ou atualize um pedido só quando a intenção atual pedir um novo registro ou mudar dados. Uma confirmação de leitura, um agradecimento ou uma pergunta informativa sobre pedido existente recebe resposta natural sem tag de agendamento.',
-      '- Use as mensagens da IA que já foram enviadas neste chat como referência do que o cliente já sabe. Responda à novidade com a extensão que ela pede, varie naturalmente a construção e evite repetir abertura, recibo, explicação e avisos sem motivo.',
-      ...(appointments.openRequest && appointments.futureConfirmed ? [
-        '- Há um pedido pendente e uma reserva confirmada. Para editar ou cancelar somente o pedido pendente, inclua pedido=ID_DO_PEDIDO_PENDENTE na tag. Em caso de ambiguidade ou de mudança na reserva confirmada, peça revisão da equipe.',
-      ] : []),
-    ] : []),
-    ...(keepsAiOnTeamReview(context) ? [
-      '- ATUALIZAR_PEDIDO e CANCELAR_PEDIDO só são válidos para o pedido_pendente e apenas quando a mensagem atual se refere a ele.',
-      '- Para uma solicitação sobre alterar, incluir serviço ou cancelar um agendamento confirmado, escreva uma resposta contextual e use [HUMANO_SOLICITADO]. Preserve a reserva existente e aponte somente o que a equipe precisa verificar, sem prometer disponibilidade ou mudança.',
-      '- Responda perguntas informativas sobre a reserva normalmente. Diferencie uma alteração de um novo agendamento independente e aproveite os dados já informados.',
-      '- [HUMANO_SOLICITADO] registra revisão para a equipe e precisa acompanhar uma resposta visível. A conversa continua com a IA até uma resposta manual.',
-    ] : []),
-    '- Ao registrar o pedido, não use [HUMANO_SOLICITADO]. Use humano apenas para reclamação ou pedido explícito de atendente.',
-  ].join('\n') : '- O sistema não registra agendamento nesta conversa: não diga que marcou nem reservou horário. Para um pedido de horário, siga o system_prompt.';
   const appointmentContext = JSON.stringify({
     confirmado: appointments?.futureConfirmed ? {
       titulo: appointments.futureConfirmed.title,
       quando: appointmentDateLabel(appointments.futureConfirmed),
       status: appointments.futureConfirmed.status || null,
-      ...(contextualBooking ? { servicos: appointments.futureConfirmed.metadata?.services || [] } : {}),
     } : null,
     passado: appointments?.passed ? {
       titulo: appointments.passed.title,
       quando: appointmentDateLabel(appointments.passed),
       status: appointments.passed.status || null,
     } : null,
-    pedido_pendente: appointments?.openRequest ? {
-      titulo: appointments.openRequest.title,
-      ...(contextualBooking ? { id: appointments.openRequest.id } : {}),
-      servicos: appointments.openRequest.metadata?.services || [],
-      data: appointments.openRequest.metadata?.requested_date || null,
-      hora: appointments.openRequest.metadata?.requested_time || null,
-      versao: appointments.openRequest.metadata?.request_version || null,
-    } : undefined,
     encontrado: Boolean(appointments?.rows?.length),
   });
 
@@ -2150,8 +1929,7 @@ DATA/HORA OFICIAL
 - Use essas datas como referencia oficial para termos relativos.
 - Hoje e amanha ja sao datas especificas: converta para a data ISO acima, sem pedir a data novamente.
 - As mensagens da ultima entrada foram agrupadas: interprete todas como um pedido unico e responda uma unica vez.
-- Aproveite os dados já informados.${contextualBooking ? ' A presença dos dados no histórico só autoriza a criação quando houver um novo pedido na mensagem atual.'
-    : bookingEnabled ? ' Se nome, serviço, dia e hora já constarem na entrada ou no histórico, registre o pedido sem repetir perguntas.' : ''}
+- Aproveite os dados já informados.
 - Saber a data nao significa conhecer disponibilidade.
 
 ESTADO OPERACIONAL
@@ -2180,7 +1958,7 @@ ${settings.conversation_style_instructions || settings.tone || ""}
 - Nunca invente benefício, resultado, garantia, efeito, duração, tecnologia, conforto ou vantagem que não esteja no system_prompt nem no catálogo.
 - Se o catálogo recuperado trouxer descrição, preço ou observação do serviço perguntado, responda com esses dados, salvo quando o system_prompt mandar tratar o assunto com a equipe.
 - Se a mensagem for frustração apenas com a resposta da IA (por exemplo, dizer que não entendeu ou que a resposta não ajudou), corrija a resposta com humildade e não use [RECLAMACAO] nem [HUMANO_SOLICITADO]. Use [RECLAMACAO] somente para reclamação real do atendimento, do serviço ou de cobrança.
-${bookingRules}
+- O sistema não registra agendamento nesta conversa: não diga que marcou nem reservou horário. Para um pedido de horário, siga o system_prompt.
 - Para listas, use apenas bullets simples com "•".
 - Não interrompa a resposta no meio.`;
 
@@ -2277,7 +2055,7 @@ ${bookingRules}
     };
   }
 
-  let generated = await generate(maxOutputTokens, repairInstruction);
+  let generated = await generate(maxOutputTokens);
   let retriedForTruncation = false;
 
   if (
@@ -2288,38 +2066,8 @@ ${bookingRules}
 
     generated = await generate(
       Math.min(Math.max(maxOutputTokens * 2, 700), 1000),
-      repairInstruction + '\n\nIMPORTANTE NESTA TENTATIVA: a resposta anterior foi cortada. Responda novamente desde o início, de forma completa, concisa e sem Markdown.'
+      '\n\nIMPORTANTE NESTA TENTATIVA: a resposta anterior foi cortada. Responda novamente desde o início, de forma completa, concisa e sem Markdown.'
     );
-  }
-
-  let needsTeamReview = false;
-  const proposedRequest = parseAppointmentRequestAction(generated.text);
-  const repeatedRequest = contextualBooking && repeatsPendingAppointmentRequest(proposedRequest, appointments.openRequest, context);
-  let bookingRepair = repairInstruction;
-  if (!bookingRepair && keepsAiOnTeamReview(context)) {
-    const invalidConfirmedChange = appointments.futureConfirmed && ['update', 'cancel'].includes(proposedRequest?.kind)
-      && (!appointments.openRequest || (contextualBooking && proposedRequest.requestId !== appointments.openRequest.id));
-    const missingReviewReply = detectActions(generated.text).humanRequested && !cleanReplyText(generated.text).trim();
-    needsTeamReview = Boolean(invalidConfirmedChange || missingReviewReply);
-    if (needsTeamReview) {
-      bookingRepair = invalidConfirmedChange
-        ? '\n\nCORREÇÃO OPERACIONAL: nenhuma alteração foi aplicada. A reserva confirmada continua como está. Responda à solicitação atual aproveitando os dados conhecidos, diga o que a equipe precisa verificar, sem prometer mudança ou disponibilidade, e não inclua tag de agendamento.'
-        : '\n\nCORREÇÃO OPERACIONAL: escreva uma resposta visível e contextual ao pedido que será encaminhado para a equipe. Não inclua tag de agendamento.';
-    }
-  }
-  if (repeatedRequest && !bookingRepair) {
-    bookingRepair = '\n\nCORREÇÃO OPERACIONAL: os dados propostos já estão no pedido pendente, sem alteração. Responda apenas ao sentido da mensagem atual, levando em conta o que o cliente já recebeu. Não repita o recibo e não use tag de agendamento.';
-  }
-  if (bookingRepair) {
-    const comparable = text => normalizeText(cleanReplyText(text)).replace(/\s+/g, ' ');
-    const recentReplies = new Set(history.filter(item => item.direction === 'outbound' && item.message_text)
-      .map(item => comparable(item.message_text)));
-    const validRepair = text => comparable(text) && !parseAppointmentRequestAction(text) && !recentReplies.has(comparable(text));
-    if (!repairInstruction) generated = await generate(maxOutputTokens, bookingRepair);
-    if (!validRepair(generated.text)) {
-      generated = await generate(maxOutputTokens, bookingRepair + '\nA tentativa anterior não é utilizável. Escreva apenas uma nova mensagem ao cliente, sem marcadores ou repetição de mensagens anteriores.');
-    }
-    if (!validRepair(generated.text)) throw new Error('APPOINTMENT_CONTEXTUAL_REPLY_INVALID');
   }
 
   if (!generated.text) {
@@ -2328,7 +2076,6 @@ ${bookingRules}
 
   return {
     text: removeMidConversationGreeting(generated.text, hasHistory),
-    needsTeamReview,
     usage: {
       ...(generated.body?.usageMetadata || {}),
       finish_reason: generated.finishReason,
@@ -5019,7 +4766,6 @@ async function pipelinePrepareGates(context, pipeline, history, event, control, 
     if (!await commit()) return servicesTerminal({ ok: true, skipped: true });
     Object.assign(event, { ai_provider: 'audio_handoff', handoff: true, stage: 'Atendimento humano', service: 'atendimento_humano',
       ai_error: String(error?.message || error).slice(0, 160) });
-    recordTeamReviewWithoutTransfer(context, event);
     await saveEvent(event);
     const sent = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_failed_handoff',
       'Recebi seu áudio, mas não consegui ouvir por aqui. Só um momentinho, vou chamar a equipe para continuar com você.', { handoff: true }), event);
@@ -15523,7 +15269,6 @@ async function runTurn() {
       ai_provider: 'audio_handoff', handoff: true, stage: 'Atendimento humano', service: 'atendimento_humano',
       ai_error: String(error.message).slice(0, 160)
     });
-    recordTeamReviewWithoutTransfer(context, event);
     await saveEvent(event);
     const sent = await sendChannelMessage(context, await composeMediaNotice(context, history, 'audio_failed_handoff',
       'Recebi seu \u00e1udio, mas n\u00e3o consegui processar com seguran\u00e7a agora. S\u00f3 um momentinho, vou chamar a equipe para continuar com voc\u00ea.', { handoff: true }), event);
@@ -15549,18 +15294,13 @@ async function runTurn() {
   if (contactCheck?.verdict) return ignoreAutomatedContact(context, { model: contactCheck.model, ignored_contact: contactCheck.verdict });
   if (contactCheck) event.raw_payload = { ...(event.raw_payload || {}), automated_contact_check: contactCheck.diagnostic };
 
-  const requestConfig = appointmentRequestConfig(context);
-  const contextualBooking = requestConfig?.valid && requestConfig.reply_mode === 'contextual';
-  const appointmentResult = await loadAppointments(context.tenant.id, false, contextualBooking);
-  const appointments = appointmentState(appointmentResult.rows);
-  if (requestConfig?.valid) appointments.openRequest = await loadOpenAppointmentRequest(context);
+  const appointments = appointmentState((await loadAppointments(context.tenant.id)).rows);
   const catalog = await loadCatalogContext(context);
   if (catalog.error || !catalog.matches?.length) throw new Error('Service catalog unavailable');
   const gate = usageGate(context);
   let responseText;
   let preserveLiteralReply = false;
   let literalReplySuffix = '';
-  let needsTeamReview = false;
   if (grounded && (turn.history_overflow || JSON.stringify(history.map(audioHistoryText)).length > 65000)) {
     responseText = 'Vou chamar uma pessoa da equipe para continuar com os detalhes que voc\u00ea j\u00e1 enviou.';
     event.ai_provider = 'context_capacity_handoff'; event.handoff = true; event.stage = 'Atendimento humano';
@@ -15583,7 +15323,6 @@ async function runTurn() {
       : await callGemini(context, history, catalog, appointments);
     if (generated.ignored_contact) return ignoreAutomatedContact(context, generated);
     responseText = generated.text; event.ai_provider = generated.transient_failure ? 'gemini_degraded' : 'gemini'; event.ai_model = generated.model; event.ai_usage = generated.usage;
-    needsTeamReview = generated.needsTeamReview === true;
     if (generated.transient_failure) { event.ai_error = 'GEMINI_TRANSIENT_FAILURE'; event.raw_payload.generation_failure = generated.transient_failure; event.raw_payload.ai_processing_ok = false; }
     preserveLiteralReply = generated.preserveLiteral === true;
     if (grounded) {
@@ -15597,65 +15336,13 @@ async function runTurn() {
   const actions = detectActions(responseText);
   const tag = parseAppointmentCreationTag(responseText);
   let creation = null;
-  const requestAction = requestConfig ? parseAppointmentRequestAction(responseText) : null;
-  if (requestAction && !actions.humanRequested && !actions.complaint) {
-    try {
-      if (!requestConfig.valid) throw new Error('APPOINTMENT_REQUEST_CONFIG_INVALID');
-      if (requestAction.kind === 'cancel') {
-        if (!cleanReplyText(responseText).trim()) throw new Error('APPOINTMENT_REQUEST_EMPTY_REPLY');
-        const cancelled = contextualBooking ? await cancelContextualAppointmentRequest(context, appointments.openRequest)
-          : await supabasePost('/rest/v1/rpc/magia_cancel_appointment_request', { p_tenant: context.tenant.id, p_channel: 'whatsapp',
-            p_chat: String(chatId), p_reason: 'customer_cancelled', p_actor: 'ai' });
-        event.raw_payload.appointment_request = { kind: 'cancel', cancelled: cancelled?.cancelled === true, appointment_id: cancelled?.appointment?.id || null };
-        if (cancelled?.cancelled !== true) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
-        event.service = 'agendamento_cancelado';
-      } else {
-        const request = await saveAppointmentRequest(context, requestAction, appointments.openRequest);
-        const template = appointments.openRequest && requestConfig.reply_mode === 'contextual'
-          && typeof requestConfig.updated_template === 'string' && requestConfig.updated_template.trim()
-          ? requestConfig.updated_template : requestConfig.received_template;
-        const received = renderAppointmentRequest(template, request, tenantTimeZone(context));
-        responseText = received; preserveLiteralReply = true;
-        event.service = 'agendamento_pendente'; event.stage = 'Aguardando confirmação';
-        event.raw_payload.appointment_request = { kind: requestAction.kind, appointment_id: request.id, request_version: request.metadata?.request_version || null };
-      }
-    } catch (error) {
-      const code = supabaseErrorText(error) || String(error?.message || error);
-      event.ai_error = 'appointment_not_created';
-      event.raw_payload.appointment_request = { kind: requestAction.kind, failed: String(code).slice(0, 120) };
-      // A frase de nova tentativa é do tenant (appointment_request no Supabase); o código só classifica o erro técnico.
-      const retryKey = /APPOINTMENT_FULL_NAME_REQUIRED/.test(code) ? 'full_name_template'
-        : /Invalid appointment details|APPOINTMENT_REQUEST_(?:PAST|STATUS_INVALID|NOT_OPEN)/.test(code) ? 'invalid_request_template' : '';
-      const retryText = retryKey && typeof requestConfig[retryKey] === 'string' ? requestConfig[retryKey].trim() : '';
-      if (contextualBooking && /APPOINTMENT_REQUEST_(?:CHANGED|NOT_OPEN|BUSY)/.test(code)) {
-        const current = appointmentState((await loadAppointments(context.tenant.id, false, true)).rows);
-        current.openRequest = await loadOpenAppointmentRequest(context);
-        const revised = await callGemini(context, history, catalog, current,
-          '\n\nCORREÇÃO OPERACIONAL: a operação solicitada não foi aplicada. Use o estado atual abaixo para explicar com naturalidade o que a equipe vai verificar. Não diga que cancelou, alterou ou confirmou e não emita tag de agendamento.');
-        responseText = revised.text;
-        event.handoff = true;
-        event.stage = 'Atendimento humano';
-        event.service = 'atendimento_humano';
-      } else if (/outside_business_hours/.test(code)) {
-        // Nada foi gravado: o modelo explica que o dia/horário está fora do funcionamento e pede outro, sem tag de agendamento.
-        const revised = await callGemini(context, history, catalog, appointments,
-          '\n\nCORREÇÃO OPERACIONAL: o dia ou horário proposto está fora do horário de funcionamento configurado e nada foi registrado. Explique com naturalidade e peça outro dia ou horário dentro do funcionamento. Não diga que registrou e não emita tag de agendamento.');
-        responseText = revised.text;
-      } else if (retryText) {
-        responseText = retryText; preserveLiteralReply = true;
-      } else {
-        // Pedido em envio, configuração inválida ou falha técnica: decide uma pessoa.
-        responseText = sessionHandoffMessage(context); preserveLiteralReply = true;
-        event.handoff = true; event.stage = 'Atendimento humano'; event.service = 'atendimento_humano';
-      }
-    }
-  } else if (tag && !requestConfig && !schedulingEnabled(context)) {
+  if (tag && !schedulingEnabled(context)) {
     // Tenant sem agendamento: nada é gravado, e o texto da IA pode ter prometido um horário. Decide uma pessoa.
     responseText = sessionHandoffMessage(context); preserveLiteralReply = true;
     event.handoff = true; event.stage = 'Atendimento humano'; event.service = 'atendimento_humano';
     event.ai_error = 'appointment_not_created';
     event.raw_payload.appointment_creation = { created: false, reason: 'SCHEDULING_DISABLED' };
-  } else if (tag && !requestConfig) {
+  } else if (tag) {
     try {
       // Require an actual active service, full identity and a valid future date.
       const services = await supabaseGet('/rest/v1/tenant_service_catalog?select=name&tenant_id=eq.'
@@ -15742,7 +15429,7 @@ async function runTurn() {
       event.ai_error = 'appointment_not_created';
       event.raw_payload.appointment_creation = { created: false, reason: error.message };
     }
-  } else if (needsTeamReview || actions.humanRequested || actions.complaint) {
+  } else if (actions.humanRequested || actions.complaint) {
     event.handoff = true; event.stage = 'Atendimento humano'; event.service = 'atendimento_humano';
   }
   const proseForCleanup = literalReplySuffix && responseText.includes(literalReplySuffix)
@@ -15757,13 +15444,12 @@ async function runTurn() {
   }
   // Quais marcações a IA devolveu (sem o texto), para diagnosticar o turno depois.
   event.raw_payload.reply_actions = { human_requested: Boolean(actions.humanRequested), complaint: Boolean(actions.complaint),
-    appointment_tag: requestAction ? requestAction.kind : (tag ? 'legacy_create' : null), text_empty: !clean };
+    appointment_tag: tag ? 'legacy_create' : null, text_empty: !clean };
   // Resposta só com marcações: nunca envia texto vazio (a Evolution recusa com 400 e a cliente fica sem resposta).
   if (!clean) {
     if (!event.handoff) throw new Error('EMPTY_CUSTOMER_REPLY');
     clean = sessionHandoffMessage(context);
   }
-  recordTeamReviewWithoutTransfer(context, event);
   event.raw_payload.catalog_lookup = { count: catalog.matches.length, mode: catalog.mode };
   await saveEvent(event);
   const sent = await sendChannelMessage(context, clean, event);

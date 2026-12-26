@@ -20,6 +20,22 @@ function parseAppointmentCreationTag(text) {
   };
 }
 
+function groundingIsFullName(value) {
+  const normalizedName = normalizeText(value)
+    .replace(/[^a-z\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalizedName || normalizedName.length > 160) return false;
+  const particles = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  // Reject conversational expressions even when they contain two words.
+  // The name_evidence check still requires the customer's original message.
+  const conversational = new Set(['meu', 'minha', 'nome', 'sou', 'pode', 'ser', 'quero', 'prefiro', 'confirmo']);
+  const words = normalizedName.split(' ');
+  if (words.some(part => conversational.has(part))) return false;
+  const significant = words.filter(part => part.length >= 2 && !particles.has(part));
+  return significant.length >= 2;
+}
+
 function isoDateInTenantTimezone(offsetDays = 0, context = {}) {
   const base = new Date(Date.now() + Number(offsetDays || 0) * 24 * 60 * 60 * 1000);
   return new Intl.DateTimeFormat('en-CA', {

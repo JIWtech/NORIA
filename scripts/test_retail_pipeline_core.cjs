@@ -351,7 +351,7 @@ for (const prepare of ['runRetailTurnPrepare', 'runServicesTurnPrepare']) test(p
     normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: '[audio]' }] }, chatId: '5522999990000@s.whatsapp.net',
     pipelineIdentity: () => ({ session_id: 's1' }), settingsFor: () => ({ ai_enabled: true, whatsapp_audio_enabled: false }),
     transcribeTurnAudio: async () => { throw new Error('audio_disabled_for_tenant'); },
-    commit: async () => true, saveEvent: async event => { log.events.push({ ...event }); }, recordTeamReviewWithoutTransfer: () => {},
+    commit: async () => true, saveEvent: async event => { log.events.push({ ...event }); },
     composeMediaNotice: async (context, history, kind, fallback) => fallback,
     sendChannelMessage: async (context, text) => { log.sent.push(text); return { sent: true }; },
     complete: async status => { log.completed = status; }, servicesTerminal: value => ({ ...value, noria_terminal: true }),

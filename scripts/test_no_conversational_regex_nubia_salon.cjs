@@ -397,9 +397,9 @@ test('[core] tom e condução vêm só do prompt do tenant; o motor fica com int
   assert.match(run.prompt, /não repita informações já fornecidas/);
 });
 
-test('[core] tenant com pedido confirmado pela equipe: o protocolo do pedido continua no prompt, sem sinal', async () => {
-  const run = await runTurn(SOURCES.core, { text: 'quero marcar corte', responses: 'Qual dia?', settingsExtra: { appointment_request: REQUEST } });
-  assert.match(run.prompt, /CRIAR_AGENDAMENTO\|nome=NOME\|servicos=SERVICO 1;SERVICO 2/);
+test('[salon] tenant com pedido confirmado pela equipe: o protocolo do pedido continua no prompt, sem sinal', async () => {
+  const run = await runTurn(SOURCES.salon, { text: 'quero marcar corte', responses: 'Qual dia?', settingsExtra: { appointment_request: REQUEST } });
+  assert.match(run.prompt, /CRIAR_AGENDAMENTO\|nome=/);
   assert.match(run.prompt, /use somente nomes exatos desta lista do catálogo[^\n]*Corte; Escova/);
   assert.doesNotMatch(run.prompt, /pending_payment|SINAL PAGO|\ba cliente\b/i);
 });
@@ -413,6 +413,18 @@ for (const [label, file] of Object.entries(SOURCES)) test('[' + label + '] tag d
   assert.doesNotMatch(run.sentText, /sinal|marcado|agendamento/i);
   assert.ok(run.sentText.trim());
   assert.ok(run.events.some(e => e.handoff === true && e.ai_error === 'appointment_not_created'));
+});
+
+// 09/11/2026: a resposta do Gemini tinha só marcações; depois de limpar, o texto ficou vazio e a Evolution recusou com 400.
+test('[core] resposta só com marcações: o pedido de atendente envia o aviso; sem ele nada sai; o evento guarda quais vieram', async () => {
+  const handoff = await runTurn(SOURCES.core, { text: 'quero falar com alguém', responses: '[HUMANO_SOLICITADO]' });
+  assert.equal(handoff.result.ok, true, JSON.stringify(handoff.result));
+  assert.ok(handoff.sentText.trim());
+  assert.deepEqual(handoff.events.find(e => e.raw_payload?.reply_actions).raw_payload.reply_actions,
+    { human_requested: true, complaint: false, appointment_tag: null, text_empty: true });
+  const empty = await runTurn(SOURCES.core, { text: 'deixa pra lá', responses: '[ACAO: CANCELAR_PEDIDO]' });
+  assert.equal(empty.result.ok, false);
+  assert.equal(empty.sentText, '');
 });
 
 test('[core] palavra solta não dispara catálogo pronto: quem responde é o Gemini', async () => {
