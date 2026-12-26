@@ -165,6 +165,36 @@ Também em 26/12, com o pedido do João, o `dev` foi enviado ao GitHub (`45af972
 
 Volta dos workflows: `git revert` do commit desta rodada. Nenhum workflow publicado.
 
+## Nona rodada, 26/12: respostas do ar × versão nova (só local)
+
+Pedido do João: a versão nova tem de responder no mesmo tom do ar, sem perder conteúdo nem configuração.
+
+**Configurações:** comparadas chave por chave. Nenhum cliente perdeu configuração com efeito.
+
+**Respostas:** 36 perguntas, quase todas reais, em que a IA publicada respondeu (14 Arte Bronze, 7 I&C, 7 Rharo, 8 NB Bronze), repetidas com motor, prompt e horário novos. A Joyería recebe instruções idênticas às do ar e está sem conversa, com o WhatsApp desconectado.
+
+| Perda ou erro achado | Correção | Onde |
+| --- | --- | --- |
+| Primeira resposta do I&C sem "Boa tarde!" | Sem mensagem anterior, cumprimento não é repetição | `conversation_adapter.cjs` |
+| "Tá certo amanhã?" virava pedido novo, e o revisor errava o dia | O revisor recebe a data de amanhã; pergunta sobre a reserva não é pedido novo | `conversation_adapter.cjs` |
+| Pedido criado no painel chegava à IA sem dia e hora | Usa os do agendamento | `appointmentRequestSlot`, em `salon_engine.js` |
+| Pergunta no texto e outra igual na legenda da imagem (19 de 124 envios no ar) | A do texto sai | `withoutQuestionBeforeFlyer`, em `salon_engine.js` |
+| "Primeiro horário" oferecia 05:00, que tem acréscimo | Horário extra só entra se a pessoa pedir | `salonWeeklyHoursLines` |
+| Preço do retoque cortado; duas perguntas na mesma correção; horário da Claudia reprovado | Regras do revisor | `conversation_adapter.cjs` |
+| Arte Bronze: horário de funcionamento, 2 a 3 sessões, "Boa tarde" na saudação, resposta seca sobre a montagem, "jogar" o bronze para outro dia | Texto | prompt v4.1 |
+| Rharo: "não temos esse desconto", retomada da coleta, "o que você espera", quarta da Claudia, público feminino | Texto | prompt v29 |
+| NB Bronze: "qual o melhor?" caía na resposta reserva | "Meu bem" no começo não é saudação repetida; pergunta de preferência conta como resposta | `noria_core.js` e prompt v12 |
+
+Gemini real: a primeira passada teve uma mensagem por situação; 18 foram repetidas depois das correções, 7 delas uma terceira vez e 2 uma quarta. Parte do erro de "Tá certo amanhã?" era do simulador, que criava o pedido com segundos quebrados; ele agora usa minuto cheio.
+
+**Tamanho:** os acréscimos passaram do limite de 8.500 caracteres nos prompts v4.1 e v29. Foram enxugados sem tirar regra. A lista de horários extras da Arte Bronze saiu do prompt porque o motor já a envia a partir do cadastro. Três situações com trecho reescrito (montagem, tempo de máquina e quarta da Claudia) tiveram mais uma mensagem no Gemini. A da Claudia teve outra: o revisor tratava sábado, dia aberto, como fechado e trocava a boa resposta pelo texto pronto; a regra `closed_day` agora diz que dia em que o salão abre não é dia fechado.
+
+**Ainda pior que o ar:** no I&C, "18h teria?" (o salão fecha às 18h). A IA pede o nome em vez de dizer que já fecha. O pedido não é gravado: o motor recusa e pede outro horário. Três textos diferentes não mudaram a resposta.
+
+**Publicar junto:** no Rharo, motor, prompt v29 e `rharo/04`, porque a coluna de horário no ar é cópia da do I&C. Os prompts v4.1 e v12 contam com o motor novo.
+
+Volta: `git revert` do commit desta rodada. Nada publicado.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.
