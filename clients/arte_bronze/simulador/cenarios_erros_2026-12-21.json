@@ -39,6 +39,17 @@
       ["máquina express"]
     ]
   },
+  "erro_f_amanha_de_madrugada_vira_o_dia_seguinte": {
+    "historico": [
+      ["cliente", "Queria fazer o bronze amanhã", 0.1],
+      ["empresa", "Qual serviço você quer fazer e qual horário fica bom, amiga?", 0.08],
+      ["cliente", "Máquina express, às 8h", 0.06],
+      ["empresa", "Qual é o seu nome completo, amiga?", 0.04]
+    ],
+    "turnos": [
+      ["Simone Prado Arruda"]
+    ]
+  },
   "certo_hora_por_extenso_grava": {
     "historico": [
       ["cliente", "Tem horário pra terça?", 9],

@@ -368,7 +368,7 @@ for (const prepare of ['runRetailTurnPrepare', 'runServicesTurnPrepare']) test(p
 for (const prepare of ['runRetailTurnPrepare', 'runServicesTurnPrepare']) test(prepare + ': falha passageira do Gemini na interpretação volta para a fila; falha definitiva segue para a EXT recusar', async () => {
   const build = transient => loadCore([prepare, 'pipelinePrepareGates'], {
     loadCatalogContext: async () => ({ matches: [{ external_id: 'svc1', name: 'Serviço' }] }), servicesLoadReservations: async () => [],
-    servicesPaymentCommand: () => null, buildDateContext: () => ({}), servicesMessageLocalDate: () => '2026-12-04', turnAdContext: () => null,
+    servicesPaymentCommand: () => null, buildDateContext: () => ({}), servicesMessageDates: () => ({ received_local_date: '2026-12-04', tomorrow_date: '2026-12-05' }), turnAdContext: () => null,
     SERVICES_SEMANTIC_RULES: [], servicesSemanticSchema: () => ({}),
     normalized: 'oi', turn: { messages: [{ event_id: 'm1', text: 'quero a prisma' }] }, chatId: '5522999990000@s.whatsapp.net',
     tenantSlug: 'loja', tenantBusinessRules: {}, inputJson: { noria_extension: 'loja' }, RETAIL_DEFAULT_CANDIDATES: 250,

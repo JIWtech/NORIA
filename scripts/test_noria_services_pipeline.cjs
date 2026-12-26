@@ -1537,7 +1537,7 @@ test('runServicesTurnPrepare inclui orientação de booking_rules somente quando
     pipelineLoopGuardTrip: async () => null, transcribeTurnAudio: async () => {}, usageGate: () => ({ allowed: true }),
     loadCatalogContext: async () => ({ matches: [{ external_id: 'svc1', name: 'Serviço' }] }),
     servicesLoadReservations: async () => [], servicesPaymentCommand: () => null,
-    buildDateContext: () => ({}), servicesMessageLocalDate: () => '2026-12-04', turnAdContext: () => null,
+    buildDateContext: () => ({}), servicesMessageDates: () => ({ received_local_date: '2026-12-04', tomorrow_date: '2026-12-05' }), turnAdContext: () => null,
     pipelineContactRepetition: () => ({ window_minutes: 60 }), pipelineRecentlyIgnoredBusinesses: () => [],
     pipelineWithContactContext: (schema, rules) => ({ schema, rules }),
     pipelineSemanticMessage: item => item,

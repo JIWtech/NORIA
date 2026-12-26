@@ -154,19 +154,22 @@ for (const [label, file] of Object.entries(ENGINES)) {
   });
 
   test(`[${label}] services_v1 informa a data local de cada mensagem do cliente`, {
-    skip: salonPruned(label, code, 'servicesMessageLocalDate') && 'services_v1 removido de salon_engine.js na poda Fase 4.1 (Salon usa fase single)',
+    skip: salonPruned(label, code, 'servicesMessageDates') && 'services_v1 removido de salon_engine.js na poda Fase 4.1 (Salon usa fase single)',
   }, () => {
-    const localDate = new Function('tenantTimeZone', topFunction(code, 'servicesMessageLocalDate') + ';return servicesMessageLocalDate')(() => 'America/Sao_Paulo');
-    assert.equal(localDate('2026-11-12T02:30:00Z', {}), '2026-11-11', '23:30 em São Paulo ainda é o dia anterior');
-    assert.equal(localDate('2026-11-12T13:00:00Z', {}), '2026-11-12');
-    assert.equal(localDate('', {}), '');
+    const dates = new Function('tenantTimeZone', topFunction(code, 'servicesMessageDates') + ';return servicesMessageDates')(() => 'America/Sao_Paulo');
+    assert.deepEqual(dates('2026-11-12T02:30:00Z', {}), { received_local_date: '2026-11-11', tomorrow_date: '2026-11-12' }, '23:30 em São Paulo ainda é o dia anterior');
+    assert.deepEqual(dates('2026-11-12T13:00:00Z', {}), { received_local_date: '2026-11-12', tomorrow_date: '2026-11-13' });
+    // NB Bronze, 12/12/2026 à 0h21: "amanhã vc tem vaga?" era o próprio dia 12. A partir das 5h volta a ser o dia seguinte.
+    assert.deepEqual(dates('2026-12-12T03:21:00Z', {}), { received_local_date: '2026-12-12', tomorrow_date: '2026-12-12' });
+    assert.equal(dates('2026-12-12T08:00:00Z', {}).tomorrow_date, '2026-12-13');
+    assert.deepEqual(dates('', {}), { received_local_date: '', tomorrow_date: '' });
     const input = servicesIntentInput(code);
-    assert.match(input, /scope: 'session', received_local_date: servicesMessageLocalDate\(row\.received_at, context\)/);
-    // Mensagem atual: literal antigo ou pelo montador comum (pipelineSemanticMessage põe scope 'current').
-    assert.match(input, /scope: 'current', received_local_date: servicesMessageLocalDate\(item\.received_at, context\)|pipelineSemanticMessage\(item, \{ received_local_date: servicesMessageLocalDate\(item\.received_at, context\) \}\)/);
-    if (input.includes('pipelineSemanticMessage(')) assert.match(code, /return \{ id: item\.event_id, text: item\.text, scope: 'current', content_type: contentType, \.\.\.extra \};/);
+    assert.match(input, /scope: 'session', \.\.\.servicesMessageDates\(row\.received_at, context\)/);
+    // Mensagem atual: pelo montador comum (pipelineSemanticMessage põe scope 'current').
+    assert.match(input, /pipelineSemanticMessage\(item, servicesMessageDates\(item\.received_at, context\)\)/);
+    assert.match(code, /return \{ id: item\.event_id, text: item\.text, scope: 'current', content_type: contentType, \.\.\.extra \};/);
     assert.match(code, /received_at: row\.created_at/);
-    assert.match(slice(code, 'const SERVICES_SEMANTIC_RULES', '];'), /received_local_date/);
+    assert.match(slice(code, 'const SERVICES_SEMANTIC_RULES', '];'), /received_local_date[^']*tomorrow_date/);
   });
 
   test(`[${label}] auditoria semântica: disponibilidade exige horário presente na prova`, {

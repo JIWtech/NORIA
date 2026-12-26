@@ -66,7 +66,7 @@ function harness(kind, { semanticValue, recent = 0, settings = {}, history = [],
     supabasePost: async (url, body) => { log.rpc.push({ url, body }); return { contract: 'noria_semantic_contact_ignore_v1', finished: true, outcome: 'done' }; },
     retailLoadMediaState: async () => ({ presentedItemIds: [] }), audioHistoryText: row => row.message_text || '',
     loadCatalogContext: async () => ({ matches: [{ external_id: 'svc1', name: 'Serviço' }] }), servicesLoadReservations: async () => [],
-    servicesPaymentCommand: () => null, buildDateContext: () => ({}), servicesMessageLocalDate: () => '2026-11-25', turnAdContext: () => null,
+    servicesPaymentCommand: () => null, buildDateContext: () => ({}), servicesMessageDates: () => ({ received_local_date: '2026-11-25', tomorrow_date: '2026-11-26' }), turnAdContext: () => null,
     servicesGeminiJson: async (context, label, input, schema, rules, options = {}) => {
       log.gemini.push({ label, input, schema, rules });
       if (geminiError) throw new Error(geminiError);

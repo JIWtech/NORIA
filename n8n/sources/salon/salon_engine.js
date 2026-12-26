@@ -288,6 +288,9 @@ function buildDateContext(context = {}, now = new Date()) {
   const date = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const weekday = new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long' });
   const tomorrowAt = new Date(now.getTime() + 86400000);
+  const time = new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
+  // Antes das 5h, "amanhã" é o dia que está começando (4 pedidos gravados um dia depois na Arte Bronze, 21 e 23/12/2026).
+  const isLateNight = at => Number(time.format(at).slice(0, 2)) % 24 < 5;
   // Calendário pronto: o modelo erra ao calcular o dia da semana sozinho (ex.: "sexta" virou o sábado seguinte).
   const nextDays = Array.from({ length: 14 }, (_, index) => {
     const day = new Date(now.getTime() + index * 86400000);
@@ -301,7 +304,13 @@ function buildDateContext(context = {}, now = new Date()) {
   return {
     timeZone, today: date.format(now), tomorrow: date.format(tomorrowAt),
     todayWeekday: weekday.format(now), tomorrowWeekday: weekday.format(tomorrowAt),
-    currentTime: new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(now),
+    currentTime: time.format(now), lateNight: isLateNight(now),
+    // Mensagem do histórico em que "hoje" ou "amanhã" não são os de agora: o dia dela já calculado. Senão, vazio.
+    messageDay: value => {
+      const at = new Date(value || NaN);
+      if (Number.isNaN(at.getTime()) || (date.format(at) === date.format(now) && isLateNight(at) === isLateNight(now))) return '';
+      return date.format(at) + ', em que amanhã é ' + date.format(new Date(at.getTime() + (isLateNight(at) ? 0 : 86400000)));
+    },
     greeting: localGreeting(timeZone, now), nextDays, weekdayDates,
     generatedAt: now.toISOString()
   };
@@ -2532,6 +2541,9 @@ async function callGemini(context, history, catalog, appointments, repairInstruc
     : `\n- Expediente da equipe: ${atendimentoHours.configured ? (atendimentoHours.is_open ? 'ABERTO' : 'FECHADO') : 'NÃO CONFIGURADO'}.`
     + `\n- Próxima abertura confirmada: ${atendimentoHours.next_opening?.formatted || 'não disponível'}.`
     + '\n- Ao encaminhar para humano com expediente fechado, informe que a equipe continuará no próximo expediente. Nunca sugira que responderá agora. Sem horário configurado, não prometa disponibilidade imediata.';
+  const tomorrowRule = dateContext.lateNight
+    ? `- Agora é madrugada: "amanhã" dito a esta hora, sem data nem dia da semana, é o dia que está começando, ${dateContext.today} (${dateContext.todayWeekday}). Só use ${dateContext.tomorrow} (${dateContext.tomorrowWeekday}) se a pessoa disser essa data ou esse dia da semana. Ao falar do dia, cite o dia da semana e a data em vez de "amanhã".`
+    : '- Hoje e amanha ja sao datas especificas: converta para a data ISO, sem pedir a data novamente.';
   // Cada regra tem um dono (docs/operations/salon_alinhamento_regras_2026-12-04.md): o system_prompt tem a persona e a
   // política comercial, inclusive quando passar para a equipe; aqui fica o protocolo. settings.tone não entra: só repetia
   // a persona do prompt.
@@ -2547,8 +2559,8 @@ DATA/HORA OFICIAL
 - Cumprimento correto agora: ${dateContext.greeting}. Sempre que a resposta tiver bom dia, boa tarde ou boa noite, use este, mesmo que a pessoa tenha usado outro.
 - Proximos dias (data ISO e dia da semana): ${dateContext.nextDays.join('; ')}.
 - Data de cada dia da semana dito sem data (proxima ocorrencia a partir de amanha; copie a data exata): ${dateContext.weekdayDates.join('; ')}. Se for o dia de hoje e o horario pedido ainda nao passou, use a data de hoje.${specialDatesLine}${teamHoursLines}
-- Use essas datas como referencia oficial para termos relativos.
-- Hoje e amanha ja sao datas especificas: converta para a data ISO acima, sem pedir a data novamente.
+- Use essas datas como referencia oficial para termos relativos ditos agora. Mensagem do histórico com a marcação do dia em que foi dita: "hoje" e "amanhã" nela são as datas da marcação, não as de agora.
+${tomorrowRule}
 - As mensagens da ultima entrada foram agrupadas: interprete todas como um pedido unico e responda uma unica vez, cobrindo todas as perguntas.
 ${contextualBooking ? '- Aproveite os dados já informados. A presença dos dados no histórico só autoriza a criação quando houver um novo pedido na mensagem atual.' : '- Se nome, servico, dia e hora ja constarem na entrada ou no historico, execute a tag de criacao, sem repetir perguntas.'}
 
@@ -2571,7 +2583,7 @@ REGRAS OPERACIONAIS CURTAS
 - O catálogo recuperado nesta execução é a fonte de verdade para serviços, preços, descrições, categorias e observações comerciais.
 - Use todo o histórico enviado abaixo e não repita informações já fornecidas.
 - O nome em pessoa_atendida de um agendamento é da beneficiária daquele serviço, nunca prova do nome de quem escreve. Não use esse nome como vocativo sem confirmação de que é a própria pessoa. Se um novo serviço não disser para quem é e houver pedido anterior para outra pessoa, pergunte se é para ela novamente ou para outra pessoa antes de pedir dia e horário. Uma correção explícita do destinatário prevalece: reconheça a correção, não reaproveite o nome anterior, peça só o dado que falta e não altere o pedido anterior sem confirmação.
-- Contexto interno de áudio/imagem pode aparecer no histórico: use-o sem expor marcadores internos.
+- Contexto interno (áudio, imagem ou dia da mensagem) pode aparecer no histórico: use-o sem expor marcadores internos.
 - Nunca invente disponibilidade. Somente o status de agendamento acima pode sustentar uma confirmação real de vaga.
 - Não exponha tags internas como [ACAO: ...] ou [HUMANO_SOLICITADO] na resposta visível.
 - Responda em português do Brasil impecável, com acentos, cedilha, concordância e pontuação corretos.
@@ -2610,6 +2622,9 @@ ${bookingRules}
           historicalUserText += `\n\n[Contexto interno - conteúdo visual da imagem anterior]\n${historicalExtractedText}`;
         }
       }
+
+      const messageDay = dateContext.messageDay(item.created_at);
+      if (messageDay) historicalUserText += `\n\n[Contexto interno - mensagem de ${messageDay}]`;
 
       contents.push({
         role: 'user',

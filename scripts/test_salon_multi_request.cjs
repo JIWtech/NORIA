@@ -196,6 +196,29 @@ test('hora do relógio nunca vira hora do pedido: nada é gravado e a resposta p
   }
 });
 
+// 21 e 23/12/2026, Arte Bronze: quatro pedidos com "amanhã" dito perto da meia-noite foram gravados um dia depois do pedido.
+test('"amanhã" na virada do dia: mensagem de outro dia leva a data em que foi dita e de madrugada é o dia que está começando', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-23T03:09:00Z') });
+  const history = [
+    { id: 'c1', direction: 'inbound', sender_type: 'contact', message_text: 'Tem vaga amanhã', raw_payload: {}, created_at: '2026-12-23T02:56:00Z' },
+    { id: 'c2', direction: 'inbound', sender_type: 'contact', message_text: 'Máquina express', raw_payload: {}, created_at: '2026-12-23T03:01:00Z' },
+  ];
+  const night = await run({ request: contextual, texts: ['Simone Arruda'], history, response: 'Qual dia?' });
+  assert.match(night.prompt, /Tem vaga amanhã\\n\\n\[Contexto interno - mensagem de 2026-12-22, em que amanhã é 2026-12-23\]/);
+  assert.doesNotMatch(night.prompt, /Máquina express\\n\\n\[Contexto interno - mensagem de/);
+  assert.match(night.prompt, /Agora é madrugada.*o dia que está começando, 2026-12-23 \(quarta-feira\)\. Só use 2026-12-24 \(quinta-feira\) se/);
+  assert.doesNotMatch(night.prompt, /sem pedir a data novamente/);
+  t.mock.timers.setTime(Date.parse('2026-12-23T13:00:00Z'));
+  // Dito à 0h01 e continuado às 10h do mesmo dia: "amanhã" ali era hoje.
+  const later = await run({ request: contextual, texts: ['Simone Arruda'], history, response: 'Qual horário?' });
+  assert.match(later.prompt, /Máquina express\\n\\n\[Contexto interno - mensagem de 2026-12-23, em que amanhã é 2026-12-23\]/);
+  const sameDay = { ...history[1], created_at: '2026-12-23T12:30:00Z' };
+  const day = await run({ request: contextual, texts: ['Pode ser amanhã'], history: [sameDay], response: 'Qual horário?' });
+  assert.doesNotMatch(day.prompt, /Contexto interno - mensagem de/);
+  assert.doesNotMatch(day.prompt, /Agora é madrugada/);
+  assert.match(day.prompt, /sem pedir a data novamente/);
+});
+
 test('a instrução lista os nomes exatos do catálogo para o campo servicos', async () => {
   const r = await run({ request: contextual, response: 'Qual horário você prefere?' });
   assert.match(r.prompt, /servicos.*somente nomes exatos[^\n]*Corte; Escova; Drenagem/);

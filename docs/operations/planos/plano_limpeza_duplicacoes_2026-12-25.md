@@ -147,6 +147,24 @@ Validação no Gemini real, uma mensagem por situação: "terça de manhã" (a I
 
 Volta: `git revert` do commit desta rodada. Nada publicado.
 
+## Oitava rodada, 26/12: "amanhã" perto da meia-noite (workflows só locais)
+
+Na Arte Bronze, 4 clientes disseram "amanhã" entre meia-noite e 1h, ou pouco antes (0569 e 9360 em 23/12; 4850 e 8889 em 21/12), e o pedido saiu para um dia depois do que queriam. Na NB Bronze, o final 4819 (12/12, 0h21) também queria o próprio dia; ali a equipe assumiu antes.
+
+Causas: nos salões, o histórico ia para a IA sem a data de cada mensagem; nos dois motores, "amanhã" de madrugada era contado como o dia seguinte.
+
+| Correção | Onde |
+| --- | --- |
+| Antes das 5h, "amanhã" sem data nem dia da semana é o dia que está começando | `buildDateContext` (salões) e `servicesMessageDates` (motor geral) |
+| Nos salões, mensagem de outro dia, ou da madrugada, leva a data em que foi dita e a data do "amanhã" dela, já calculadas | `messageDay`, em `salon_engine.js` |
+| O revisor dos salões segue a mesma regra | `conversation_adapter.cjs` |
+
+Validação no Gemini real, uma mensagem por situação na Arte Bronze: dito à 0h30, dito à tarde e continuado depois da meia-noite, e dito à 0h30 e continuado às 8h; as três gravaram o dia certo. Uma rodada a mais saiu errada porque o cenário estava com horas no lugar de minutos. Na NB Bronze, a conversa respondeu normalmente, mas pediu o serviço antes de consultar a data: lá a data está provada só nos testes.
+
+Também em 26/12, com o pedido do João, o `dev` foi enviado ao GitHub (`45af972` → `95d39d0`) e o painel entrou no ar pelo Vercel. Volta do painel: promover no Vercel a versão de 20/12, `dpl_2LNm8VcXz48LDCbn5xkXfD7hZbqT`.
+
+Volta dos workflows: `git revert` do commit desta rodada. Nenhum workflow publicado.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.

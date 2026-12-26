@@ -753,6 +753,19 @@ test('hora do registro: o revisor não a recebe, e só a hora lida na conversa a
   }
 });
 
+test('revisor sabe que é madrugada: "amanhã" sem data é o dia que está começando', async t => {
+  const calendarAt = async now => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    const { body } = (await run()).requests.find(isReviewRequest);
+    t.mock.timers.reset();
+    return { calendar: JSON.parse(body.contents[0].parts[0].text).calendar, rules: body.system_instruction.parts[0].text };
+  };
+  const night = await calendarAt('2026-12-23T03:09:00Z');
+  assert.equal(night.calendar.madrugada, true);
+  assert.match(night.rules, /Com calendar\.madrugada, “amanhã” dito agora, sem data nem dia da semana, é o dia que está começando/);
+  assert.equal('madrugada' in (await calendarAt('2026-12-23T13:00:00Z')).calendar, false);
+});
+
 test('correção do revisor do registro com marcação de ação é descartada e segue a reescrita', async () => {
   const result = await run({ verdict: slotVerdict({ corrected_reply: slotCorrection + ' [ACAO: CRIAR_AGENDAMENTO|nome=Ana Souza]' }) });
   assert.equal(result.text, repairText);
