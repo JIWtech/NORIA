@@ -230,6 +230,14 @@ test('media sender uses tenant credentials and records partial failures without 
   assert.match(result.json.responseText, /parte das fotos/);
   assert.deepEqual(result.json.product_media_delivery.sent.map((x) => x.status), ['accepted', 'failed', 'accepted']);
 });
+test('cliente sem credencial própria do WhatsApp não envia foto pela credencial geral', async () => {
+  const fn = new AsyncFunction('$json', '$env', mediaCode);
+  const base = { tenant_slug: 'loja', instance: 'loja', remoteJid: '5500000000000@s.whatsapp.net', should_send_response: true,
+    responseText: 'Olá!', product_media_matches: [{ url: 'https://media.example/1.jpg' }] };
+  const result = await fn.call({ helpers: { httpRequest: async () => assert.fail('não pode chamar o WhatsApp') } }, base, {
+    EVOLUTION_API_URL: 'https://geral.example', EVOLUTION_API_KEY: 'chave-geral', EVOLUTION_INSTANCE: 'outro-cliente' });
+  assert.equal(result.json.product_media_delivery.skipped, 'missing_or_placeholder_evolution_media_env');
+});
 test('generated workflow embeds exactly the tested source', () => {
   const w = JSON.parse(fs.readFileSync(path.join(root, 'n8n/workflows/NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
   const embedded = (name) => w.nodes.find((n) => n.name === name).parameters.jsCode.replace(/\r\n/g, '\n').trimEnd();

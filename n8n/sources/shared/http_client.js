@@ -1,7 +1,7 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
-// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics, http_exchange e gemini_rate_limit.
+// descrição segura de falhas; mais a credencial do WhatsApp do turno. Lê do motor: helpers, inputJson e tenantSlug; usa
+// supabaseRaisedToken e os módulos http_diagnostics, http_exchange, gemini_rate_limit e tenant_credentials.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -58,7 +58,7 @@ function httpFailureDescriptor(url, method, error, operation = 'http_request') {
 async function httpJson(method, url, headers = {}, payload = null, options = {}) {
   const isGemini = /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(url || ''));
   // A chave do Gemini é decidida só aqui: a do cliente do turno, ou a geral.
-  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiApiKey() } : headers;
+  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiKeyFor(tenantSlug) } : headers;
   if (isGemini) {
     const circuitError = checkGeminiCircuitBreaker();
     if (circuitError) throw circuitError;
@@ -164,15 +164,8 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   throw wrapped;
 }
 
-function tenantEnvSuffix(value) {
-  return String(value || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '_');
-}
-
-// Chave do Gemini do cliente do turno: GEMINI_API_KEY_<CLIENTE> no ambiente do n8n (ex.: GEMINI_API_KEY_ARTE_BRONZE),
-// senão a GEMINI_API_KEY geral. A chave nunca vem do banco.
-function geminiApiKey() {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+// WhatsApp (Evolution) do cliente do turno; null quando falta credencial ou a instância não é a da entrada.
+function turnEvolution() {
+  const evolution = evolutionFor(tenantSlug);
+  return evolution.baseUrl && evolution.apiKey && evolution.instance === inputJson.instance ? evolution : null;
 }

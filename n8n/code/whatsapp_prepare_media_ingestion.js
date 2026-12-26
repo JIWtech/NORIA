@@ -96,6 +96,22 @@ function compactMediaError(error, fallback) {
 }
 // <<< shared_media_ingestion_error
 
+function env(name) { return String($env[name] || '').trim(); }
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
+// <<< shared_tenant_credentials
+
 function extensionFor(kind, mimeType, fileName = '') {
   const fromName = String(fileName).match(/\.([a-z0-9]{1,12})$/i)?.[1];
   if (fromName) return fromName.toLowerCase();
@@ -176,11 +192,11 @@ function downloadFailure(error) {
 let downloaded;
 let downloadError = null;
 try {
-  const suffix = String(input.tenant_slug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  const evolution = evolutionFor(input.tenant_slug);
   const request = {
     method: 'POST',
-    url: String($env[`EVOLUTION_API_URL_${suffix}`] || '').replace(/\/$/, '') + '/chat/getBase64FromMediaMessage/' + encodeURIComponent(String(input.instance || $env[`EVOLUTION_INSTANCE_${suffix}`] || '')),
-    headers: { apikey: $env[`EVOLUTION_API_KEY_${suffix}`], 'Content-Type': 'application/json' },
+    url: evolution.baseUrl + '/chat/getBase64FromMediaMessage/' + encodeURIComponent(String(input.instance || evolution.instance)),
+    headers: { apikey: evolution.apiKey, 'Content-Type': 'application/json' },
     body: { message: { key: { id: messageId, remoteJid: input.remoteJid, fromMe: Boolean(input.is_manual_whatsapp_outbound) } }, convertToMp4: false },
     json: true, timeout: 30000,
   };

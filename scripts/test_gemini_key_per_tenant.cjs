@@ -23,7 +23,7 @@ function httpClient({ tenantSlug, variables }) {
     releaseGeminiConcurrencySlot: async () => {}, recordGeminiSuccess() {}, recordGeminiUsage() {},
     recordGeminiCircuitFailure() {}, httpSafeDiagnostic: error => ({ category: 'other', message: String(error) }), supabaseRaisedToken: () => '',
   };
-  const source = read('n8n/sources/shared/http_exchange.js') + '\n' + read('n8n/sources/shared/http_client.js');
+  const source = read('n8n/sources/shared/http_exchange.js') + '\n' + read('n8n/sources/shared/tenant_credentials.js') + '\n' + read('n8n/sources/shared/http_client.js');
   const api = new Function(...Object.keys(deps), source + '\nreturn { httpJson };')(...Object.values(deps));
   return { ...api, requests };
 }
@@ -53,8 +53,8 @@ test('motores: a chave do Gemini não vai para outros serviços', async () => {
 });
 
 test('motores: o portão de uso aceita o cliente que só tem a chave própria', () => {
-  const gate = key => new Function('settingsFor', 'env', 'geminiTenantUsageSnapshot', 'geminiApiKey',
-    read('n8n/sources/shared/gemini_usage.js') + '\nreturn usageGate({});')(() => ({}), name => ({ GEMINI_ENABLED: 'true' })[name] || '', null, () => key);
+  const gate = key => new Function('settingsFor', 'env', 'geminiTenantUsageSnapshot', 'tenantSlug', 'geminiKeyFor',
+    read('n8n/sources/shared/gemini_usage.js') + '\nreturn usageGate({});')(() => ({}), name => ({ GEMINI_ENABLED: 'true' })[name] || '', null, 'arte_bronze', () => key);
   assert.equal(gate('da-arte').allowed, true);
   assert.equal(gate('').allowed, false);
 });

@@ -8,7 +8,7 @@
 // Módulos projetados nos dois motores conversacionais: n8n/sources/noria_core.js e n8n/sources/salon/salon_engine.js.
 // Nenhum nome pode ser prefixo de outro, porque o marcador é localizado por texto.
 const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 'turn_failure', 'payment_signal', 'tenant_settings',
-  'business_hours', 'emoji_policy', 'http_diagnostics', 'gemini_rate_limit', 'http_exchange', 'http_client',
+  'business_hours', 'emoji_policy', 'http_diagnostics', 'gemini_rate_limit', 'http_exchange', 'tenant_credentials', 'http_client',
   'media_notice', 'supabase_rest', 'conversation_history', 'loop_guard', 'appointment_state',
   'appointment_booking', 'catalog', 'gemini_usage',
   'channel_events', 'turn_audio', 'turn_queue'];
@@ -16,7 +16,7 @@ const ENGINE_SHARED_MODULES = ['text_utils', 'tenant_contract', 'turn_runtime', 
 const SALON_ROUTER_SHARED_MODULES = ['appointment_template', 'flyers'];
 // Módulos dos nós de código do roteador, fora dos motores, e as fontes que os usam.
 const ROUTER_NODE_SHARED_MODULES = {
-  // Também está em ENGINE_SHARED_MODULES: é o único módulo comum aos motores e aos nós.
+  // http_exchange e tenant_credentials também estão em ENGINE_SHARED_MODULES: são comuns aos motores e aos nós.
   http_exchange: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_follow_up_dispatch.js',
     'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_select_core.js',
@@ -25,7 +25,8 @@ const ROUTER_NODE_SHARED_MODULES = {
   gemini_reservation: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
     'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
   tenant_credentials: ['n8n/code/broadcast_campaign_worker.js', 'n8n/code/command_router.js',
-    'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
+    'n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_avatar_refresh.js', 'n8n/code/whatsapp_follow_up_dispatch.js',
+    'n8n/code/whatsapp_prepare_media_ingestion.js', 'n8n/code/whatsapp_send_product_media.js'],
   dispatch_http: ['n8n/code/whatsapp_appointment_messages_dispatch.js', 'n8n/code/whatsapp_follow_up_dispatch.js'],
   media_ingestion_error: ['n8n/code/whatsapp_finalize_media_ingestion.js', 'n8n/code/whatsapp_prepare_media_ingestion.js'],
   message_envelope: ['n8n/code/whatsapp_capture_manual_reply.js', 'n8n/code/whatsapp_enqueue_core.js',

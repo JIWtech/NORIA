@@ -21,10 +21,21 @@ function env(name, fallback = '') {
   try { value = $env[name] || ''; } catch { value = ''; }
   return String(value || fallback).trim();
 }
-// Mesma convenção do CORE (n8n/sources/noria_core.js): a mesma variável que o CORE usa para enviar mensagens.
-function tenantEnvSuffix(slug) {
-  return String(slug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
+// <<< shared_tenant_credentials
+
 function objectValue(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
@@ -110,14 +121,9 @@ async function supabase(method, pathname, body) {
 const tenantRows = await supabase('GET', '/rest/v1/tenants?select=id,slug&status=eq.active&deleted_at=is.null&order=slug.asc'
   + `&limit=${LIMITS.maxTenants}`);
 const tenants = (Array.isArray(tenantRows) ? tenantRows : []).flatMap(row => {
-  const suffix = tenantEnvSuffix(row.slug);
-  const evolution = {
-    url: env(`EVOLUTION_API_URL_${suffix}`).replace(/\/$/, ''),
-    key: env(`EVOLUTION_API_KEY_${suffix}`),
-    instance: env(`EVOLUTION_INSTANCE_${suffix}`),
-  };
-  if (!row.id || !suffix) return [];
-  return [{ id: row.id, slug: row.slug, evolution, configured: Boolean(evolution.url && evolution.key && evolution.instance) }];
+  if (!row.id || !row.slug) return [];
+  const evolution = evolutionFor(row.slug);
+  return [{ id: row.id, slug: row.slug, evolution, configured: Boolean(evolution.baseUrl && evolution.apiKey && evolution.instance) }];
 });
 
 const summary = {
@@ -148,7 +154,7 @@ for (const tenant of active) {
 
 // 3. Rodízio entre tenants: um contato de cada por vez, até o orçamento de chamadas ou de tempo acabar.
 async function fetchPicture(tenant, handle) {
-  const { url, key, instance } = tenant.evolution;
+  const { baseUrl: url, apiKey: key, instance } = tenant.evolution;
   return httpExchange(helpers, {
     method: 'POST', url: `${url}/chat/fetchProfilePictureUrl/${encode(instance)}`,
     headers: { apikey: key, 'Content-Type': 'application/json' }, body: { number: handle },

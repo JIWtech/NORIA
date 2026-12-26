@@ -120,6 +120,7 @@ O n8n entrega ao nó de código só "Request failed with status code N", sem sta
 | A cópia em alta qualidade de uma foto ou vídeo (`[associatedchild]`, 12 em 45 dias, sempre logo depois da própria mídia) entrava como outra mensagem | A entrada ignora |
 | Quatro nós liam as credenciais do WhatsApp do cliente, e os dois disparadores repetiam conferência do canal, envio e gravação da mensagem | `evolutionFor` em `tenant_credentials`; `whatsappSender`, `sendWhatsappText` e `recordSentMessage` em `dispatch_http`. A retomada confere a credencial antes de gastar o Gemini |
 | O motor geral guardava uma cópia antiga do pedido de horário dos salões (configuração, prompt, gravação e cancelamento). Nenhum cliente dele usa: só os três salões têm `appointment_request`, e a rota os leva ao motor próprio (0 eventos em 60 dias) | A cópia saiu, com o módulo `appointment_request`. Os casos que só ela testava passaram para o motor dos salões |
+| Os dois motores, as fotos de perfil, a mídia recebida e as fotos do caminho antigo liam a credencial do WhatsApp cada um a seu modo; o último usava a credencial geral quando faltava a do cliente e podia enviar pelo número errado (caminho sem uso em 45 dias) | Todos usam `evolutionFor`, em `tenant_credentials`, sem credencial geral. Nos motores, `turnEvolution` também confere a instância da entrada |
 
 No painel saíram o segundo motor de disparo e uma escuta de contatos que nunca avisava.
 

@@ -1,13 +1,13 @@
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Fila de turnos da conversa: RPCs do ciclo de vida (claim, commit,
 // finish), estado da fila e as provas de commit e término do turno. Usa turn, inputJson, chatId, tenantSlug, env,
-// tenantEnvSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
+// envSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
 // módulo supabase_rest.
 async function queueRpc(name, extra = {}) {
   // Check the paired deployment before claim can mutate the queue. The claim
   // response check remains mandatory for fencing and rollout races.
   if (name === 'claim') {
-    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + tenantEnvSuffix(tenantSlug))) {
+    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + envSuffix(tenantSlug))) {
       throw new Error('TURN_INGRESS_CONFIG_REQUIRED');
     }
     let readiness;

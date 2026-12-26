@@ -130,18 +130,6 @@ test('404 da Evolution conta como sem foto e resposta desconhecida não apaga na
   assert.ok(a2 && !('avatar_url' in a2.body));
 });
 
-test('o sufixo das variáveis da Evolution é idêntico ao do CORE', () => {
-  const extract = source => {
-    const body = /function tenantEnvSuffix\([^)]*\) \{([\s\S]*?)\n\}/.exec(source)[1];
-    return new Function('value', 'slug', body.replace(/slug/g, 'value'));
-  };
-  const core = extract(fs.readFileSync(path.join(root, 'n8n/sources/noria_core.js'), 'utf8'));
-  const worker = extract(code);
-  for (const slug of ['ic_salon', 'clinica_nubia_oficial', 'royal-4x4', 'a__b_', 'universo prata']) {
-    assert.equal(worker(slug), core(slug), slug);
-  }
-});
-
 test('URL que não seja https não é salva nem apaga a foto atual', async () => {
   const { summary, calls } = await run({
     tenants: [{ id: 't-a', slug: 'ic_salon' }],

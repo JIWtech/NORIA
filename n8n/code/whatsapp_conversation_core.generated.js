@@ -93,8 +93,8 @@ function validateTenantPolicyContract() {
 }
 const coreBuildMetadata = {
   revision: 'conversation_core_v2_1_34_core_ext_decision_identity_2026_12_26',
-  built_at: '2026-12-26T10:20:32.562Z',
-  core_sha256: 'd36fa7da2fc5aa20945885b4deb0595468726cbdf87869141872a2214ce6bff0',
+  built_at: '2026-12-26T10:26:27.250Z',
+  core_sha256: 'de4a66e04ea20f35a2e2384891238d38d05561040120589661c8fbf820ece1d5',
   ext_sha256: 'f49504b3a72b019a6b3f7270723dd925a812e7b75771128a13c59dbd3cf39217',
 };
 const coreRevision = coreBuildMetadata.revision;
@@ -1084,11 +1084,26 @@ function supabaseRaisedToken(error) {
 }
 // <<< shared_http_exchange
 
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
+// <<< shared_tenant_credentials
+
 // >>> shared_http_client
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
-// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics, http_exchange e gemini_rate_limit.
+// descrição segura de falhas; mais a credencial do WhatsApp do turno. Lê do motor: helpers, inputJson e tenantSlug; usa
+// supabaseRaisedToken e os módulos http_diagnostics, http_exchange, gemini_rate_limit e tenant_credentials.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -1145,7 +1160,7 @@ function httpFailureDescriptor(url, method, error, operation = 'http_request') {
 async function httpJson(method, url, headers = {}, payload = null, options = {}) {
   const isGemini = /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(url || ''));
   // A chave do Gemini é decidida só aqui: a do cliente do turno, ou a geral.
-  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiApiKey() } : headers;
+  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiKeyFor(tenantSlug) } : headers;
   if (isGemini) {
     const circuitError = checkGeminiCircuitBreaker();
     if (circuitError) throw circuitError;
@@ -1251,17 +1266,10 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   throw wrapped;
 }
 
-function tenantEnvSuffix(value) {
-  return String(value || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '_');
-}
-
-// Chave do Gemini do cliente do turno: GEMINI_API_KEY_<CLIENTE> no ambiente do n8n (ex.: GEMINI_API_KEY_ARTE_BRONZE),
-// senão a GEMINI_API_KEY geral. A chave nunca vem do banco.
-function geminiApiKey() {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+// WhatsApp (Evolution) do cliente do turno; null quando falta credencial ou a instância não é a da entrada.
+function turnEvolution() {
+  const evolution = evolutionFor(tenantSlug);
+  return evolution.baseUrl && evolution.apiKey && evolution.instance === inputJson.instance ? evolution : null;
 }
 // <<< shared_http_client
 
@@ -1808,8 +1816,8 @@ function usageGate(context = {}) {
   const enabled =
     String(env('GEMINI_ENABLED', 'false')).toLowerCase() === 'true';
 
-  // Chave do cliente do turno ou a geral (geminiApiKey, no módulo http_client).
-  const hasKey = Boolean(geminiApiKey());
+  // Chave do cliente do turno ou a geral (módulo tenant_credentials).
+  const hasKey = Boolean(geminiKeyFor(tenantSlug));
 
   // V4.5.2:
   // O limite passa a ser controlável pelo settings do tenant.
@@ -2376,14 +2384,16 @@ async function scheduleFollowUps(context, sentEvent, event) {
   return Number(result || 0);
 }
 
+function requireTurnEvolution() {
+  const evolution = turnEvolution();
+  if (!evolution) throw new Error('Tenant Evolution credentials unavailable or mismatched');
+  return evolution;
+}
+
 async function sendChannelMessage(context, text, event, catalogPhoto = null, mediaOnly = false) {
   if (mediaOnly && (!catalogPhoto || String(text || '').trim() || event.ai_provider !== 'sales_core' || event.handoff)) throw new Error('MEDIA_ONLY_DELIVERY_INVALID');
   if (!turnCommitted || sendAttempted || deliveryConfirmed || turnFinished) throw new Error('TURN_DELIVERY_STATE_INVALID');
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const base = env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '');
-  const key = env('EVOLUTION_API_KEY_' + suffix);
-  const instance = env('EVOLUTION_INSTANCE_' + suffix);
-  if (!base || !key || instance !== inputJson.instance) throw new Error('Tenant Evolution credentials unavailable or mismatched');
+  const { baseUrl, apiKey, instance } = requireTurnEvolution();
   const boundary = await supabaseGet('/rest/v1/channel_events?select=id&tenant_slug=eq.' + encodeFilter(tenantSlug)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
     + '&or=(service.eq.conversation_closed,ai_provider.eq.conversation_closed,ai_provider.eq.conversation_reset)'
@@ -2429,8 +2439,8 @@ async function sendChannelMessage(context, text, event, catalogPhoto = null, med
   sendAttempted = true;
   let id = null, sentEvent = null;
   if (!mediaOnly) {
-  const sent = await httpJson('POST', base + '/message/sendText/' + encodeFilter(instance),
-    { apikey: key, 'Content-Type': 'application/json' }, { number: chatId, text });
+  const sent = await httpJson('POST', baseUrl + '/message/sendText/' + encodeFilter(instance),
+    { apikey: apiKey, 'Content-Type': 'application/json' }, { number: chatId, text });
   id = sent?.key?.id || sent?.message?.key?.id || sent?.id;
   if (!id) throw new Error('Provider response did not contain message ID');
   providerAccepted = true;
@@ -2505,8 +2515,8 @@ async function sendChannelMessage(context, text, event, catalogPhoto = null, med
         }
         if (!await salesCanSend(context, event)) throw new Error('CATALOG_PHOTO_SALES_CONTROL_CHANGED');
         photoAttempted = true;
-        const imageSent = await httpJson('POST', base + '/message/sendMedia/' + encodeFilter(instance),
-          { apikey: key, 'Content-Type': 'application/json' },
+        const imageSent = await httpJson('POST', baseUrl + '/message/sendMedia/' + encodeFilter(instance),
+          { apikey: apiKey, 'Content-Type': 'application/json' },
           {
             number: chatId, mediatype: 'image', mimetype: 'image/jpeg', media: url,
             caption: photoCount === 0 ? (catalogPhoto.caption || '') : '', filename: 'veiculo-catalogo.jpg'
@@ -5959,15 +5969,6 @@ async function retailCanContinue(context) {
   return Array.isArray(human) && human.length === 0;
 }
 
-function retailEvolution() {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const base = env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '');
-  const key = env('EVOLUTION_API_KEY_' + suffix);
-  const instance = env('EVOLUTION_INSTANCE_' + suffix);
-  if (!base || !key || instance !== inputJson.instance) throw new Error('Tenant Evolution credentials unavailable or mismatched');
-  return { base, key, instance };
-}
-
 // Plano real das fotos, montado ANTES da redação: o texto só anuncia foto que de fato pode ser enviada. Fotos com reserva
 // pendente ou resultado desconhecido nesta sessão ficam de fora (exigem reconciliação; nunca são reenviadas automaticamente).
 // Plano das fotos de um ou mais produtos (allowedMedia.items). Cada produto é relido e conferido à parte; a numeração
@@ -6002,7 +6003,7 @@ async function retailPlanProductMedia(context, identity, allowedMedia) {
 async function retailSendProductMedia(context, identity, allowedMedia, plan) {
   const result = { status: 'not_sent', sent: 0, skipped: plan.skipped };
   if (!plan.send.length) return result;
-  const evolution = retailEvolution();
+  const evolution = requireTurnEvolution();
   for (const [index, entry] of plan.send.entries()) {
     if (!await retailCanContinue(context)) { result.status = 'stopped_control_changed'; break; }
     const key = 'retail_photo_' + identity.turn_token + '_' + (index + 1);
@@ -6016,8 +6017,8 @@ async function retailSendProductMedia(context, identity, allowedMedia, plan) {
     } catch (_) { result.status = 'reservation_failed'; break; }
     let response = null, error = null;
     try {
-      response = await httpJson('POST', evolution.base + '/message/sendMedia/' + encodeFilter(evolution.instance),
-        { apikey: evolution.key, 'Content-Type': 'application/json' },
+      response = await httpJson('POST', evolution.baseUrl + '/message/sendMedia/' + encodeFilter(evolution.instance),
+        { apikey: evolution.apiKey, 'Content-Type': 'application/json' },
         { number: chatId, mediatype: 'image', mimetype: entry.mime_type, media: entry.url, caption: entry.caption || '', fileName: entry.file_name });
     } catch (caught) { error = caught; }
     const outcome = retailProviderOutcome(response, error);
@@ -6070,9 +6071,9 @@ async function retailSendSpecialistNotice(context, identity, notify, recipient, 
   let response = null, error = null;
   try {
     if (!await retailCanContinue(context)) return { status: 'stopped_control_changed', reservation_event_id: reservation.id };
-    const evolution = retailEvolution();
-    response = await httpJson('POST', evolution.base + '/message/sendText/' + encodeFilter(evolution.instance),
-      { apikey: evolution.key, 'Content-Type': 'application/json' }, { number: recipient.number, text });
+    const evolution = requireTurnEvolution();
+    response = await httpJson('POST', evolution.baseUrl + '/message/sendText/' + encodeFilter(evolution.instance),
+      { apikey: evolution.apiKey, 'Content-Type': 'application/json' }, { number: recipient.number, text });
   } catch (caught) { error = caught; }
   const outcome = retailProviderOutcome(response, error);
   try { await retailInsertEvent(retailNoticeOutcome({ ...args, reservationId: reservation.id, outcome })); } catch (_) { /* reserva permanece para reconciliação */ }
@@ -6222,13 +6223,12 @@ function audioHistoryText(row) {
 // transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug, helpers, $json,
 // $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage e channel_events.
 async function downloadWhatsAppAudio(item) {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const instance = inputJson.instance || env('EVOLUTION_INSTANCE_' + suffix);
+  const { baseUrl, apiKey, instance } = evolutionFor(tenantSlug);
   try {
     return await helpers.httpRequest({
       method: 'POST',
-      url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '') + '/chat/getBase64FromMediaMessage/' + encodeFilter(instance),
-      headers: { apikey: env('EVOLUTION_API_KEY_' + suffix), 'Content-Type': 'application/json' },
+      url: baseUrl + '/chat/getBase64FromMediaMessage/' + encodeFilter(inputJson.instance || instance),
+      headers: { apikey: apiKey, 'Content-Type': 'application/json' },
       body: { message: { key: { id: item.id || item.external_message_id, remoteJid: chatId, fromMe: false } }, convertToMp4: false },
       json: true, timeout: 15000
     });
@@ -7171,12 +7171,9 @@ async function salesFetchWhatsappCatalog(context, inventory = [], priorRows = []
   const catalogConfig = salesCatalogSyncConfig(context);
   const eventSnapshots = await salesLoadWhatsappCatalogEventSnapshots(context, catalogConfig.snapshotHours);
   const snapshotsById = new Map(eventSnapshots.map(row => [String(row.product_id || ''), row]));
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const base = env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '');
-  const key = env('EVOLUTION_API_KEY_' + suffix);
+  const { baseUrl: base, apiKey: key, instance: configuredInstance } = evolutionFor(tenantSlug);
   const channelInstance = String(context.channel?.config?.instance_name || context.channel?.external_id || '').trim();
   const inboundInstance = String(inputJson.instance || '').trim();
-  const configuredInstance = String(env('EVOLUTION_INSTANCE_' + suffix) || '').trim();
   const instance = channelInstance || inboundInstance || configuredInstance;
   if (!base || !key || !instance) throw new Error('CATALOG_PROVIDER_NOT_CONFIGURED');
   // loadTenantContext already fences the channel by tenant. Keep an additional
@@ -14634,11 +14631,10 @@ function salesValidCpf(value) {
 
 // Arquivo da mensagem na Evolution do cliente, em base64.
 async function salesDownloadMessageMedia(messageId) {
-  const suffix = tenantEnvSuffix(tenantSlug);
+  const { baseUrl, apiKey, instance } = evolutionFor(tenantSlug);
   const body = await helpers.httpRequest({
-    method: 'POST', url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '')
-      + '/chat/getBase64FromMediaMessage/' + encodeFilter(env('EVOLUTION_INSTANCE_' + suffix)),
-    headers: { apikey: env('EVOLUTION_API_KEY_' + suffix) }, json: true, timeout: 10000,
+    method: 'POST', url: baseUrl + '/chat/getBase64FromMediaMessage/' + encodeFilter(instance),
+    headers: { apikey: apiKey }, json: true, timeout: 10000,
     body: { message: { key: { id: messageId, remoteJid: chatId, fromMe: false } }, convertToMp4: false }
   });
   return { mime: String(body.mimetype || body.mimeType || '').split(';')[0],
@@ -14987,13 +14983,13 @@ async function salesReadMedia(context, history = [], lead = null) {
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Fila de turnos da conversa: RPCs do ciclo de vida (claim, commit,
 // finish), estado da fila e as provas de commit e término do turno. Usa turn, inputJson, chatId, tenantSlug, env,
-// tenantEnvSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
+// envSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
 // módulo supabase_rest.
 async function queueRpc(name, extra = {}) {
   // Check the paired deployment before claim can mutate the queue. The claim
   // response check remains mandatory for fencing and rollout races.
   if (name === 'claim') {
-    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + tenantEnvSuffix(tenantSlug))) {
+    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + envSuffix(tenantSlug))) {
       throw new Error('TURN_INGRESS_CONFIG_REQUIRED');
     }
     let readiness;
@@ -15088,9 +15084,7 @@ async function runTurn() {
     || tenantBusinessRules.scheduling_enabled !== (liveSettings.appointment_scheduling?.enabled === true)) {
     throw new Error('NORIA_POLICY_OUTDATED_RETRY');
   }
-  const suffix = tenantEnvSuffix(tenantSlug);
-  if (!env('EVOLUTION_API_URL_' + suffix) || !env('EVOLUTION_API_KEY_' + suffix)
-    || env('EVOLUTION_INSTANCE_' + suffix) !== inputJson.instance) throw new Error('Configure tenant Evolution environment first');
+  if (!turnEvolution()) throw new Error('Configure tenant Evolution environment first');
   // A phased pipeline spans several executions of the CORE; the turn is claimed exactly once, by the dispatcher. A phase that
   // reaches here without that claim must never claim for itself (a second claim would orphan the first one).
   const phasedPipeline = turnPipelineFor(context);

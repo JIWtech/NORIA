@@ -1099,11 +1099,26 @@ function supabaseRaisedToken(error) {
 }
 // <<< shared_http_exchange
 
+// >>> shared_tenant_credentials
+// Nome do cliente nas variáveis de ambiente do n8n (EVOLUTION_API_KEY_ARTE_BRONZE) e chave do Gemini do cliente
+// (GEMINI_API_KEY_<CLIENTE>), senão a geral. Usa o env de cada nó; a chave nunca vem do banco.
+function envSuffix(tenantSlug) { return String(tenantSlug || '').toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+function geminiKeyFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+}
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
+// <<< shared_tenant_credentials
+
 // >>> shared_http_client
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
-// descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
-// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics, http_exchange e gemini_rate_limit.
+// descrição segura de falhas; mais a credencial do WhatsApp do turno. Lê do motor: helpers, inputJson e tenantSlug; usa
+// supabaseRaisedToken e os módulos http_diagnostics, http_exchange, gemini_rate_limit e tenant_credentials.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -1160,7 +1175,7 @@ function httpFailureDescriptor(url, method, error, operation = 'http_request') {
 async function httpJson(method, url, headers = {}, payload = null, options = {}) {
   const isGemini = /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(url || ''));
   // A chave do Gemini é decidida só aqui: a do cliente do turno, ou a geral.
-  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiApiKey() } : headers;
+  const requestHeaders = isGemini ? { ...headers, 'x-goog-api-key': geminiKeyFor(tenantSlug) } : headers;
   if (isGemini) {
     const circuitError = checkGeminiCircuitBreaker();
     if (circuitError) throw circuitError;
@@ -1266,17 +1281,10 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
   throw wrapped;
 }
 
-function tenantEnvSuffix(value) {
-  return String(value || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '_');
-}
-
-// Chave do Gemini do cliente do turno: GEMINI_API_KEY_<CLIENTE> no ambiente do n8n (ex.: GEMINI_API_KEY_ARTE_BRONZE),
-// senão a GEMINI_API_KEY geral. A chave nunca vem do banco.
-function geminiApiKey() {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
+// WhatsApp (Evolution) do cliente do turno; null quando falta credencial ou a instância não é a da entrada.
+function turnEvolution() {
+  const evolution = evolutionFor(tenantSlug);
+  return evolution.baseUrl && evolution.apiKey && evolution.instance === inputJson.instance ? evolution : null;
 }
 // <<< shared_http_client
 
@@ -2296,8 +2304,8 @@ function usageGate(context = {}) {
   const enabled =
     String(env('GEMINI_ENABLED', 'false')).toLowerCase() === 'true';
 
-  // Chave do cliente do turno ou a geral (geminiApiKey, no módulo http_client).
-  const hasKey = Boolean(geminiApiKey());
+  // Chave do cliente do turno ou a geral (módulo tenant_credentials).
+  const hasKey = Boolean(geminiKeyFor(tenantSlug));
 
   // V4.5.2:
   // O limite passa a ser controlável pelo settings do tenant.
@@ -3081,15 +3089,6 @@ function flyerDelivery(flyer, supabaseUrl) {
 }
 // <<< shared_flyers
 
-// Credenciais da Evolution do próprio tenant; null quando faltam ou a instância não é a da entrada.
-function tenantEvolutionCredentials() {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const base = env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '');
-  const key = env('EVOLUTION_API_KEY_' + suffix);
-  const instance = env('EVOLUTION_INSTANCE_' + suffix);
-  return base && key && instance === inputJson.instance ? { base, key, instance } : null;
-}
-
 // Teto técnico de envios do mesmo flyer pela IA numa sessão. Reenviar quando a pessoa pede de novo é leitura da IA (o
 // prompt lista os já enviados); o teto só impede repetição sem fim.
 const FLYER_SESSION_MAX_SENDS = 3;
@@ -3109,11 +3108,11 @@ async function sendFlyerMedia(context, flyerId, event, textDelivery, { companion
     if (companion && sentBefore > 0) return { sent: false, skipped: 'already_sent', flyer_id: flyer.id };
     if (sentBefore >= FLYER_SESSION_MAX_SENDS) return { sent: false, skipped: 'session_limit', flyer_id: flyer.id };
     const resend = sentBefore > 0;
-    const evolution = tenantEvolutionCredentials();
+    const evolution = turnEvolution();
     if (!evolution) return { sent: false, skipped: 'credentials_unavailable', flyer_id: flyer.id };
     const delivery = flyerDelivery(flyer, env('SUPABASE_URL'));
-    const sent = await httpJson('POST', evolution.base + '/message/sendMedia/' + encodeFilter(evolution.instance),
-      { apikey: evolution.key, 'Content-Type': 'application/json' },
+    const sent = await httpJson('POST', evolution.baseUrl + '/message/sendMedia/' + encodeFilter(evolution.instance),
+      { apikey: evolution.apiKey, 'Content-Type': 'application/json' },
       { number: chatId, mediatype: 'image', mimetype: delivery.mimeType, caption: delivery.caption, media: delivery.url, fileName: delivery.fileName });
     const id = sent?.key?.id || sent?.message?.key?.id || sent?.id;
     if (!id) throw new Error('Provider response did not contain message ID');
@@ -3150,9 +3149,9 @@ async function sendFlyerSequence(context, flyerId, event, textDelivery) {
 
 async function sendChannelMessage(context, text, event) {
   if (!turnCommitted || sendAttempted || deliveryConfirmed || turnFinished) throw new Error('TURN_DELIVERY_STATE_INVALID');
-  const evolution = tenantEvolutionCredentials();
+  const evolution = turnEvolution();
   if (!evolution) throw new Error('Tenant Evolution credentials unavailable or mismatched');
-  const { base, key, instance } = evolution;
+  const { baseUrl, apiKey, instance } = evolution;
   const boundary = await supabaseGet('/rest/v1/channel_events?select=id&tenant_slug=eq.' + encodeFilter(tenantSlug)
     + '&channel_type=eq.whatsapp&external_conversation_id=eq.' + encodeFilter(chatId)
     + '&or=(service.eq.conversation_closed,ai_provider.eq.conversation_closed,ai_provider.eq.conversation_reset)'
@@ -3192,8 +3191,8 @@ async function sendChannelMessage(context, text, event) {
     || deliveryAttempt.contract !== 'noria_turn_lifecycle_v1') throw new Error('DELIVERY_DISPATCH_NOT_AUTHORIZED');
   deliveryAttemptId = String(deliveryAttempt.id);
   sendAttempted = true;
-  const sent = await httpJson('POST', base + '/message/sendText/' + encodeFilter(instance),
-    { apikey: key, 'Content-Type': 'application/json' }, { number: chatId, text });
+  const sent = await httpJson('POST', baseUrl + '/message/sendText/' + encodeFilter(instance),
+    { apikey: apiKey, 'Content-Type': 'application/json' }, { number: chatId, text });
   const id = sent?.key?.id || sent?.message?.key?.id || sent?.id;
   if (!id) throw new Error('Provider response did not contain message ID');
   providerAccepted = true;
@@ -3274,13 +3273,12 @@ function sessionHandoffMessage(context = {}) {
 // transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug, helpers, $json,
 // $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage e channel_events.
 async function downloadWhatsAppAudio(item) {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const instance = inputJson.instance || env('EVOLUTION_INSTANCE_' + suffix);
+  const { baseUrl, apiKey, instance } = evolutionFor(tenantSlug);
   try {
     return await helpers.httpRequest({
       method: 'POST',
-      url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '') + '/chat/getBase64FromMediaMessage/' + encodeFilter(instance),
-      headers: { apikey: env('EVOLUTION_API_KEY_' + suffix), 'Content-Type': 'application/json' },
+      url: baseUrl + '/chat/getBase64FromMediaMessage/' + encodeFilter(inputJson.instance || instance),
+      headers: { apikey: apiKey, 'Content-Type': 'application/json' },
       body: { message: { key: { id: item.id || item.external_message_id, remoteJid: chatId, fromMe: false } }, convertToMp4: false },
       json: true, timeout: 15000
     });
@@ -3416,13 +3414,13 @@ const CONTRACT_CUTOVER_PATTERN = /COMMERCIAL_CONTRACT_VERSION_MISMATCH|COMMERCIA
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Fila de turnos da conversa: RPCs do ciclo de vida (claim, commit,
 // finish), estado da fila e as provas de commit e término do turno. Usa turn, inputJson, chatId, tenantSlug, env,
-// tenantEnvSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
+// envSuffix, os estados turnCommitted, turnFinished, sendAttempted, providerAccepted e deliveryConfirmed e o
 // módulo supabase_rest.
 async function queueRpc(name, extra = {}) {
   // Check the paired deployment before claim can mutate the queue. The claim
   // response check remains mandatory for fencing and rollout races.
   if (name === 'claim') {
-    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + tenantEnvSuffix(tenantSlug))) {
+    if (!env('NORIA_INGRESS_FORWARD_TOKEN_' + envSuffix(tenantSlug))) {
       throw new Error('TURN_INGRESS_CONFIG_REQUIRED');
     }
     let readiness;
@@ -3547,9 +3545,7 @@ async function runTurn() {
     || tenantBusinessRules.scheduling_enabled !== (liveSettings.appointment_scheduling?.enabled === true)) {
     throw new Error('NORIA_POLICY_OUTDATED_RETRY');
   }
-  const suffix = tenantEnvSuffix(tenantSlug);
-  if (!env('EVOLUTION_API_URL_' + suffix) || !env('EVOLUTION_API_KEY_' + suffix)
-    || env('EVOLUTION_INSTANCE_' + suffix) !== inputJson.instance) throw new Error('Configure tenant Evolution environment first');
+  if (!turnEvolution()) throw new Error('Configure tenant Evolution environment first');
   if (!turn) turn = await queueRpc('claim');
   if (!turn.claimed) return { ok: true, skipped: true, reason: turn.reason };
   if (turn.contract !== 'noria_turn_lifecycle_v1') throw new Error('TURN_LIFECYCLE_RPC_MISMATCH');

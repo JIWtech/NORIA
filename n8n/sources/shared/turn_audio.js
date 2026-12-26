@@ -3,13 +3,12 @@
 // transcrição pelo Gemini e gravação do resultado no evento. Usa turn, inputJson, chatId, tenantSlug, helpers, $json,
 // $binary, env, settingsFor, setCurrentText e os módulos supabase_rest, http_client, gemini_usage e channel_events.
 async function downloadWhatsAppAudio(item) {
-  const suffix = tenantEnvSuffix(tenantSlug);
-  const instance = inputJson.instance || env('EVOLUTION_INSTANCE_' + suffix);
+  const { baseUrl, apiKey, instance } = evolutionFor(tenantSlug);
   try {
     return await helpers.httpRequest({
       method: 'POST',
-      url: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, '') + '/chat/getBase64FromMediaMessage/' + encodeFilter(instance),
-      headers: { apikey: env('EVOLUTION_API_KEY_' + suffix), 'Content-Type': 'application/json' },
+      url: baseUrl + '/chat/getBase64FromMediaMessage/' + encodeFilter(inputJson.instance || instance),
+      headers: { apikey: apiKey, 'Content-Type': 'application/json' },
       body: { message: { key: { id: item.id || item.external_message_id, remoteJid: chatId, fromMe: false } }, convertToMp4: false },
       json: true, timeout: 15000
     });

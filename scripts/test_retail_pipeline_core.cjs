@@ -121,7 +121,7 @@ function finalizeHarness({ actions = {}, status = 'ok', settings = {}, notified 
       return { value: { reply: replies[Math.min(replyIndex++, replies.length - 1)] }, model: 'gemini-x', usage: {} }; },
     turnQueueState: async () => ({ token: leaseLost ? 'outro' : 'tok', lease_until: new Date(Date.now() + 60000).toISOString() }),
     env: name => ({ SUPABASE_URL: ORIGIN, EVOLUTION_API_URL_LOJA: 'https://evo.test', EVOLUTION_API_KEY_LOJA: 'k', EVOLUTION_INSTANCE_LOJA: 'loja' }[name] || ''),
-    tenantEnvSuffix: slug => slug.toUpperCase(), encodeFilter: value => encodeURIComponent(String(value)),
+    encodeFilter: value => encodeURIComponent(String(value)),
     supabaseGet: async url => {
       if (url.includes('/product_catalog_items?')) return [ITEM, { ...ITEM, id: id(9), tenant_id: 'outro' }];
       if (url.includes('/product_catalog_item_images?')) return [2, 3].map(n => ({ tenant_id: T, item_id: id(1), asset_id: id(n), display_order: n, review_status: 'aprovada', shared_note: null }));
@@ -142,7 +142,7 @@ function finalizeHarness({ actions = {}, status = 'ok', settings = {}, notified 
     },
   };
   const core = loadCore(['retailTenantPath', 'retailLoadItems', 'retailFormatPrice', 'retailAuditReply', 'retailAuditHint', 'retailComposeReply', 'retailPreviousContactHours', 'conversationForModel', 'retailInsertEvent', 'retailCanContinue',
-    'retailEvolution', 'retailSendProductMedia', 'retailPlanProductMedia', 'retailLoadMediaState', 'retailNoticeAlreadyReserved', 'retailSendSpecialistNotice', 'runRetailTurnFinalize', 'salesMediaHttpsLocation'], globals);
+    'envSuffix', 'evolutionFor', 'turnEvolution', 'requireTurnEvolution', 'retailSendProductMedia', 'retailPlanProductMedia', 'retailLoadMediaState', 'retailNoticeAlreadyReserved', 'retailSendSpecialistNotice', 'runRetailTurnFinalize', 'salesMediaHttpsLocation'], globals);
   const pipeline = { contract: 'noria_turn_pipeline_v1', contract_version: '1.0', decision_contract: 'dec_r', decision_provenance: 'prov_r' };
   return { run: () => core.runRetailTurnFinalize({ tenant: { id: T } }, pipeline, [], { raw_payload: {} }, {}), log };
 }
