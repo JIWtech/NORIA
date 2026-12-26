@@ -195,7 +195,7 @@ Gemini real: a primeira passada teve uma mensagem por situação; 18 foram repet
 
 Volta: `git revert` do commit desta rodada. Nada publicado.
 
-**Em produção, 26/12, a pedido do João:** o I&C abre na segunda, 28/12, das 9h às 18h, e fecha em 30/12, 31/12 e 01/01. O horário e o texto da IA mudaram juntos (`clients/ic_saloon/34_fim_de_ano_ate_29_12.sql`; volta no `_rollback.sql`). Falta saber quando o salão reabre: 02/01 (sábado) segue aberto.
+**Em produção, 26/12, a pedido do João:** o I&C abre na segunda, 28/12, das 9h às 18h, fecha de 30/12 a 04/01 e volta na terça, 05/01, como a equipe confirmou. O horário e o texto da IA mudaram juntos (`clients/ic_saloon/34_fim_de_ano_ate_29_12.sql` e `35_volta_05_01.sql`; para desfazer, os `_rollback.sql`, primeiro o 35).
 
 ## O que falta
 
