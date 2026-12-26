@@ -154,8 +154,12 @@ test('SEPARADOR DE DATA NA TIMELINE: dispara apenas na virada de dia', () => {
   assert.equal(grouped[2].dateSeparatorLabel, 'Hoje');
 });
 
-test('TIMESTAMPS: formatMessageTime exibe padrão 13:51 e limpa datas duplicadas', () => {
-  assert.equal(formatMessageTime('2026-10-06T13:51:22.000Z'), '10:51'); // Depende do fuso pt-BR local
+test('TIMESTAMPS: formatMessageTime exibe padrão 13:51 e limpa datas duplicadas', t => {
+  // A função usa o fuso de quem abre o painel; aqui ele é fixo, porque o GitHub roda em UTC.
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'America/Sao_Paulo';
+  assert.equal(formatMessageTime('2026-10-06T13:51:22.000Z'), '10:51');
   assert.equal(formatMessageTime('13:51'), '13:51');
   assert.equal(formatMessageTime('06/10, 13:51'), '13:51');
 });

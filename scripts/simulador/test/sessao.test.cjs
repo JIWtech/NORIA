@@ -29,8 +29,8 @@ test('Evolution fica simulada e o resto vai para o cliente do Gemini', async () 
   const pedidos = [];
   const sessao = criarSessao({ raiz, copia: copia(), geminiHttp: async (method, url) => { pedidos.push(url); return { ok: true }; } });
   assert.equal(sessao.instancia, 'joyeria');
-  const turnoDoMotor = sessao.motor({ remoteJid: 'x@s.whatsapp.net' }, { messages: [{ text: 'oi' }] }, { eventos: [] }, ['retailEvolution']);
-  assert.equal(typeof turnoDoMotor.retailEvolution, 'function');
+  const turnoDoMotor = sessao.motor({ remoteJid: 'x@s.whatsapp.net' }, { messages: [{ text: 'oi' }] }, { eventos: [] }, ['requireTurnEvolution']);
+  assert.equal(typeof turnoDoMotor.requireTurnEvolution, 'function');
   assert.deepEqual(pedidos, []);
 });
 

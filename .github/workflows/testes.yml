@@ -31,7 +31,11 @@ jobs:
 
   motor:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,5 +46,18 @@ jobs:
       - run: npm ci
         working-directory: app
       # Os workflows exportados não vão para o git: os testes que os leem rodam só na máquina de quem publica.
-      - run: node scripts/validate_noria_release.cjs --sem-exports
+      - run: node scripts/validate_noria_release.cjs --sem-exports --parte=${{ matrix.parte }}/4
+
+  vigia-e-simulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
       - run: node --test ops/vigia/test/*.test.cjs scripts/simulador/test/*.test.cjs

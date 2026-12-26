@@ -9,9 +9,17 @@ const { releaseFiles, needsExports } = require('./lib/release_tests.cjs');
 const withExports = !process.argv.includes('--sem-exports');
 if (!withExports) console.log(`SEM EXPORTS: ${needsExports.size} arquivos de teste não rodam aqui; antes de publicar, rode sem a opção.`);
 
+// --parte=1/4: roda uma fatia da lista. O GitHub é mais lento e a lista inteira passava do limite de 5 minutos.
+// Também não vale para publicar: a publicação chama sem opções e roda tudo.
+const partArg = process.argv.find(arg => arg.startsWith('--parte='));
+const [, part, parts] = (partArg ? /^--parte=(\d+)\/(\d+)$/.exec(partArg) || [] : [null, 1, 1]).map(Number);
+if (!(part >= 1 && part <= parts)) throw new Error('RELEASE_PART_INVALID: use --parte=1/4');
+const files = releaseFiles({ exports: withExports }).filter((_, index) => index % parts === part - 1);
+if (partArg) console.log(`PARTE ${part}/${parts}: ${files.length} arquivos de teste.`);
+
 // Os testes com PGlite levam cerca de 15 s cada; o paralelismo acompanha a máquina.
 const concurrency = Math.max(3, Math.floor(os.availableParallelism() / 2));
-const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...releaseFiles({ exports: withExports })], {
+const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...files], {
   cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 300000, maxBuffer: 16e6,
   env: { ...process.env, MAGIA_TEST_MODULES: process.env.MAGIA_TEST_MODULES || path.resolve(__dirname, '../app/node_modules') },
 });
