@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const {asN8n}=require('./lib/n8n_http.cjs');
 const code=fs.readFileSync(path.join(__dirname,'../n8n/code/whatsapp_follow_up_dispatch.js'),'utf8');
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 // Relógio fixo para o código do despachante (que usa new Date()); padrão: 15:00 em Brasília.
@@ -40,7 +41,7 @@ async function run({sales=true,blocked=false,race=false,guardError=false,sendErr
     if(u.hostname==='generativelanguage.googleapis.com'){models++;if(geminiError)throw geminiError;return {candidates:[{finishReason:'STOP',content:{parts:[{text:'{"reply":"Podemos continuar?"}'}]}}]};}
     throw Error('Unexpected '+url);
   };
-  const result=await withClock(now,()=>new AsyncFunction('$env',code).call({helpers:{httpRequest:request}},
+  const result=await withClock(now,()=>new AsyncFunction('$env',code).call({helpers:{httpRequest:asN8n(request)}},
     {SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'fake',GEMINI_API_KEY:'fake',
       EVOLUTION_API_URL_CLIENT:'https://evo.test',EVOLUTION_API_KEY_CLIENT:'fake',EVOLUTION_INSTANCE_CLIENT:'client'}));
   return {result,calls,finishes,patches,checks,sends,models};

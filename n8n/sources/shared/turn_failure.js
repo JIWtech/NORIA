@@ -44,18 +44,3 @@ async function failClaimedTurn(failArgs, deliveryRejected, failure) {
     return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
   }
 }
-
-// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
-// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
-function supabaseRaisedToken(error) {
-  const candidates = [error?.response?.data, error?.response?.body, error?.error,
-    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
-  for (let data of candidates) {
-    if (typeof data === 'string' && data.length <= 16384) {
-      try { data = JSON.parse(data); } catch { continue; }
-    }
-    const message = data && typeof data === 'object' ? data.message : null;
-    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
-  }
-  return '';
-}

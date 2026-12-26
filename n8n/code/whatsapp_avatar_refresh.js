@@ -34,6 +34,37 @@ function httpsUrl(value) {
   if (!text || text.length > 4096 || /[\s\u0000-\u001F\u007F]/.test(text)) return null;
   return /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:[/?#]|$)/i.test(text) ? text : null;
 }
+// >>> shared_http_exchange
+// Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
+// corpo; por isso a resposta é pedida inteira e o erro é montado aqui, com o que o serviço respondeu. Projetado pelo build;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+async function httpExchange(httpHelpers, options) {
+  const response = await httpHelpers.httpRequest({ ...options, returnFullResponse: true, ignoreHttpStatusErrors: true });
+  const complete = response && typeof response === 'object' && Number.isInteger(response.statusCode) && 'body' in response;
+  if (!complete) return response;
+  if (response.statusCode < 400) return response.body;
+  const error = new Error('Request failed with status code ' + response.statusCode);
+  error.statusCode = response.statusCode;
+  error.response = { status: response.statusCode, headers: response.headers || {}, data: response.body };
+  error.message = supabaseRaisedToken(error) || error.message;
+  throw error;
+}
+
+// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
+// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
+function supabaseRaisedToken(error) {
+  const candidates = [error?.response?.data, error?.response?.body, error?.error,
+    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
+  for (let data of candidates) {
+    if (typeof data === 'string' && data.length <= 16384) {
+      try { data = JSON.parse(data); } catch { continue; }
+    }
+    const message = data && typeof data === 'object' ? data.message : null;
+    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
+  }
+  return '';
+}
+// <<< shared_http_exchange
 const PICTURE_FIELDS = ['profilePictureUrl', 'profilePicUrl', 'profile_picture_url'];
 // Interpreta a resposta da Evolution: foto, "sem foto" confirmado, ou desconhecido (não grava nada).
 function readPicture(response) {
@@ -69,7 +100,7 @@ const iso = ms => new Date(ms).toISOString();
 const timeLeft = () => LIMITS.maxRunMs - (Date.now() - startedAt);
 
 async function supabase(method, pathname, body) {
-  return helpers.httpRequest({
+  return httpExchange(helpers, {
     method, url: supabaseUrl + pathname, headers, json: true, timeout: 10_000,
     ...(body === undefined ? {} : { body }),
   });
@@ -118,7 +149,7 @@ for (const tenant of active) {
 // 3. Rodízio entre tenants: um contato de cada por vez, até o orçamento de chamadas ou de tempo acabar.
 async function fetchPicture(tenant, handle) {
   const { url, key, instance } = tenant.evolution;
-  return helpers.httpRequest({
+  return httpExchange(helpers, {
     method: 'POST', url: `${url}/chat/fetchProfilePictureUrl/${encode(instance)}`,
     headers: { apikey: key, 'Content-Type': 'application/json' }, body: { number: handle },
     json: true, timeout: LIMITS.requestTimeoutMs,
@@ -153,7 +184,7 @@ while (progressed) {
     try {
       result = readPicture(await fetchPicture(queue.tenant, contact.external_handle));
     } catch (error) {
-      const status = Number(error?.httpCode || error?.statusCode || error?.response?.status || 0);
+      const status = Number(error?.statusCode || 0);
       // 404 da Evolution = número sem foto acessível; demais erros são transitórios e não tocam o cadastro.
       result = status === 404 ? { kind: 'none' } : { kind: 'error' };
     }

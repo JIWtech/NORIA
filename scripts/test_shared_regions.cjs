@@ -59,8 +59,11 @@ const names = file => regions(read(file)).map(region => region.name).sort();
 
 test('cada módulo dos nós do roteador está nas fontes que o usam, sem outra cópia', () => {
   const files = [...projectedSources('n8n/sources'), ...projectedSources('n8n/code')];
+  // Os motores (e o motor gerado) têm a própria lista, conferida abaixo.
+  const engines = [CORE, SALON, 'n8n/code/whatsapp_conversation_core.generated.js'];
   for (const [name, consumers] of Object.entries(ROUTER_NODE_SHARED_MODULES)) {
-    assert.deepEqual(files.filter(file => names(file).includes(name)).sort(), [...consumers].sort(), name);
+    const outside = files.filter(file => names(file).includes(name) && !(ENGINE_SHARED_MODULES.includes(name) && engines.includes(file)));
+    assert.deepEqual(outside.sort(), [...consumers].sort(), name);
     // Uma função do módulo declarada fora da região é cópia: some do build e envelhece.
     const declared = [...canonical(name).matchAll(/^(?:async )?function (\w+)/gm)].map(match => match[1]);
     for (const file of consumers) for (const fn of declared) {

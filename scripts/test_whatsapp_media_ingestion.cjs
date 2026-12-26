@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n, HttpFailure } = require('./lib/n8n_http.cjs');
 
 const root = path.resolve(__dirname, '..');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -52,17 +53,18 @@ function inbound(kind, overrides = {}) {
   };
 }
 
-async function prepare(input, { bytes, mime, downloadError = null, binaryResult } = {}) {
+async function prepare(input, { bytes, mime, downloadError = null, binaryResult, failures = [] } = {}) {
   const calls = [];
   const prepared = [];
   const fn = new AsyncFunction('$json', '$env', '$binary', prepareCode);
   const result = await fn.call({
     helpers: {
-      async httpRequest(request) {
+      httpRequest: asN8n(async request => {
         calls.push(request);
+        if (failures.length) return new HttpFailure(failures.shift());
         if (downloadError) throw new Error(downloadError);
         return { mimetype: mime || 'image/jpeg', base64: (bytes || JPEG).toString('base64') };
-      },
+      }),
       async prepareBinaryData(data, fileName, mimeType) {
         prepared.push({ data: Buffer.from(data), fileName, mimeType });
         return binaryResult || { id: 'native-n8n-binary', fileName, mimeType };
@@ -194,6 +196,43 @@ test('pipeline 10: Evolution download failure becomes unavailable without a bina
   const { result } = await prepare(inbound('image'), { downloadError: 'timeout' });
   assert.equal(result.json.media_ingestion.media.status, 'download_failed');
   assert.equal(result.binary, undefined);
+});
+
+// A Evolution manda o tamanho como inteiro de 64 bits partido ({ low, high }). Só a preparação entendia: em 10 dias de
+// dezembro/2026, as ~3.600 mídias recebidas ficaram com source_media.file_length 0.
+test('recebida, enviada pelo celular ou em preparação: a mídia é descrita do mesmo jeito, com o tamanho real', async () => {
+  const size = { low: 5000, high: 0, unsigned: true };
+  const message = { imageMessage: { mimetype: 'Image/JPEG; q=1', caption: 'Olha', fileLength: size, width: 800, height: 600 } };
+  const input = inbound('image', { core_quiet_ms: 0, core_fragment_ms: 0, messageText: 'Olha', contentType: 'image', raw_payload: { data: { message } } });
+  const run = async file => {
+    const saved = [];
+    const code = fs.readFileSync(path.join(root, file), 'utf8');
+    await new AsyncFunction('$json', '$env', code).call({ helpers: { httpRequest: async ({ method, url, body }) => {
+      if (url.includes('/tenants?')) return [{ id: 'tenant-1' }];
+      if (url.endsWith('/channel_events')) { saved.push(body.raw_payload); return [{ id: 'event-1' }]; }
+      if (url.endsWith('/magia_enqueue_turn')) { saved.push(body.p_message.raw); return { event_id: 'event-1' }; }
+      return [];
+    } } }, input, env());
+    return saved[0];
+  };
+  const received = await run('n8n/code/whatsapp_enqueue_core.js');
+  const manual = await run('n8n/code/whatsapp_capture_manual_reply.js');
+  assert.deepEqual(received.source_media, { kind: 'image', mime_type: 'image/jpeg', caption: 'Olha', file_name: '', file_length: 5000, duration: 0, width: 800, height: 600 });
+  assert.deepEqual(manual.source_media, received.source_media);
+  assert.deepEqual(manual.media, received.media);
+  assert.equal(received.audio_metadata, undefined);
+  const { media } = (await prepare(input)).result.json.media_ingestion;
+  for (const field of ['kind', 'category', 'source', 'caption', 'fileName', 'mimeType', 'duration', 'width', 'height']) assert.deepEqual(media[field], received.media[field], field);
+  assert.equal(received.media.size, 5000);
+});
+
+test('download recusado pela Evolution: 5xx tenta de novo uma vez; 401 não insiste e registra credencial', async () => {
+  const recovered = await prepare(inbound('image'), { bytes: JPEG, mime: 'image/jpeg', failures: [503] });
+  assert.equal(recovered.calls.length, 2);
+  assert.equal(recovered.result.json.media_ingestion.should_upload, true);
+  const denied = await prepare(inbound('image'), { failures: [401] });
+  assert.equal(denied.calls.length, 1);
+  assert.equal(denied.result.json.media_ingestion.media.error, 'evolution_auth_failed');
 });
 
 test('pipeline 11: invalid Base64 never becomes a Storage upload', async () => {

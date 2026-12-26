@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ex = require('./homolog/genesis_executor.cjs');
+const { HttpFailure } = require('./lib/n8n_http.cjs');
 
 const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, 'homolog/fixtures/genesis_scenarios.json'), 'utf8'));
 const raised = message => { const error = new Error('Request failed with status code 400'); error.response = { data: { message } }; return error; };
@@ -24,6 +25,19 @@ test('origem da resposta manual ainda não atestada: o turno espera (retry), sem
   const world = await run({ rpcOverrides: { magia_turn_suppression_status: () => { throw raised('TURN_CONTROL_ORIGIN_REQUIRED'); } } });
   assert.deepEqual(world.log.failures.map(f => [f.error, f.retryable]), [['TURN_CONTROL_ORIGIN_REQUIRED', true]]);
   assert.equal(world.log.simulated_sends.length, 0);
+});
+
+// No n8n o erro do helper chega sem corpo. De 15 a 21/12/2026, 7 conversas da Arte Bronze travaram em revisão por isso: o
+// motor pedia a resposta sem os detalhes e nunca via o TURN_CONTROL_ORIGIN_REQUIRED que mandaria esperar.
+test('erro do banco como o n8n entrega: o motor lê o motivo e o turno espera', async () => {
+  const world = await run({ rpcOverrides: { magia_turn_suppression_status: () => new HttpFailure(400, { code: 'P0001', message: 'TURN_CONTROL_ORIGIN_REQUIRED' }) } });
+  assert.deepEqual(world.log.failures.map(f => [f.error, f.retryable]), [['TURN_CONTROL_ORIGIN_REQUIRED', true]]);
+  assert.equal(world.log.simulated_sends.length, 0);
+});
+
+test('outro erro do banco como o n8n entrega continua em revisão, com o motivo registrado', async () => {
+  const world = await run({ rpcOverrides: { magia_turn_suppression_status: () => new HttpFailure(400, { code: 'P0001', message: 'SOME_CONTRACT_BROKEN' }) } });
+  assert.deepEqual(world.log.failures.map(f => [f.error, f.retryable]), [['SUPABASE_RAISED:SOME_CONTRACT_BROKEN', false]]);
 });
 
 test('outro erro levantado pelo banco continua permanente, mas registrado pelo token e não pela mensagem HTTP', async () => {

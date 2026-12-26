@@ -23,7 +23,8 @@ function httpClient({ tenantSlug, variables }) {
     releaseGeminiConcurrencySlot: async () => {}, recordGeminiSuccess() {}, recordGeminiUsage() {},
     recordGeminiCircuitFailure() {}, httpSafeDiagnostic: error => ({ category: 'other', message: String(error) }), supabaseRaisedToken: () => '',
   };
-  const api = new Function(...Object.keys(deps), read('n8n/sources/shared/http_client.js') + '\nreturn { httpJson };')(...Object.values(deps));
+  const source = read('n8n/sources/shared/http_exchange.js') + '\n' + read('n8n/sources/shared/http_client.js');
+  const api = new Function(...Object.keys(deps), source + '\nreturn { httpJson };')(...Object.values(deps));
   return { ...api, requests };
 }
 const keySent = async options => {

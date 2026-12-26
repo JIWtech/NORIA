@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n } = require('./lib/n8n_http.cjs');
 const root = path.join(__dirname, '..');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const code = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_select_core.js'), 'utf8');
@@ -16,12 +17,12 @@ const settingsRow = { mode: 'conversation_core_v1', capability: 'sales_v1', excl
 
 function helpers(responses) {
   const calls = [];
-  return { calls, helpers: { httpRequest: async request => {
+  return { calls, helpers: { httpRequest: asN8n(async request => {
     calls.push(request);
     const next = responses.shift();
     if (next instanceof Error) throw next;
     return typeof next === 'function' ? next(request) : next;
-  } } };
+  }) } };
 }
 const timeout = () => Object.assign(new Error('timeout of 5000ms exceeded'), { code: 'ECONNABORTED' });
 

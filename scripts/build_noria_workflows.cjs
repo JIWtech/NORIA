@@ -660,7 +660,7 @@ const RETAIL_EXT_WORKFLOW_FILE = 'NORIA-EXT-JOYERIA-Decisao-Comercial.json';
 // 4b. NORIA UTIL | WhatsApp | Fotos de Perfil: worker multi-tenant que renova as fotos fora do caminho da mensagem.
 // Substitui o utilitário legado (só Gênesis, manual) no mesmo ID. A estrutura é montada aqui, não herdada do export.
 const AVATAR_REFRESH_MINUTES = 30;
-const avatarRefreshCode = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_avatar_refresh.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const avatarRefreshCode = routerNodeCode('n8n/code/whatsapp_avatar_refresh.js');
 new AsyncFunction('$json', '$env', avatarRefreshCode);
 {
   const workflow = loadWorkflow('avatarRefresh');

@@ -28,6 +28,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { HttpFailure } = require('../lib/n8n_http.cjs');
 
 // HOMOLOG_SOURCE_ROOT lets the same executor run against another snapshot of the sources (before/after comparison).
 const root = process.env.HOMOLOG_SOURCE_ROOT ? path.resolve(process.env.HOMOLOG_SOURCE_ROOT) : path.resolve(__dirname, '../..');
@@ -489,7 +490,15 @@ async function geminiRequest(world, url, body) {
 }
 
 function makeHttpRequest(world) {
+  const route = makeHttpRoute(world);
   return async function homologHttpRequest(options = {}) {
+    const response = await route(options);
+    return response instanceof HttpFailure ? response.deliver(options) : response;
+  };
+}
+
+function makeHttpRoute(world) {
+  return async function homologHttpRoute(options = {}) {
     const url = new URL(String(options.url || ''));
     const method = String(options.method || 'GET').toUpperCase();
     const body = options.body === undefined ? null : options.body;
@@ -786,4 +795,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 2; });
-module.exports = { homologationReadiness, routerContractVersion, ROUTER_NODE, CORE_WORKFLOW_FILE, runNode, createWorld, makeHttpRequest, assertDeclarations, observed, runCustomerTurn, runScenario, sourceRootFor, cannedPrimaryBody, loadSettings, REQUIRED_DECLARATIONS, RPC, TENANT_ID, CHAT_ID, CORE_FILE, EXT_FILE, IDENTITY_FILE, GENESIS_CONTRACT_VERSION };
+module.exports = { homologationReadiness, routerContractVersion, ROUTER_NODE, CORE_WORKFLOW_FILE, runNode, createWorld, makeHttpRequest,assertDeclarations, observed, runCustomerTurn, runScenario, sourceRootFor, cannedPrimaryBody, loadSettings, REQUIRED_DECLARATIONS, RPC, TENANT_ID, CHAT_ID, CORE_FILE, EXT_FILE, IDENTITY_FILE, GENESIS_CONTRACT_VERSION };

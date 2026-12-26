@@ -731,7 +731,7 @@ test('4. audio stored + transcription: audio persisted in Storage and transcribe
         channel_type: 'whatsapp',
         content_type: 'audio',
         core_revision: 'conversation_core_v1',
-        audio_metadata: { seconds: 5, bytes: 5000 }
+        source_media: { kind: 'audio', duration: 5, file_length: 5000 }
       }
     },
     mediaFixtures: {

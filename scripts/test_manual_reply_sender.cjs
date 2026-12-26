@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n } = require('./lib/n8n_http.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const entrada = JSON.parse(fs.readFileSync(path.join(process.env.NORIA_WORKFLOWS_DIR || path.join(__dirname, '../n8n/workflows'), 'NORIA-CORE-Roteador-WhatsApp-Comandos-e-Follow-ups--3N5oN6sxtir9lFrA.json'), 'utf8'));
 const routers = [
@@ -44,7 +45,7 @@ async function send(router, command, { channel = 'whatsapp', recordErrors = [] }
     channel_type: channel, external_conversation_id: '5521999990000@s.whatsapp.net', message_text: 'Oi, aqui é da equipe', contact_name: 'Cliente' } } };
   const env = { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'fake', SUPABASE_SERVICE_ROLE_KEY: 'fake', EVOLUTION_API_URL_SALON: 'https://evo.test',
     EVOLUTION_API_KEY_SALON: 'fake', EVOLUTION_INSTANCE_SALON: 'salon', TELEGRAM_BOT_TOKEN_SALON: 'tg' };
-  const result = (await router.call({ helpers: { httpRequest } }, input, env, {})).json;
+  const result = (await router.call({ helpers: { httpRequest: asN8n(httpRequest) } }, input, env, {})).json;
   return { result, recorded, inserted, sends, attempts };
 }
 

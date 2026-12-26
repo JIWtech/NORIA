@@ -82,7 +82,7 @@ async function run({ texts=['Oi','Quero agendar','Bronze Classico','29/09/2099 a
         assert.equal(u.searchParams.get('tenant_id'),'eq.t-clinic');
         assert.equal(u.searchParams.get('external_conversation_id'),'eq.5511111111111@s.whatsapp.net');
         return [{id,external_message_id:audioFailure==='scope'?'another':id.replace('e','m'),raw_payload:{content_type:'audio',
-          audio_metadata:{seconds:audioFailure==='long'?121:10},...(audioCache?{audio_processing:audioCache}:{})}}];
+          source_media:{kind:'audio',duration:audioFailure==='long'?121:10},...(audioCache?{audio_processing:audioCache}:{})}}];
       }
       if(method==='PATCH'&&body.raw_payload?.audio_processing) {
         if(audioFailure==='persist')throw Error('DB failed');

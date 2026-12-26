@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n } = require('./lib/n8n_http.cjs');
 
 const code = fs.readFileSync(path.join(__dirname, '../n8n/code/whatsapp_appointment_messages_dispatch.js'), 'utf8');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -72,7 +73,7 @@ async function run({ jobs = [job()], check = { ok: true }, env = ENV, sendError 
     }
     throw new Error('Unexpected ' + method + ' ' + url);
   };
-  const result = await new AsyncFunction('$env', code).call({ helpers: { httpRequest: request } }, env);
+  const result = await new AsyncFunction('$env', code).call({ helpers: { httpRequest: asN8n(request) } }, env);
   return { result: result.map(item => item.json), calls, finishes, releases, sends, events, checks, prompts, reserves, geminiReleases, retries };
 }
 const geminiInput = prompt => JSON.parse(prompt.body.contents[0].parts[0].text);

@@ -162,6 +162,9 @@ test('o dono entende por que a ação foi recusada, sem ver a mensagem crua do s
   assert.match(message('Pedido alterado por outro operador. Atualize o quadro.'), /Outra pessoa/);
   assert.match(message('Entrega nao comprovada. Verifique no WhatsApp antes de tentar novamente.'), /WhatsApp/);
   assert.match(message('Envio em andamento ou entrega incerta. Verifique no WhatsApp antes de tentar novamente.'), /WhatsApp/);
+  // Recusas da função do banco (slot_proposal_v1), que chegam ao painel só com o código.
+  assert.match(message('SLOT_PROPOSAL_CHANGED'), /Outra pessoa/);
+  assert.match(message('SLOT_PROPOSAL_DELIVERY_UNCERTAIN'), /Conferir proposta/);
   assert.match(message('O horario deste pedido ja passou'), /já passou/);
   assert.match(message('Este pedido nao esta mais aguardando confirmacao'), /já foi resolvido/);
   assert.equal(message('TypeError: fetch failed https://x.test?key=segredo'), fallback);

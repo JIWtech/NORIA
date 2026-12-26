@@ -16,6 +16,45 @@ function unwrapWhatsappMessage(raw) {
 }
 // <<< shared_message_envelope
 
+// >>> shared_http_exchange
+// Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
+// corpo; por isso a resposta é pedida inteira e o erro é montado aqui, com o que o serviço respondeu. Projetado pelo build;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+async function httpExchange(httpHelpers, options) {
+  const response = await httpHelpers.httpRequest({ ...options, returnFullResponse: true, ignoreHttpStatusErrors: true });
+  const complete = response && typeof response === 'object' && Number.isInteger(response.statusCode) && 'body' in response;
+  if (!complete) return response;
+  if (response.statusCode < 400) return response.body;
+  const error = new Error('Request failed with status code ' + response.statusCode);
+  error.statusCode = response.statusCode;
+  error.response = { status: response.statusCode, headers: response.headers || {}, data: response.body };
+  error.message = supabaseRaisedToken(error) || error.message;
+  throw error;
+}
+
+// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
+// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
+function supabaseRaisedToken(error) {
+  const candidates = [error?.response?.data, error?.response?.body, error?.error,
+    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
+  for (let data of candidates) {
+    if (typeof data === 'string' && data.length <= 16384) {
+      try { data = JSON.parse(data); } catch { continue; }
+    }
+    const message = data && typeof data === 'object' ? data.message : null;
+    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
+  }
+  return '';
+}
+// <<< shared_http_exchange
+
+// >>> shared_message_media
+// Descrição da mídia de uma mensagem do WhatsApp já sem invólucros: source_media (como veio) e o descritor de
+// raw_payload.media. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const WHATSAPP_MEDIA_TYPES = [['image', 'imageMessage', 'image/jpeg'], ['audio', 'audioMessage', 'audio/ogg'], ['video', 'videoMessage', 'video/mp4'],
+  ['document', 'documentMessage', 'application/octet-stream'], ['sticker', 'stickerMessage', 'image/webp']];
+// O tamanho pode vir como inteiro de 64 bits partido em { low, high }.
 function mediaNumber(value) {
   if (Number.isFinite(Number(value))) return Math.max(0, Number(value));
   if (value && typeof value === 'object' && Number.isFinite(Number(value.low))) {
@@ -23,6 +62,29 @@ function mediaNumber(value) {
   }
   return 0;
 }
+// knownKind: tipo já reconhecido na entrada, para a mensagem que chega sem o conteúdo da mídia.
+function whatsappSourceMedia(message, knownKind = '') {
+  const [kind, key, defaultMime] = WHATSAPP_MEDIA_TYPES.find(([, name]) => message[name] && typeof message[name] === 'object')
+    || WHATSAPP_MEDIA_TYPES.find(([name]) => name === knownKind) || [];
+  if (!kind) return null;
+  const raw = message[key] || {};
+  return {
+    kind,
+    mime_type: String(raw.mimetype || raw.mimeType || defaultMime).split(';')[0].trim().toLowerCase(),
+    caption: String(raw.caption || ''),
+    file_name: String(raw.fileName || raw.file_name || ''),
+    file_length: mediaNumber(raw.fileLength ?? raw.file_length),
+    duration: mediaNumber(raw.seconds ?? raw.duration),
+    width: mediaNumber(raw.width),
+    height: mediaNumber(raw.height),
+    ...(kind === 'sticker' ? { is_animated: Boolean(raw.isAnimated) } : {}),
+  };
+}
+function mediaDescriptor(source) {
+  return { kind: source.kind, category: source.kind, source: 'whatsapp', caption: source.caption, fileName: source.file_name, mimeType: source.mime_type,
+    size: source.file_length, duration: source.duration, width: source.width || null, height: source.height || null };
+}
+// <<< shared_message_media
 
 // >>> shared_media_ingestion_error
 // Erro de mídia gravado no evento: curto, em uma linha e sem URL.
@@ -72,36 +134,10 @@ function magicFor(mimeType, bytes) {
   return magic;
 }
 
-function sourceDescriptor(input) {
-  const message = unwrapWhatsappMessage(input.raw_payload);
-  const fallback = input?.source_media || {};
-  const entries = [
-    ['image', message.imageMessage], ['audio', message.audioMessage], ['video', message.videoMessage],
-    ['document', message.documentMessage], ['sticker', message.stickerMessage],
-  ];
-  const found = entries.find(([, value]) => value && typeof value === 'object');
-  const kind = found?.[0] || String(fallback.kind || '').toLowerCase();
-  if (!kind) return null;
-  const raw = found?.[1] || {};
-  const defaults = { image: 'image/jpeg', audio: 'audio/ogg', video: 'video/mp4', document: 'application/octet-stream', sticker: 'image/webp' };
-  const mimeType = String(fallback.mime_type || raw.mimetype || raw.mimeType || defaults[kind] || '').split(';')[0].trim().toLowerCase();
-  return {
-    kind,
-    category: kind,
-    source: 'whatsapp',
-    caption: String(fallback.caption || raw.caption || ''),
-    fileName: String(fallback.file_name || raw.fileName || raw.file_name || ''),
-    mimeType,
-    size: mediaNumber(fallback.file_length || raw.fileLength || raw.file_length),
-    duration: mediaNumber(fallback.duration || raw.seconds || raw.duration),
-    width: mediaNumber(fallback.width || raw.width),
-    height: mediaNumber(fallback.height || raw.height),
-  };
-}
-
 const input = $json;
 const queued = input.queued || {};
-const descriptor = sourceDescriptor(input);
+const sourceMedia = whatsappSourceMedia(unwrapWhatsappMessage(input.raw_payload));
+const descriptor = sourceMedia && mediaDescriptor(sourceMedia);
 const eventId = String(queued.event_id || '').trim();
 const messageId = String(input.messageId || '').trim();
 const limit = 10 * 1024 * 1024;
@@ -131,7 +167,7 @@ if (!allowedMime(descriptor.kind, descriptor.mimeType)) return failed('unsupport
 if (descriptor.size > limit) return failed('too_large', 'media_too_large');
 
 function downloadFailure(error) {
-  const status = Number(error?.statusCode || error?.status || error?.response?.status || 0);
+  const status = Number(error?.statusCode || 0);
   if (status === 401 || status === 403) return 'evolution_auth_failed';
   if ([408, 425, 429, 500, 502, 503, 504].includes(status) || /timeout|timed out|econnreset|socket|temporar|rate.?limit/i.test(String(error?.message || error || ''))) return 'evolution_download_transient';
   return 'evolution_download_failed';
@@ -149,7 +185,7 @@ try {
     json: true, timeout: 30000,
   };
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    try { downloaded = await this.helpers.httpRequest(request); break; }
+    try { downloaded = await httpExchange(this.helpers, request); break; }
     catch (error) {
       downloadError = error;
       if (attempt === 2 || downloadFailure(error) !== 'evolution_download_transient') break;

@@ -75,8 +75,8 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
       continue;
     }
     if (row.raw_payload?.content_type !== 'audio' && !row.raw_payload?.source_media?.kind) throw new Error('audio_metadata_missing');
-    if (Number(row.raw_payload?.audio_metadata?.seconds || row.raw_payload?.source_media?.duration) > 120) throw new Error('audio_too_long');
-    if (Number(row.raw_payload?.audio_metadata?.bytes || row.raw_payload?.source_media?.file_length) > 5 * 1024 * 1024) throw new Error('audio_too_large');
+    if (Number(row.raw_payload?.source_media?.duration) > 120) throw new Error('audio_too_long');
+    if (Number(row.raw_payload?.source_media?.file_length) > 5 * 1024 * 1024) throw new Error('audio_too_large');
     const gate = usageGate(context);
     if (!gate.allowed) throw new Error('audio_' + sessionUsageDiagnostic(gate).reason);
     const model = String(settingsFor(context).ai_model || '');
@@ -93,12 +93,6 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
     if (Buffer.from(base64, 'base64').length > 5 * 1024 * 1024) throw new Error('audio_too_large');
     // Storage ownership belongs to the ingestion nodes. Audio processing never
     // uploads or rewrites its descriptor, so it cannot regress a stored file.
-    if (cached?.version === 'whatsapp_audio_v1' && cached.status === 'transcribed'
-      && typeof cached.text === 'string' && cached.text.trim() && cached.text.length <= 6000) {
-      turn.audio_transcriptions[item.event_id] = cached;
-      item.text = cached.text;
-      continue;
-    }
     // Reserve usage before the request, including failed/uncertain calls. Audio bytes remain only in private Storage.
     let body;
     try {

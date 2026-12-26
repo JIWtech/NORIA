@@ -1,6 +1,7 @@
-// Acesso HTTP dos disparadores agendados: chamada genérica e atalhos do Supabase. Usa o env e o this do nó.
+// Acesso HTTP dos disparadores agendados: chamada genérica e atalhos do Supabase. Usa o env e o this do nó e o
+// módulo http_exchange.
 async function request(method, url, headers = {}, body = undefined) {
-  return this.helpers.httpRequest({ method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
+  return httpExchange(this.helpers, { method, url, headers, ...(body === undefined ? {} : { body }), json: true, timeout: 30000 });
 }
 
 const supabaseUrl = env('SUPABASE_URL').replace(/\/$/, '');

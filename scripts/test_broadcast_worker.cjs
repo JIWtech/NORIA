@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { asN8n, HttpFailure } = require('./lib/n8n_http.cjs');
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const code = fs.readFileSync('n8n/code/broadcast_campaign_worker.js', 'utf8');
@@ -18,7 +19,8 @@ function withClock(iso, fn) {
 }
 
 async function execute({ channels = CHANNELS, instance = 'nubia-oficial', protection = { min_interval_seconds: 2460, max_interval_seconds: 3300, max_consecutive_failures: 5 },
-  now = '2026-11-12T18:00:00Z', settings = {}, timezone = 'America/Sao_Paulo', settingsFail = false, deferRows = 1 } = {}) {
+  now = '2026-11-12T18:00:00Z', settings = {}, timezone = 'America/Sao_Paulo', settingsFail = false, deferRows = 1,
+  delivery = { statusCode: 201, body: { key: { id: 'MSG1' } } }, reviews = [], gemini = null } = {}) {
   const calls = [];
   const campaign = { id: 'c1', tenant_id: 't1', tenant_slug: 'nubia', channel_type: 'whatsapp', name: 'Teste', message_text: 'Oi {nome}!' };
   const recipient = { id: 'r1', tenant_id: 't1', external_conversation_id: '5511999990000@s.whatsapp.net', contact_name: 'Ana', idempotency_key: 'k1' };
@@ -28,7 +30,8 @@ async function execute({ channels = CHANNELS, instance = 'nubia-oficial', protec
     if (url.includes('/rest/v1/rpc/')) {
       const name = url.split('/rpc/')[1];
       const table = {
-        broadcast_claim_opt_out_reviews: [],
+        broadcast_claim_opt_out_reviews: reviews,
+        magia_gemini_reserve: { allowed: true, lease_id: 'g1' },
         broadcast_claim_due_campaigns: [campaign],
         broadcast_recover_stale_leases: null,
         broadcast_protection_settings: protection,
@@ -47,12 +50,14 @@ async function execute({ channels = CHANNELS, instance = 'nubia-oficial', protec
     }
     if (url.includes('/rest/v1/broadcast_campaigns') && options.method === 'PATCH') return Array.from({ length: deferRows }, () => ({ id: 'c1' }));
     if (url.includes('/rest/v1/channels')) return channels;
-    if (url.includes('evo.test')) return { statusCode: 201, body: { key: { id: 'MSG1' } } };
+    if (url.includes('evo.test')) return delivery;
+    if (url.includes('generativelanguage')) return gemini;
     return null;
   };
   const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k', EVOLUTION_API_URL_NUBIA: 'https://evo.test', EVOLUTION_API_KEY_NUBIA: 'x',
-    EVOLUTION_INSTANCE_NUBIA: instance, BROADCAST_WORKER_BUDGET_SECONDS: '1' };
-  const out = (await withClock(now, () => run.call({ helpers: { httpRequest } }, {}, env))).map(item => item.json);
+    EVOLUTION_INSTANCE_NUBIA: instance, BROADCAST_WORKER_BUDGET_SECONDS: '1', GEMINI_API_KEY: 'fake',
+    GEMINI_RATE_SCOPE: 'noria', GEMINI_MAX_RPM: '10', GEMINI_MAX_TPM: '100000', GEMINI_MAX_RPD: '1000' };
+  const out = (await withClock(now, () => run.call({ helpers: { httpRequest: asN8n(httpRequest) } }, {}, env))).map(item => item.json);
   return { out, calls, report: out.find(item => item.campaign_id === 'c1') };
 }
 const rpcCalls = (calls, name) => calls.filter(call => call.url.endsWith('/rpc/' + name));
@@ -116,6 +121,24 @@ test('sem ler a configuração ou sem gravar o adiamento, nada é enviado e a ca
     assert.ok(report.error, JSON.stringify(report));
     assert.equal(rpcCalls(calls, 'broadcast_release_campaign')[0].body.p_pause_reason, null);
   }
+});
+
+test('a recusa do provedor é classificada pelo status e pelo corpo da resposta', async () => {
+  const result = async delivery => {
+    const { calls } = await execute({ delivery });
+    const recorded = rpcCalls(calls, 'broadcast_record_result')[0]?.body, requeued = rpcCalls(calls, 'broadcast_requeue_recipient_paced')[0]?.body;
+    return recorded ? [recorded.p_status, recorded.p_error] : ['requeue', requeued?.p_reason];
+  };
+  assert.deepEqual(await result(new HttpFailure(400, { response: { message: [{ exists: false }] } })), ['failed', 'number_not_on_whatsapp']);
+  assert.equal((await result(new HttpFailure(401, {})))[0], 'requeue');
+  assert.equal((await result(new HttpFailure(503, {})))[0], 'unknown');
+  assert.equal((await result({ statusCode: 201, headers: {}, body: {} }))[0], 'unknown');
+});
+
+test('limite do Gemini na leitura de quem pediu para sair é registrado como limite, não como queda de rede', async () => {
+  const { calls } = await execute({ settings: { ai_model: 'gemini-2.5-flash' }, gemini: new HttpFailure(429, { error: { status: 'RESOURCE_EXHAUSTED' } }),
+    reviews: [{ event_id: 'e1', tenant_id: 't1', tenant_slug: 'nubia', channel_type: 'whatsapp', broadcast_message: 'Oi', message_text: 'não quero' }] });
+  assert.equal(rpcCalls(calls, 'magia_gemini_release')[0].body.p_outcome, 'rate_limit');
 });
 
 test('instância que não pertence ao tenant pausa a campanha sem enviar', async () => {

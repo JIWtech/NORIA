@@ -80,7 +80,6 @@ function isBusinessOrTenantName(candidate, slug = '', inst = '') {
 function usefulName(value, phone = '', context = {}) {
   const name = String(value || '').trim();
   if (!name) return false;
-  const normalized = name.toLowerCase();
   if (/^(?:unknown|undefined|null|n\/a|na)$/i.test(name)) return false;
   if (/^\+?\d+(?:@(s\.whatsapp\.net|c\.us))?$/i.test(name) || /@(s\.whatsapp\.net|c\.us|g\.us|lid|broadcast)$/i.test(name)) return false;
   if (/^[\s._\-–—]+$/u.test(name)) return false;

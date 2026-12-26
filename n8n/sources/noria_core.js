@@ -221,21 +221,6 @@ async function failClaimedTurn(failArgs, deliveryRejected, failure) {
     return supabasePost('/rest/v1/rpc/magia_fail_turn', failArgs);
   }
 }
-
-// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
-// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
-function supabaseRaisedToken(error) {
-  const candidates = [error?.response?.data, error?.response?.body, error?.error,
-    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
-  for (let data of candidates) {
-    if (typeof data === 'string' && data.length <= 16384) {
-      try { data = JSON.parse(data); } catch { continue; }
-    }
-    const message = data && typeof data === 'object' ? data.message : null;
-    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
-  }
-  return '';
-}
 // <<< shared_turn_failure
 
 // >>> shared_payment_signal
@@ -1078,11 +1063,43 @@ async function releaseGeminiConcurrencySlot(lease, outcome = 'released', diagnos
 }
 // <<< shared_gemini_rate_limit
 
+// >>> shared_http_exchange
+// Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
+// corpo; por isso a resposta é pedida inteira e o erro é montado aqui, com o que o serviço respondeu. Projetado pelo build;
+// edite aqui e copie para as regiões (ver scripts/lib/shared_regions.cjs).
+async function httpExchange(httpHelpers, options) {
+  const response = await httpHelpers.httpRequest({ ...options, returnFullResponse: true, ignoreHttpStatusErrors: true });
+  const complete = response && typeof response === 'object' && Number.isInteger(response.statusCode) && 'body' in response;
+  if (!complete) return response;
+  if (response.statusCode < 400) return response.body;
+  const error = new Error('Request failed with status code ' + response.statusCode);
+  error.statusCode = response.statusCode;
+  error.response = { status: response.statusCode, headers: response.headers || {}, data: response.body };
+  error.message = supabaseRaisedToken(error) || error.message;
+  throw error;
+}
+
+// The exception token a database function raised (PostgREST answers RAISE EXCEPTION with HTTP 400), so a failed
+// call is recorded by its contract error instead of the HTTP client's generic message. Only our own uppercase tokens.
+function supabaseRaisedToken(error) {
+  const candidates = [error?.response?.data, error?.response?.body, error?.error,
+    error?.cause?.response?.data, error?.cause?.response?.body, error?.context?.data];
+  for (let data of candidates) {
+    if (typeof data === 'string' && data.length <= 16384) {
+      try { data = JSON.parse(data); } catch { continue; }
+    }
+    const message = data && typeof data === 'object' ? data.message : null;
+    if (typeof message === 'string' && /^[A-Z][A-Z0-9_:]{5,80}$/.test(message)) return message;
+  }
+  return '';
+}
+// <<< shared_http_exchange
+
 // >>> shared_http_client
 // Módulo dos dois motores (noria_core.js e salon/salon_engine.js), projetado pelo build. Edite aqui e copie para as
 // regiões; ver scripts/lib/shared_regions.cjs. Cliente HTTP dos motores (httpJson, com retry e reserva para o Gemini) e
 // descrição segura de falhas; mais os auxiliares tenantEnvSuffix e geminiApiKey. Lê do motor: helpers
-// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics e gemini_rate_limit.
+// e tenantSlug; usa env, supabaseRaisedToken e os módulos http_diagnostics, http_exchange e gemini_rate_limit.
 function httpGeminiMetadata(url, payload, options = {}) {
   const match = String(url || '').match(/\/models\/([^/:?]+):/);
   const instruction = String(payload?.system_instruction?.parts?.[0]?.text || '');
@@ -1163,7 +1180,7 @@ async function httpJson(method, url, headers = {}, payload = null, options = {})
         if (metadata.operation === 'dialogue_audit' && options.retry === false
           && Date.now() - startedAt >= totalBudgetMs) throw new Error('GEMINI_RETRY_BUDGET_EXHAUSTED');
       }
-      const response = await helpers.httpRequest({
+      const response = await httpExchange(helpers, {
         method,
         url,
         headers: requestHeaders,
@@ -6530,8 +6547,8 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
       continue;
     }
     if (row.raw_payload?.content_type !== 'audio' && !row.raw_payload?.source_media?.kind) throw new Error('audio_metadata_missing');
-    if (Number(row.raw_payload?.audio_metadata?.seconds || row.raw_payload?.source_media?.duration) > 120) throw new Error('audio_too_long');
-    if (Number(row.raw_payload?.audio_metadata?.bytes || row.raw_payload?.source_media?.file_length) > 5 * 1024 * 1024) throw new Error('audio_too_large');
+    if (Number(row.raw_payload?.source_media?.duration) > 120) throw new Error('audio_too_long');
+    if (Number(row.raw_payload?.source_media?.file_length) > 5 * 1024 * 1024) throw new Error('audio_too_large');
     const gate = usageGate(context);
     if (!gate.allowed) throw new Error('audio_' + sessionUsageDiagnostic(gate).reason);
     const model = String(settingsFor(context).ai_model || '');
@@ -6548,12 +6565,6 @@ async function transcribeTurnAudio(context, { tolerateUnintelligible = false } =
     if (Buffer.from(base64, 'base64').length > 5 * 1024 * 1024) throw new Error('audio_too_large');
     // Storage ownership belongs to the ingestion nodes. Audio processing never
     // uploads or rewrites its descriptor, so it cannot regress a stored file.
-    if (cached?.version === 'whatsapp_audio_v1' && cached.status === 'transcribed'
-      && typeof cached.text === 'string' && cached.text.trim() && cached.text.length <= 6000) {
-      turn.audio_transcriptions[item.event_id] = cached;
-      item.text = cached.text;
-      continue;
-    }
     // Reserve usage before the request, including failed/uncertain calls. Audio bytes remain only in private Storage.
     let body;
     try {
@@ -8465,7 +8476,7 @@ function salesInboundMediaShape(messages = []) {
     const marker = String(row?.text || '').trim().match(/^\[([a-z_]+)\](?:\n|$)/i)?.[1]?.toLowerCase() || '';
     const raw = row?.raw && typeof row.raw === 'object' ? row.raw : {};
     const rawKind = String(raw.content_type || raw.sales_media_type || raw.source_media?.kind || '').toLowerCase();
-    if (rawKind === 'audio' || raw.audio_metadata || raw.audio_processing) return 'audio';
+    if (rawKind === 'audio' || raw.audio_processing) return 'audio';
     if (rawKind === 'image' || rawKind === 'video' || rawKind === 'document' || rawKind === 'sticker') return rawKind;
     return marker;
   };
@@ -15774,7 +15785,7 @@ try {
   return { json: turnResult };
 } catch (error) {
   const raisedToken = supabaseRaisedToken(error);
-  const errorCode = (raisedToken && /^Request failed with status code \d+$/.test(String(error.message || ''))
+  const errorCode = (raisedToken && (error.message === raisedToken || /^Request failed with status code \d+$/.test(String(error.message || '')))
     ? 'SUPABASE_RAISED:' + raisedToken : String(error.message || 'processing_failed')).slice(0, 300);
   const failure = {
     delivery_uncertain: sendAttempted && !deliveryConfirmed,

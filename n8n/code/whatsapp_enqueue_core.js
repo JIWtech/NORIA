@@ -19,7 +19,43 @@ function unwrapWhatsappMessage(raw) {
 }
 // <<< shared_message_envelope
 
-const mediaMessage = unwrapWhatsappMessage(input.raw_payload);
+// >>> shared_message_media
+// Descrição da mídia de uma mensagem do WhatsApp já sem invólucros: source_media (como veio) e o descritor de
+// raw_payload.media. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const WHATSAPP_MEDIA_TYPES = [['image', 'imageMessage', 'image/jpeg'], ['audio', 'audioMessage', 'audio/ogg'], ['video', 'videoMessage', 'video/mp4'],
+  ['document', 'documentMessage', 'application/octet-stream'], ['sticker', 'stickerMessage', 'image/webp']];
+// O tamanho pode vir como inteiro de 64 bits partido em { low, high }.
+function mediaNumber(value) {
+  if (Number.isFinite(Number(value))) return Math.max(0, Number(value));
+  if (value && typeof value === 'object' && Number.isFinite(Number(value.low))) {
+    return (Number(value.low) >>> 0) + (Number(value.high || 0) >>> 0) * 4294967296;
+  }
+  return 0;
+}
+// knownKind: tipo já reconhecido na entrada, para a mensagem que chega sem o conteúdo da mídia.
+function whatsappSourceMedia(message, knownKind = '') {
+  const [kind, key, defaultMime] = WHATSAPP_MEDIA_TYPES.find(([, name]) => message[name] && typeof message[name] === 'object')
+    || WHATSAPP_MEDIA_TYPES.find(([name]) => name === knownKind) || [];
+  if (!kind) return null;
+  const raw = message[key] || {};
+  return {
+    kind,
+    mime_type: String(raw.mimetype || raw.mimeType || defaultMime).split(';')[0].trim().toLowerCase(),
+    caption: String(raw.caption || ''),
+    file_name: String(raw.fileName || raw.file_name || ''),
+    file_length: mediaNumber(raw.fileLength ?? raw.file_length),
+    duration: mediaNumber(raw.seconds ?? raw.duration),
+    width: mediaNumber(raw.width),
+    height: mediaNumber(raw.height),
+    ...(kind === 'sticker' ? { is_animated: Boolean(raw.isAnimated) } : {}),
+  };
+}
+function mediaDescriptor(source) {
+  return { kind: source.kind, category: source.kind, source: 'whatsapp', caption: source.caption, fileName: source.file_name, mimeType: source.mime_type,
+    size: source.file_length, duration: source.duration, width: source.width || null, height: source.height || null };
+}
+// <<< shared_message_media
 
 function referralText(value, max = 500) {
   const text = (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) ? String(value).trim() : '';
@@ -98,75 +134,18 @@ const catalogReferral = catalogReferenceFromEvolution(input.raw_payload);
 const referral = referralFromEvolution(input.raw_payload);
 
 let contentType = String(input.contentType || 'text').toLowerCase();
-let sourceMedia = null;
-let audioMetadata = null;
-
-const salesMedia = input.core_sales ? (mediaMessage.imageMessage ? 'image' : mediaMessage.documentMessage ? 'document' : '') : '';
-
-if (mediaMessage.imageMessage) {
-  contentType = 'image';
-  const img = mediaMessage.imageMessage;
-  sourceMedia = {
-    kind: 'image',
-    mime_type: String(img.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase(),
-    caption: String(img.caption || ''),
-    file_length: Number(img.fileLength) || 0,
-    width: Number(img.width) || 0,
-    height: Number(img.height) || 0,
-  };
-  if (salesMedia && !text.startsWith('[' + salesMedia + ']')) text = '[' + salesMedia + ']\n' + text;
-} else if (mediaMessage.audioMessage) {
-  contentType = 'audio';
-  const aud = mediaMessage.audioMessage;
-  sourceMedia = {
-    kind: 'audio',
-    mime_type: String(aud.mimetype || 'audio/ogg').split(';')[0].trim().toLowerCase(),
-    duration: Number(aud.seconds) || 0,
-    file_length: Number(aud.fileLength) || 0,
-  };
-  audioMetadata = { seconds: Number(aud.seconds) || 0, bytes: Number(aud.fileLength) || 0 };
-  if (!text.startsWith('[audio]')) text = '[audio]';
-} else if (mediaMessage.videoMessage) {
-  contentType = 'video';
-  const vid = mediaMessage.videoMessage;
-  sourceMedia = {
-    kind: 'video',
-    mime_type: String(vid.mimetype || 'video/mp4').split(';')[0].trim().toLowerCase(),
-    caption: String(vid.caption || ''),
-    duration: Number(vid.seconds) || 0,
-    file_length: Number(vid.fileLength) || 0,
-    width: Number(vid.width) || 0,
-    height: Number(vid.height) || 0,
-  };
-  if (!text.startsWith('[video]')) text = '[video]' + (text ? '\n' + text : '');
-} else if (mediaMessage.documentMessage) {
-  contentType = 'document';
-  const doc = mediaMessage.documentMessage;
-  sourceMedia = {
-    kind: 'document',
-    mime_type: String(doc.mimetype || 'application/octet-stream').split(';')[0].trim().toLowerCase(),
-    file_name: String(doc.fileName || ''),
-    caption: String(doc.caption || ''),
-    file_length: Number(doc.fileLength) || 0,
-  };
-  if (salesMedia && !text.startsWith('[' + salesMedia + ']')) text = '[' + salesMedia + ']\n' + text;
-} else if (mediaMessage.stickerMessage) {
-  contentType = 'sticker';
-  const stk = mediaMessage.stickerMessage;
-  sourceMedia = {
-    kind: 'sticker',
-    mime_type: String(stk.mimetype || 'image/webp').split(';')[0].trim().toLowerCase(),
-    file_length: Number(stk.fileLength) || 0,
-    width: Number(stk.width) || 0,
-    height: Number(stk.height) || 0,
-    is_animated: Boolean(stk.isAnimated),
-  };
-  if (!text.startsWith('[sticker]')) text = '[sticker]';
-} else if (contentType === 'audio') {
-  const aud = input.raw_payload?.data?.message?.audioMessage || {};
-  audioMetadata = { seconds: Number(aud.seconds) || 0, bytes: Number(aud.fileLength) || 0 };
-  sourceMedia = { kind: 'audio', mime_type: 'audio/ogg', duration: audioMetadata.seconds, file_length: audioMetadata.bytes };
-  if (!text.startsWith('[audio]')) text = '[audio]';
+const sourceMedia = whatsappSourceMedia(unwrapWhatsappMessage(input.raw_payload), contentType === 'audio' ? 'audio' : '');
+const mediaKind = sourceMedia?.kind || '';
+const salesMedia = input.core_sales && ['image', 'document'].includes(mediaKind) ? mediaKind : '';
+if (mediaKind) {
+  contentType = mediaKind;
+  // Marcador lido pelos motores. Imagem e documento só o recebem nas lojas; nas outras operações o texto segue como veio.
+  const tag = '[' + mediaKind + ']';
+  if (!text.startsWith(tag)) {
+    if (mediaKind === 'audio' || mediaKind === 'sticker') text = tag;
+    else if (mediaKind === 'video') text = tag + (text ? '\n' + text : '');
+    else if (salesMedia) text = tag + '\n' + text;
+  }
 }
 
 const isFragment = text.split(/\s+/).length <= 2 && !/[?!.]$/.test(text);
@@ -175,20 +154,6 @@ const quiet = Math.max(input.core_quiet_ms, isFragment ? input.core_fragment_ms 
 const sentAtRaw = input.raw_payload?.data?.messageTimestamp;
 const sentAt = Number(sentAtRaw?.low ?? sentAtRaw);
 const messageTimestamp = Number.isFinite(sentAt) && sentAt > 0 ? Math.floor(sentAt > 1e12 ? sentAt / 1000 : sentAt) : 0;
-const pendingMedia = sourceMedia ? {
-  kind: sourceMedia.kind,
-  category: sourceMedia.kind,
-  source: 'whatsapp',
-  status: 'pending',
-  verified: false,
-  caption: sourceMedia.caption || '',
-  fileName: sourceMedia.file_name || '',
-  mimeType: sourceMedia.mime_type || '',
-  size: Number(sourceMedia.file_length || 0),
-  duration: Number(sourceMedia.duration || 0),
-  width: Number(sourceMedia.width || 0) || null,
-  height: Number(sourceMedia.height || 0) || null,
-} : null;
 
 const queued = await this.helpers.httpRequest({
   method: 'POST',
@@ -209,10 +174,8 @@ const queued = await this.helpers.httpRequest({
         // O build troca pela revisão do motor.
         core_revision: 'preenchida_pelo_build',
         ...(messageTimestamp ? { message_timestamp: messageTimestamp } : {}),
-        ...(sourceMedia ? { source_media: sourceMedia } : {}),
-        ...(pendingMedia ? { media: pendingMedia } : {}),
+        ...(sourceMedia ? { source_media: sourceMedia, media: { ...mediaDescriptor(sourceMedia), status: 'pending', verified: false } } : {}),
         ...(salesMedia ? { sales_media_type: salesMedia } : {}),
-        ...(audioMetadata ? { audio_metadata: audioMetadata } : {}),
         ...(referral ? { referral } : {}),
         ...(catalogReferral ? { catalog_referral: catalogReferral } : {}),
         ...(input.contact_category ? { contact_category: input.contact_category, contact_category_label: input.contact_category_label } : {})

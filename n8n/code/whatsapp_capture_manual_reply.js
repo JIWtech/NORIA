@@ -22,6 +22,43 @@ function unwrapWhatsappMessage(raw) {
   return message;
 }
 // <<< shared_message_envelope
+// >>> shared_message_media
+// Descrição da mídia de uma mensagem do WhatsApp já sem invólucros: source_media (como veio) e o descritor de
+// raw_payload.media. Projetado pelo build nos nós de entrada do Roteador; edite aqui e copie para as regiões (ver
+// scripts/lib/shared_regions.cjs).
+const WHATSAPP_MEDIA_TYPES = [['image', 'imageMessage', 'image/jpeg'], ['audio', 'audioMessage', 'audio/ogg'], ['video', 'videoMessage', 'video/mp4'],
+  ['document', 'documentMessage', 'application/octet-stream'], ['sticker', 'stickerMessage', 'image/webp']];
+// O tamanho pode vir como inteiro de 64 bits partido em { low, high }.
+function mediaNumber(value) {
+  if (Number.isFinite(Number(value))) return Math.max(0, Number(value));
+  if (value && typeof value === 'object' && Number.isFinite(Number(value.low))) {
+    return (Number(value.low) >>> 0) + (Number(value.high || 0) >>> 0) * 4294967296;
+  }
+  return 0;
+}
+// knownKind: tipo já reconhecido na entrada, para a mensagem que chega sem o conteúdo da mídia.
+function whatsappSourceMedia(message, knownKind = '') {
+  const [kind, key, defaultMime] = WHATSAPP_MEDIA_TYPES.find(([, name]) => message[name] && typeof message[name] === 'object')
+    || WHATSAPP_MEDIA_TYPES.find(([name]) => name === knownKind) || [];
+  if (!kind) return null;
+  const raw = message[key] || {};
+  return {
+    kind,
+    mime_type: String(raw.mimetype || raw.mimeType || defaultMime).split(';')[0].trim().toLowerCase(),
+    caption: String(raw.caption || ''),
+    file_name: String(raw.fileName || raw.file_name || ''),
+    file_length: mediaNumber(raw.fileLength ?? raw.file_length),
+    duration: mediaNumber(raw.seconds ?? raw.duration),
+    width: mediaNumber(raw.width),
+    height: mediaNumber(raw.height),
+    ...(kind === 'sticker' ? { is_animated: Boolean(raw.isAnimated) } : {}),
+  };
+}
+function mediaDescriptor(source) {
+  return { kind: source.kind, category: source.kind, source: 'whatsapp', caption: source.caption, fileName: source.file_name, mimeType: source.mime_type,
+    size: source.file_length, duration: source.duration, width: source.width || null, height: source.height || null };
+}
+// <<< shared_message_media
 
 function safeProductSnapshot(message) {
   const msg = message?.productMessage;
@@ -47,19 +84,12 @@ function safeProductSnapshot(message) {
     verified_price: false, image_status: imageUrl ? 'provider_url_unverified' : 'not_available',
   };
 }
-function sourceMedia(message) {
-  const pairs = [['image', message.imageMessage], ['audio', message.audioMessage], ['video', message.videoMessage], ['document', message.documentMessage], ['sticker', message.stickerMessage]];
-  const found = pairs.find(([, value]) => value && typeof value === 'object');
-  if (!found) return null;
-  const [kind, media] = found;
-  return { kind, mime_type: String(media.mimetype || media.mimeType || '').split(';')[0].trim(), caption: String(media.caption || ''), file_length: Number(media.fileLength || media.file_length || 0), duration: Number(media.seconds || media.duration || 0), width: Number(media.width || 0), height: Number(media.height || 0) };
-}
 
 const tenantRows = await this.helpers.httpRequest({ method: 'GET', url: `${base}/rest/v1/tenants?select=id&slug=eq.${encodeURIComponent(input.tenant_slug)}&limit=1`, headers, json: true, timeout: 7000 });
 const tenantId = tenantRows?.[0]?.id;
 if (!tenantId) throw new Error('tenant_not_found');
 const message = unwrapWhatsappMessage(input.raw_payload);
-const media = sourceMedia(message);
+const media = whatsappSourceMedia(message);
 const productSnapshot = safeProductSnapshot(message);
 const originalRaw = input.raw_payload && typeof input.raw_payload === 'object' ? input.raw_payload : {};
 const rawData = originalRaw?.data && typeof originalRaw.data === 'object' ? originalRaw.data : {};
@@ -219,7 +249,7 @@ const event = {
   external_message_id: input.messageId, direction: 'outbound', sender_type: 'agent', message_text: text,
   contact_name: resolvedRecipientName || null, service: 'manual_reply', stage: null, handoff: false,
   ai_provider: 'human_operator', ai_model: null, delivery_status: 'sent', response_text: null,
-  raw_payload: { provider_event: safeProviderAudit, magia_operator: { source: 'whatsapp_fromMe', operator_name: 'Atendente', identity_resolution: 'unavailable' }, outbound_origin: 'whatsapp_fromMe', content_type: productSnapshot ? 'product' : String(input.contentType || 'text'), ...(productSnapshot ? { product_snapshot: productSnapshot } : {}), ...(media ? { source_media: media, media: { kind: media.kind, category: media.kind, source: 'whatsapp', status: 'pending', verified: false } } : {}) },
+  raw_payload: { provider_event: safeProviderAudit, magia_operator: { source: 'whatsapp_fromMe', operator_name: 'Atendente', identity_resolution: 'unavailable' }, outbound_origin: 'whatsapp_fromMe', content_type: productSnapshot ? 'product' : String(input.contentType || 'text'), ...(productSnapshot ? { product_snapshot: productSnapshot } : {}), ...(media ? { source_media: media, media: { ...mediaDescriptor(media), status: 'pending', verified: false } } : {}) },
 };
 const saved = await this.helpers.httpRequest({ method: 'POST', url: `${base}/rest/v1/channel_events`, headers: { ...headers, Prefer: 'return=representation' }, body: event, json: true, timeout: 10000 });
 const row = Array.isArray(saved) ? saved[0] : saved;
@@ -234,4 +264,4 @@ await this.helpers.httpRequest({
   json: true,
   timeout: 7000,
 }).catch(() => {});
-return { json: { ...input, tenant_id: tenantId, queued: { event_id: row.id, duplicate: false, manual_reply: true }, source_media: media || undefined } };
+return { json: { ...input, tenant_id: tenantId, queued: { event_id: row.id, duplicate: false, manual_reply: true } } };

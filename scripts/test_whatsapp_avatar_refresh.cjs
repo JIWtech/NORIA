@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { asN8n, HttpFailure } = require('./lib/n8n_http.cjs');
 const root = path.resolve(__dirname, '..');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const code = fs.readFileSync(path.join(root, 'n8n/code/whatsapp_avatar_refresh.js'), 'utf8');
@@ -30,7 +31,7 @@ async function run({ tenants, contacts = {}, evolution = () => ({ profilePicture
     throw new Error(`unexpected ${method} ${url}`);
   };
   const fn = new AsyncFunction('$json', '$env', code);
-  const [{ json }] = await fn.call({ helpers: { httpRequest } }, {}, environment);
+  const [{ json }] = await fn.call({ helpers: { httpRequest: asN8n(httpRequest) } }, {}, environment);
   return { summary: json, calls };
 }
 
@@ -97,7 +98,7 @@ test('sem foto grava avatar nulo; erro transitório só adia o contato e pausa o
     },
     evolution: request => {
       if (request.url.includes('wesley')) return { profilePictureUrl: null };
-      throw Object.assign(new Error('timeout'), { httpCode: '500' });
+      return new HttpFailure(500);
     },
     environment: { ...baseEnv, ...evolutionEnv('IC_SALON'), ...evolutionEnv('WESLEY_AUTOMOVEIS') },
   });
@@ -118,7 +119,7 @@ test('404 da Evolution conta como sem foto e resposta desconhecida não apaga na
     tenants: [{ id: 't-a', slug: 'ic_salon' }],
     contacts: { 't-a': [contact('a1'), contact('a2', { avatar_url: 'https://pps.whatsapp.net/keep.jpg' })] },
     evolution: request => {
-      if (request.body.number.includes('a1') || request.body.number.endsWith('00000001@s.whatsapp.net')) throw Object.assign(new Error('nf'), { httpCode: '404' });
+      if (request.body.number.includes('a1') || request.body.number.endsWith('00000001@s.whatsapp.net')) return new HttpFailure(404);
       return { weird: true };
     },
     environment: { ...baseEnv, ...evolutionEnv('IC_SALON') },
