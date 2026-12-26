@@ -1116,6 +1116,14 @@ function composedFlow({ compositions, semanticReports, execution = null }) {
 const reply = (text, claims = [], block_keys = []) => ({ reply: text, block_keys, claims });
 const prepClaim = block_key => ({ kind: 'preparation', fact_id: '', value: '', date: '', time: '', status: '', block_key });
 const okReport = { status: 'approved', failures: [], assertions: 1 };
+// Gemini real (26/12/2026, NB Bronze): "Meu bem, depende do seu gosto..." foi reprovada como saudação repetida e a pergunta de
+// preferência como pedido sem resposta; a cliente caía na resposta reserva.
+test('auditoria: vocativo no começo não é abertura e a pergunta da preferência atende quem pede indicação', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../n8n/sources/noria_core.js'), 'utf8');
+  assert.match(source, /vocativo breve \("meu bem", "amiga"\), no começo ou no meio da resposta, não é abertura/);
+  assert.match(source, /quem pergunta qual opção é a melhor e recebe a pergunta da preferência entre as opções foi atendido/);
+});
+
 const openingReport = { status: 'rejected', failures: ['AUDIT_REPEATED_OPENING'], assertions: 1 };
 
 test('regressões: revisão estruturada, abertura final e composição inválida', async () => {

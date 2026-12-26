@@ -58,7 +58,7 @@ AGENDAMENTO E CONTRATO JSON
   where s.tenant_id = '563a93cd-a5c1-4412-a65f-be2e2d41bb88'::uuid
     and exists (select 1 from public.tenants t where t.id = s.tenant_id and t.slug = 'clinica_nubia_oficial')
     and s.settings->>'prompt_revision' = 'nubia-2026-12-24-diva-v12-pipeline'
-    and md5(s.settings->>'system_prompt') = 'c9f80622b9eb8472ccbce5ea4295588a'
+    and md5(s.settings->>'system_prompt') = '5e60ea6aa556a459c841091e781c2a0f'
   returning md5(s.settings->>'system_prompt') into gravado;
   if gravado is null then
     raise exception 'NB_BRONZE_PROMPT_V12_ROLLBACK: o prompt no ar não é o v12 desta proposta; nada foi gravado';
