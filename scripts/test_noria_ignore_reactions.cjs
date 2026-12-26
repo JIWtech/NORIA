@@ -44,6 +44,12 @@ test('apagamento/edição (protocolMessage e edição cifrada) e voto de enquete
   }
 });
 
+// associatedChildMessage é a cópia em alta qualidade: em 45 dias, as 12 recebidas vieram logo depois da própria foto ou vídeo.
+test('cópia em alta qualidade de uma mídia já recebida não é processada', async () => {
+  const out = await run.call(context, inbound({ associatedChildMessage: { message: { imageMessage: {} } } }, { data: { messageType: 'associatedChildMessage' } }), env, {});
+  assert.equal(out.json.shouldProcess, false);
+});
+
 test('texto, figurinha e mídia continuam sendo processados', async () => {
   for (const [type, message] of [['conversation', { conversation: 'Tem foto?' }], ['stickerMessage', { stickerMessage: {} }], ['imageMessage', { imageMessage: { caption: '' } }]]) {
     const out = await run.call(context, inbound(message, { data: { messageType: type } }), env, {});

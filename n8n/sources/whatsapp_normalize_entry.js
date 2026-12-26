@@ -186,13 +186,16 @@ function extractMessageContent(msg = {}) {
 const extracted = extractMessageContent(message);
 let messageText = extracted.text;
 let contentType = extracted.type || 'text';
-let base64 = text(data.base64 || message.base64 || message.audioMessage?.base64);
+const innerMessage = unwrapWhatsappMessage({ message });
+let base64 = text(data.base64 || message.base64 || innerMessage.audioMessage?.base64);
+// Mídia dentro de invólucro: vale o tipo do conteúdo, não o do invólucro.
+const contentKey = MESSAGE_WRAPPERS.includes(messageType) && Object.keys(innerMessage).find(key => key !== 'messageContextInfo') || messageType;
 
-if (!messageText && messageType.toLowerCase().includes('audio')) {
+if (!messageText && contentKey.toLowerCase().includes('audio')) {
   contentType = 'audio';
   messageText = '[audio]';
 } else if (!messageText) {
-  contentType = messageType.replace(/Message$/i, '').toLowerCase() || 'unknown';
+  contentType = contentKey.replace(/Message$/i, '').toLowerCase() || 'unknown';
   messageText = '[' + contentType + ']';
 }
 
@@ -323,8 +326,9 @@ function isBusinessOrTenantName(candidate, slug = '', inst = '') {
 
 const eventSupported = !event || ['messages.upsert', 'messages.update'].includes(event);
 // Reações, apagamentos/edições e votos são eventos de protocolo, não mensagens:
-// não abrem turno da IA nem contam como resposta manual do atendente. secretEncryptedMessage é a edição cifrada, sem texto legível.
-const nonConversational = ['reactionMessage', 'protocolMessage', 'secretEncryptedMessage', 'pollUpdateMessage', 'senderKeyDistributionMessage', 'keepInChatMessage', 'pinInChatMessage']
+// não abrem turno da IA nem contam como resposta manual do atendente. secretEncryptedMessage é a edição cifrada, sem texto legível;
+// associatedChildMessage é a cópia em alta qualidade da foto ou do vídeo que acabou de chegar.
+const nonConversational = ['reactionMessage', 'protocolMessage', 'secretEncryptedMessage', 'associatedChildMessage', 'pollUpdateMessage', 'senderKeyDistributionMessage', 'keepInChatMessage', 'pinInChatMessage']
   .some(type => messageType === type || (Object.keys(message).length > 0 && Object.keys(message).every(key => key === type || key === 'messageContextInfo')));
 // ACK/recibo de entrega (messages.update sem conteúdo) não é mensagem: não abre turno.
 const statusOnlyUpdate = event === 'messages.update' && Object.keys(message).length === 0;

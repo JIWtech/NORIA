@@ -71,6 +71,18 @@ test('messages.update com conteúdo de mensagem continua sendo processado', asyn
   assert.equal(out.messageText, 'oi');
 });
 
+// Produção, 45 dias: 7 fotos e PDFs em conversa temporária viraram "[ephemeral]"; os motores só reconhecem o tipo real.
+test('mídia dentro de invólucro (temporária, visualização única, documento) chega com o tipo real', async () => {
+  const read = (messageType, message) => normalize(base({ remoteJid: '5511999990000@s.whatsapp.net', id: 'E1' }, { messageType, message }));
+  for (const [wrapper, inner, kind] of [['ephemeralMessage', 'imageMessage', 'image'], ['ephemeralMessage', 'documentMessage', 'document'],
+    ['ephemeralMessage', 'audioMessage', 'audio'], ['viewOnceMessageV2', 'imageMessage', 'image'], ['documentWithCaptionMessage', 'documentMessage', 'document']]) {
+    const out = await read(wrapper, { messageContextInfo: {}, [wrapper]: { message: { messageContextInfo: {}, [inner]: {} } } });
+    assert.deepEqual([out.shouldProcess, out.messageText, out.contentType], [true, '[' + kind + ']', kind], wrapper + '/' + inner);
+  }
+  // Sem conteúdo dentro, continua valendo o nome do invólucro.
+  assert.equal((await read('viewOnceMessage', { viewOnceMessage: {} })).messageText, '[viewonce]');
+});
+
 test('JID @lid usa remoteJidAlt quando disponível', async () => {
   const out = await normalize(base({ remoteJid: '123456789012345@lid', remoteJidAlt: '5511999990000@s.whatsapp.net', id: 'M1' }, { message: { conversation: 'oi' } }));
   assert.equal(out.remoteJid, '5511999990000@s.whatsapp.net');
