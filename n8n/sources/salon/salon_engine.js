@@ -532,8 +532,10 @@ function salonWeeklyHoursLines(context = {}, now = new Date()) {
   const extraTimes = businessExtraTimes(bh, today);
   return '\n- Horário de funcionamento: ' + known.map(group => days(group.days) + ', ' + group.text).join('; ') + '.'
     + (holidays.length ? ' Feriados em que fecha: ' + holidays.join(', ') + '.' : '')
+    // Mesmo limite do registro (appointmentOutsideBusinessHours).
+    + (known.some(group => /\d às \d/.test(group.text)) ? ' Pedido para a hora de fechar ou depois dela já está fora do expediente: diga isso e peça outro horário.' : '')
     + (extraTimes.length ? '\n- Horários extras de agendamento, fora do funcionamento' + (Number(bh.extra_hours.surcharge_brl) > 0 ? ' e com acréscimo' : '')
-      + ': ' + extraTimes.join(', ') + '.' : '');
+      + ': ' + extraTimes.join(', ') + '. Só entram se a pessoa pedir um deles: “primeiro” ou “último horário” é o do funcionamento.' : '');
 }
 
 // Datas com horário próprio ou fechadas, de hoje até 14 dias (dia local do tenant), para o redator não responder pelo dia
@@ -1826,6 +1828,13 @@ function appointmentNameCompletes(request, name) {
   return before.length > 0 && after.length > before.length && before.every((word, index) => after[index] === word);
 }
 
+// Dia e hora do pedido para o redator. O pedido criado pela equipe no painel não tem requested_date: valem os do agendamento.
+function appointmentRequestSlot(request) {
+  const [date, time] = request?.starts_at ? new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short',
+    timeZone: activeTenantTimeZone || env('APP_TIMEZONE', 'America/Sao_Paulo') }).format(new Date(request.starts_at)).split(' ') : [];
+  return { data: request?.metadata?.requested_date || date || null, hora: request?.metadata?.requested_time || time || null };
+}
+
 function sameAppointmentRequestSlot(request, action) {
   const metadata = request?.metadata || {};
   const services = list => (list || []).map(item => normalizeText(item)).sort().join(';');
@@ -2462,7 +2471,7 @@ async function callGemini(context, history, catalog, appointments, repairInstruc
     ...(contextualBooking && appointments?.openRequests?.length > 1 ? {
       pedidos_pendentes: appointments.openRequests.map(item => ({
         id: item.id, titulo: item.title, pessoa_atendida: item.contact_name || null,
-        servicos: item.metadata?.services || [], data: item.metadata?.requested_date || null, hora: item.metadata?.requested_time || null,
+        servicos: item.metadata?.services || [], ...appointmentRequestSlot(item),
         versao: item.metadata?.request_version || null,
       })),
     } : {}),
@@ -2471,8 +2480,7 @@ async function callGemini(context, history, catalog, appointments, repairInstruc
       pessoa_atendida: appointments.openRequest.contact_name || null,
       ...(contextualBooking ? { id: appointments.openRequest.id } : {}),
       servicos: appointments.openRequest.metadata?.services || [],
-      data: appointments.openRequest.metadata?.requested_date || null,
-      hora: appointments.openRequest.metadata?.requested_time || null,
+      ...appointmentRequestSlot(appointments.openRequest),
       versao: appointments.openRequest.metadata?.request_version || null,
     } : undefined,
     encontrado: Boolean(appointments?.rows?.length),
@@ -2504,7 +2512,7 @@ async function callGemini(context, history, catalog, appointments, repairInstruc
     ...(resumedAnotherDay ? ['- Conversa retomada em outro dia: SIM'] : []),
     ...(knownClient === null ? [] : ['- Cliente ja conhecida (atendimento anterior, agendamento ou contato salvo da empresa): ' + (knownClient ? 'SIM' : 'NAO')]),
     ...(depositStatus ? ['- Status do agendamento confirmado acima (' + appointments.futureConfirmed.status + '): ' + depositStatus + '.'] : []),
-    ...(firstContactGreeting ? ['\nSAUDACAO DE PRIMEIRA VEZ (use quando e como as instruções do salão pedem)\n' + firstContactGreeting] : []),
+    ...(firstContactGreeting ? ['\nSAUDACAO DE PRIMEIRA VEZ (use quando e como as instruções do salão pedem; cumprimento da hora: ' + dateContext.greeting + ')\n' + firstContactGreeting] : []),
   ].map(line => '\n' + line).join('');
   // Flyers do tenant (settings.flyers): a IA pede o envio com a tag; o texto de quando enviar vem de cada flyer.
   const activeFlyers = activeTenantFlyers(settings, tenantSlug);
@@ -2580,7 +2588,7 @@ ${appointmentContext}
 
 REGRAS OPERACIONAIS CURTAS
 - O system_prompt acima define a personalidade, as regras comerciais, agendamento, handoff e as informações obrigatórias para cada tipo de pergunta.
-- O catálogo recuperado nesta execução é a fonte de verdade para serviços, preços, descrições, categorias e observações comerciais.
+- O catálogo recuperado nesta execução é a fonte de verdade para serviços, preços, descrições, categorias e observações comerciais. Ao usar o texto dele, fale direto com a pessoa, mesmo que ele a descreva em terceira pessoa.
 - Use todo o histórico enviado abaixo e não repita informações já fornecidas.
 - O nome em pessoa_atendida de um agendamento é da beneficiária daquele serviço, nunca prova do nome de quem escreve. Não use esse nome como vocativo sem confirmação de que é a própria pessoa. Se um novo serviço não disser para quem é e houver pedido anterior para outra pessoa, pergunte se é para ela novamente ou para outra pessoa antes de pedir dia e horário. Uma correção explícita do destinatário prevalece: reconheça a correção, não reaproveite o nome anterior, peça só o dado que falta e não altere o pedido anterior sem confirmação.
 - Contexto interno (áudio, imagem ou dia da mensagem) pode aparecer no histórico: use-o sem expor marcadores internos.
@@ -2596,7 +2604,7 @@ ${openingRule}
 - Quando houver match fuzzy do catálogo, entenda que o cliente provavelmente quis dizer o serviço recuperado. Não corrija a ortografia do cliente e não peça para ele repetir o nome se o match estiver claro.
 - Use o catálogo para fatos do serviço e siga as exigências do system_prompt para compor a resposta, inclusive etapas obrigatórias que o catálogo não repete. Só informe o preço oficial quando a mensagem atual pedir valor ou orçamento; perguntar se o salão faz um serviço, pedir a lista comum e querer fazer ou marcar o serviço não são pedido de preço.
 - Quando a pessoa disser que quer fazer um serviço, siga as instruções do salão para ele; sem instrução própria, conduza ao próximo dado do pedido ou à avaliação necessária com uma pergunta curta. Não cite a duração do serviço se a pessoa não perguntou nem pediu explicação dele.
-- Faca somente UMA pergunta por mensagem, pelo proximo dado que estiver faltando, salvo quando as instruções do salão pedirem dados juntos.
+- Faca somente UMA pergunta por mensagem, pelo proximo dado que estiver faltando, na ordem das instruções do salão, salvo quando as instruções do salão pedirem dados juntos.
 ${bookingRules}
 - Para listas, use apenas bullets simples com "•".
 - Não interrompa a resposta no meio.`;
@@ -3119,6 +3127,17 @@ function flyerDelivery(flyer, supabaseUrl) {
 // Teto técnico de envios do mesmo flyer pela IA numa sessão. Reenviar quando a pessoa pede de novo é leitura da IA (o
 // prompt lista os já enviados); o teto só impede repetição sem fim.
 const FLYER_SESSION_MAX_SENDS = 3;
+
+// Legenda que já pergunta: a pergunta final do texto sairia repetida logo antes da imagem. Texto que é só a pergunta fica.
+function withoutQuestionBeforeFlyer(text, caption) {
+  if (!String(caption || '').includes('?')) return text;
+  const sentences = String(text).split(/(?<=[.!?…]\s|\n|\p{Extended_Pictographic}\uFE0F?\s)/u);
+  let last = sentences.length - 1;
+  while (last > 0 && !/\p{L}/u.test(sentences[last])) last--;
+  if (last < 1 || !sentences[last].includes('?')) return text;
+  const kept = sentences.slice(0, last).join('').trimEnd();
+  return /\p{L}{2}/u.test(kept) ? kept : text;
+}
 
 // Flyer pedido pela IA ([ENVIAR_FLYER:<id>]): enviado depois do texto já entregue, até o teto da sessão da conversa.
 // Efeito opcional: uma falha aqui nunca desfaz nem repete a resposta.
@@ -3938,6 +3957,7 @@ async function runTurn() {
     ? cleanReplyText(responseText)
     : enforceEmojiPolicy(cleanReplyText(responseText), history,
       { service: actions.complaint ? 'reclamacao' : 'geral', handoff: event.handoff });
+  clean = withoutQuestionBeforeFlyer(clean, findActiveFlyer(settingsFor(context), tenantSlug, requestedFlyerId)?.caption);
   const salonAdapter = typeof helpers.salonAdapterDiagnostics === 'function' ? helpers.salonAdapterDiagnostics() : null;
   if (salonAdapter) Object.assign(event.raw_payload, salonAdapter);
   // Quais marcações a IA devolveu (sem o texto), para diagnosticar o turno depois.

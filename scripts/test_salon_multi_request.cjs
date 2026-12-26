@@ -794,7 +794,10 @@ test('horário de funcionamento e horários extras chegam ao redator pelo cadast
   const prompt = async business_hours => (await run({ request: contextual, texts: ['Oi'], response: 'Oi!', extra: business_hours ? { business_hours } : {} })).prompt;
   const open = await prompt({ schedule, holidays: [], extra_hours: { times: ['05:00', '21:00'], surcharge_brl: 10 } });
   assert.match(open, /- Horário de funcionamento: segunda a sábado, 07:00 às 20:00; domingo, 07:00 às 12:00\./);
-  assert.match(open, /- Horários extras de agendamento, fora do funcionamento e com acréscimo: 05:00, 21:00\./);
+  // Gemini real (26/12): "o primeiro horário da manhã" virou oferta de 05:00, que tem acréscimo.
+  assert.match(open, /- Horários extras de agendamento, fora do funcionamento e com acréscimo: 05:00, 21:00\. Só entram se a pessoa pedir um deles: “primeiro” ou “último horário” é o do funcionamento\./);
+  // O registro recusa a hora de fechar; a IA coletava os dados de um pedido para ela.
+  assert.match(open, /Pedido para a hora de fechar ou depois dela já está fora do expediente/);
   assert.doesNotMatch(open, /Feriados em que fecha/);
   const closed = await prompt({ schedule: { ...schedule, segunda: { closed: true }, domingo: { closed: true } }, holidays: ['12-25', '01-01'] });
   assert.match(closed, /- Horário de funcionamento: segunda, fechado; terça a sábado, 07:00 às 20:00; domingo, fechado\. Feriados em que fecha: 25\/12, 01\/01\./);
@@ -817,7 +820,9 @@ test('regras do motor: não contrariam o prompt do salão nem se repetem', async
   // O flyer de preço pede o valor numa frase do texto.
   assert.match(prompt, /não repita o que a imagem já mostra, salvo o que a orientação do flyer ou as instruções do salão mandarem escrever/);
   // O prompt manda a saudação inteira; o motor dizia que era só uma base e repetia quando usá-la.
-  assert.match(prompt, /SAUDACAO DE PRIMEIRA VEZ \(use quando e como as instruções do salão pedem\)/);
+  assert.match(prompt, /SAUDACAO DE PRIMEIRA VEZ \(use quando e como as instruções do salão pedem; cumprimento da hora: (bom dia|boa tarde|boa noite)\)/);
+  assert.match(prompt, /fale direto com a pessoa, mesmo que ele a descreva em terceira pessoa/);
+  assert.match(prompt, /pelo proximo dado que estiver faltando, na ordem das instruções do salão/);
   assert.match(prompt, /Não cite a duração do serviço se a pessoa não perguntou nem pediu explicação dele/);
   assert.doesNotMatch(prompt, /coé|Se a pessoa informar dados juntos/);
 });
@@ -887,6 +892,25 @@ const flyers = [
   { id: 'outro_tenant', active: true, title: 'Outro', storage_bucket: 'product-catalog', storage_path: 'outro/flyers/x.jpg' },
 ];
 const PRICE_REPLY = 'Te mando a tabela! [ENVIAR_FLYER:tabela_precos]';
+
+// Comparação com as respostas do ar (26/12/2026): em 19 de 124 envios a IA perguntava no texto e a legenda perguntava de novo.
+test('flyer com pergunta na legenda: a pergunta final do texto não sai repetida', async () => {
+  const asking = [{ ...flyers[0], caption: 'Qual dia e horário ficam bons para você? 🤎' }];
+  const send = async (response, list = asking) => (await run({ request: mode, texts: ['Quanto custa?'], response: response + ' [ENVIAR_FLYER:tabela_precos]', extra: { flyers: list } })).sentText;
+  const price = 'Boa noite, Aline! A Express custa R$ 65,00 e a 360, R$ 1.300,00.';
+  assert.equal(await send(price + '\n\nQual máquina você prefere, e qual dia e horário ficam bons para você?'), price);
+  assert.equal(await send('Vou te passar a promoção ❤️ Qual dia fica bom?'), 'Vou te passar a promoção ❤️');
+  // Sem pergunta na legenda, ou quando a pergunta é o texto inteiro, nada é cortado.
+  assert.equal(await send(price + ' Qual dia fica bom?', flyers), price + ' Qual dia fica bom?');
+  assert.equal(await send('A de R$ 1.300,00 serve?'), 'A de R$ 1.300,00 serve?');
+});
+
+// Pedido criado pela equipe no painel não tem requested_date: o redator recebia data e hora vazias.
+test('pedido pendente sem data no registro da IA chega ao redator com o dia e a hora do agendamento', async () => {
+  const manual = { ...mother, metadata: { services: ['Corte'] } };
+  const { prompt } = await run({ request: contextual, texts: ['Oi'], response: 'Oi!', appointments: [manual] });
+  assert.match(prompt, /pedido_pendente[^}]*2099-09-29[^}]*10:00/);
+});
 
 test('flyer pedido pela IA: texto sem a tag e a imagem logo depois, registrada como assistant_flyer', async () => {
   const r = await run({ request: mode, texts: ['Quanto custa?'], response: PRICE_REPLY, extra: { flyers } });

@@ -77,14 +77,14 @@ const calls = [
 const execute = Object.getPrototypeOf(async function () {}).constructor('$json', '$env', wrapSalonEngine(core, TENANT_PROFILES.ic_salon));
 const reply = text => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] });
 
-async function capture({ draftText = 'Para qual dia e horário você prefere?', customer = 'Quero marcar uma escova', settings = {}, generationConfig } = {}) {
+async function capture({ draftText = 'Para qual dia e horário você prefere?', customer = 'Quero marcar uma escova', settings = {}, generationConfig, estado = '', verdict = {} } = {}) {
   const seen = { reviewer: '', draft: '', auditor: null, reviewerBody: null };
   const input = { tenant_id: tenant, tenant_slug: 'ic_salon', instance: 'ic_saloon', remoteJid: chat, noria_engine_phase: 'single', calls,
     modelRequest: { method: 'POST', url: 'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent', body: {
-      system_instruction: { parts: [{ text: 'AGENDAMENTOS CONHECIDOS PELO SISTEMA\nREGRAS OPERACIONAIS CURTAS' }] },
+      system_instruction: { parts: [{ text: 'AGENDAMENTOS CONHECIDOS PELO SISTEMA\nREGRAS OPERACIONAIS CURTAS' + estado }] },
       contents: [{ role: 'user', parts: [{ text: customer }] }], ...(generationConfig ? { generationConfig } : {}) } } };
-  // Só as instruções enviadas interessam aqui; o desfecho do turno com respostas falsas não é verificado.
-  await execute.call({ helpers: { async httpRequest(options) {
+  // Interessam as instruções enviadas e, nos testes que passam verdict, o texto que sai (seen.output).
+  const result = await execute.call({ helpers: { async httpRequest(options) {
     const url = String(options.url);
     if (url.includes('/rest/v1/tenant_settings')) return [{ settings: { appointment_request: { review_handoff_template: 'A equipe confere.' }, ...settings } }];
     if (url.includes('/rest/v1/tenant_service_catalog')) return [{ tenant_id: tenant, active: true, external_id: 'escova', name: 'Escova', price: 50 }];
@@ -98,7 +98,7 @@ async function capture({ draftText = 'Para qual dia e horário você prefere?', 
       return reply(JSON.stringify({ allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
         claims_registration: false, claims_availability: false, price_unrequested: false, wrong_contact_name: false, recipient_assumed: false,
         claims_cancellation: false, shares_payment_or_contact: false, style_violation: false, name_implausible: false, fact_mismatch: false,
-        closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: false, price_request_quote: '', first_visit_stated: false, booking_in_progress: true }));
+        closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: false, price_request_quote: '', first_visit_stated: false, booking_in_progress: true, ...verdict }));
     }
     if (system.startsWith('Você é um auditor de mensagens')) {
       seen.auditor = options.body;
@@ -107,8 +107,47 @@ async function capture({ draftText = 'Para qual dia e horário você prefere?', 
     seen.draft = system;
     return reply(draftText);
   } } }, input, { SUPABASE_URL: 'https://db.test' }).catch(error => { seen.error = error; });
+  seen.output = result?.candidates?.[0]?.content?.parts?.[0]?.text;
   return seen;
 }
+
+// Comparação com as respostas do ar (26/12/2026), Gemini real.
+test('revisor: recebe a data de amanhã pronta, menos de madrugada, quando "amanhã" pode ser o dia que começa', async t => {
+  // "Tá certo amanhã?" em 25/12 com pedido para 26/12: o revisor escreveu "amanhã não está marcado, é para sábado, 26".
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-25T10:06:00-03:00') });
+  assert.equal((await capture()).calendar.amanha, '26/12 (sábado)');
+  t.mock.timers.setTime(new Date('2026-12-26T00:30:00-03:00').getTime());
+  assert.equal((await capture()).calendar.amanha, undefined);
+});
+
+test('revisor: na primeira resposta não há cumprimento repetido para cortar', async () => {
+  const verdict = { remove_prefix: 'Boa tarde! Tudo bem?', handoff_notice_clear: true };
+  const draftText = 'Boa tarde! Tudo bem? Hoje atendemos das 9h às 18h.';
+  const first = await capture({ draftText, verdict, estado: '\n- Conversa ja possui historico: NAO' });
+  assert.equal(first.output, draftText);
+  const later = await capture({ draftText, verdict, estado: '\n- Conversa ja possui historico: SIM' });
+  assert.equal(later.output, 'Hoje atendemos das 9h às 18h.');
+});
+
+test('redator: perguntar se está marcado é sobre a reserva existente, não um pedido novo', async () => {
+  assert.match(readSource('n8n/sources/salon/conversation_adapter.cjs'), /Perguntar se a reserva está certa, marcada ou de pé não é pedido novo/);
+});
+
+test('revisor: preço que continua o assunto, aviso de acréscimo, horário da profissional e correção com uma pergunta só', async () => {
+  const { reviewer } = await capture();
+  const rule = field => reviewer.slice(reviewer.indexOf('Em ' + field), reviewer.indexOf('Em ' + field) + 1900);
+  // "A 360 tá quanto?" seguido de "Retoque também?": o preço do retoque foi cortado como não pedido.
+  assert.match(rule('price_unrequested'), /“retoque também\?”/);
+  // O valor do acréscimo saiu e levou junto o aviso de que ele existe.
+  assert.match(rule('price_unrequested'), /avisar que há acréscimo ou taxa, sem número, não é preço/i);
+  // "A Claudia atende às quartas até 19h30" (regra do salão) foi reprovado por passar das 19h do salão.
+  assert.match(rule('fact_mismatch'), /horário próprio de uma profissional em salon_rules não é horário de funcionamento/);
+  // "18h teria?" num salão que fecha às 18h: a IA coletava os dados e o registro recusava no fim.
+  assert.match(rule('fact_mismatch'), /a hora de fechar já não serve para marcar/);
+  // Unhas no sábado às 18h (abre até 15h; a Claudia só às quartas): a boa resposta virou o texto pronto de dia fechado.
+  assert.match(rule('closed_day'), /Dia em que o salão abre não é dia fechado/);
+  assert.match(rule('corrected_reply'), /no máximo uma pergunta, a do próximo dado que falta/);
+});
 
 test('revisor: antes do registro, "a equipe ainda vai confirmar o horário" com a pergunta pelo dado que falta não é registro', async () => {
   const { reviewer } = await capture();
