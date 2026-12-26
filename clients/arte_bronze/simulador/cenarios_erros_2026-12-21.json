@@ -12,6 +12,46 @@
     "Quero marcar a 360 na terça às 10h, Juliana Ferreira Santos",
     "Na verdade pode ser às 14h"
   ],
+  "erro_d_mesmo_horario_vira_hora_do_relogio": {
+    "historico": [
+      ["cliente", "O horário pra próxima semana", 6],
+      ["empresa", "Qual serviço você quer fazer e qual dia e horário ficam bons para você, amiga?", 5],
+      ["cliente", "Fazer a manutenção", 4],
+      ["cliente", "Pode ser segunda mesmo horário tá bom", 4],
+      ["empresa", "Qual manutenção você quer fazer, amiga?", 3],
+      ["cliente", "Na 360", 2],
+      ["empresa", "Qual é o seu nome completo, amiga?", 1]
+    ],
+    "turnos": [
+      ["Cristina Barbosa Lima"]
+    ]
+  },
+  "erro_e_turno_sem_hora_vira_hora_inventada": {
+    "historico": [
+      ["cliente", "ainda tem horário?", 9],
+      ["empresa", "Bom dia, amiga! Qual serviço você quer fazer e qual dia e horário ficam bons para você?", 8],
+      ["cliente", "terça de manhã", 7],
+      ["empresa", "Qual é o seu nome completo, amiga?", 6],
+      ["cliente", "Eloá Nogueira Prado", 5],
+      ["empresa", "Qual máquina você prefere, amiga? ❤️", 4]
+    ],
+    "turnos": [
+      ["máquina express"]
+    ]
+  },
+  "certo_hora_por_extenso_grava": {
+    "historico": [
+      ["cliente", "Tem horário pra terça?", 9],
+      ["empresa", "Qual serviço você quer fazer e qual horário fica bom, amiga?", 8],
+      ["cliente", "Máquina 360, de manhã", 7],
+      ["empresa", "Qual horário exato de manhã você prefere, amiga?", 6],
+      ["cliente", "Pode ser oito ?", 5],
+      ["empresa", "Qual é o seu nome completo com sobrenome, amiga?", 4]
+    ],
+    "turnos": [
+      ["Juliane Prado Ribeiro"]
+    ]
+  },
   "erro_c_so_o_primeiro_nome": {
     "historico": [
       ["cliente", "Oi, bom dia! Gostaria de saber se tem vaga para a 360", 5],

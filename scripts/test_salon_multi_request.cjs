@@ -178,6 +178,24 @@ test('serviço fora do catálogo: nada é gravado, o registro diz qual nome não
   assert.match(failed, /^Invalid appointment details: unknown_services=Corte cabelo\s*$/);
 });
 
+// 21/12/2026, Arte Bronze: "pode ser segunda, mesmo horário" virou pedido para as 15:02, a hora do relógio naquele instante.
+test('hora do relógio nunca vira hora do pedido: nada é gravado e a resposta pergunta o horário', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T18:02:40Z') });
+  const tag = hour => '[ACAO: CRIAR_AGENDAMENTO|nome=Cristina Souza|servicos=Corte|data=2026-12-28|hora=' + hour + '|status=pending_confirmation]';
+  for (const hour of ['15:02', '14:58']) {
+    const r = await run({ request: contextual, texts: ['Pode ser segunda, mesmo horário'], response: [tag(hour), 'Qual horário você prefere na segunda?'] });
+    assert.deepEqual(r.posted, [], hour);
+    assert.equal(r.sentText, 'Qual horário você prefere na segunda?');
+    assert.match(r.events.find(e => e.raw_payload?.appointment_request)?.raw_payload.appointment_request.failed, /clock_time/);
+    assert.match(JSON.stringify(r.calls.filter(c => c.url.includes('generateContent')).at(-1).body), /pergunte qual horário/);
+    assert.equal(r.events.some(e => e.handoff === true), false);
+  }
+  // Hora redonda, ou quebrada mas longe do relógio, foi dita pela pessoa: grava.
+  for (const hour of ['15:00', '10:15', '17:42']) {
+    assert.equal((await run({ request: contextual, response: tag(hour) })).posted.length, 1, hour);
+  }
+});
+
 test('a instrução lista os nomes exatos do catálogo para o campo servicos', async () => {
   const r = await run({ request: contextual, response: 'Qual horário você prefere?' });
   assert.match(r.prompt, /servicos.*somente nomes exatos[^\n]*Corte; Escova; Drenagem/);

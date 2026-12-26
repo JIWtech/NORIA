@@ -130,6 +130,23 @@ Validação: 1.983 testes de workflows e scripts (21 pulados) e 1.140 do painel,
 
 Volta: `git revert` dos commits desta rodada. Nada publicado.
 
+## Sétima rodada, 26/12: hora inventada no pedido dos salões (só local)
+
+Na Arte Bronze, "segunda, mesmo horário" virou pedido para as 15:02, a hora do relógio (final 3498, 21/12). Em 60 dias, 12 de 196 pedidos dos três salões têm uma hora que não aparece em número na conversa. Alguns foram ditos de outro jeito ("oito", "primeiro horário", áudio); em outros a IA escolheu sozinha: "terça de manhã" virou 08:00, "cedinho" virou 06:00 e um pedido sem hora nenhuma virou 12:00.
+
+Causa: o revisor recebia a hora já escolhida e só dizia se a pessoa a tinha dito; com ela à vista, aprovava.
+
+| Correção | Onde |
+| --- | --- |
+| O revisor não recebe mais a hora: escreve em `stated_time` a que leu na conversa, e o código compara com a do pedido. Vazia ou diferente, nada é gravado e a IA pergunta | `conversation_adapter.cjs` |
+| Hora quebrada igual à do relógio (até 10 minutos antes) nunca é gravada | `appointmentTimeCopiedFromClock`, em `salon_engine.js` |
+
+Muda no atendimento: "primeiro horário" e "o mais cedo possível" deixam de virar 05:00 ou 07:00; a IA pergunta a hora.
+
+Validação no Gemini real, uma mensagem por situação: "terça de manhã" (a IA tentou 07:00, foi barrada e perguntou a hora) e "pode ser oito?" (gravou 08:00). O caso "mesmo horário" foi rodado só antes da correção do revisor, e nele a hora inventada passou. Limitação: a pergunta a mais custa duas chamadas ao Gemini no turno.
+
+Volta: `git revert` do commit desta rodada. Nada publicado.
+
 ## O que falta
 
 1. **Produção, com autorização:** publicar os três salões; aplicar `rharo/04`, o prompt v29 do Rharo e o v12 da NB Bronze. Antes de voltar a NB Bronze para a V1, desfazer o v12.

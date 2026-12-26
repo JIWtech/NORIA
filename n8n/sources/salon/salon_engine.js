@@ -1992,6 +1992,17 @@ function appointmentOutsideBusinessHours(context, startsAt) {
   return status.is_open === false;
 }
 
+// Hora copiada do relógio (21/12/2026: "segunda, mesmo horário" virou 15:02): hora quebrada, fora dos múltiplos de 5
+// minutos, igual à de agora ou à de até 10 minutos atrás. O prompt e o revisor proíbem, mas quem decide ali é o modelo.
+function appointmentTimeCopiedFromClock(context, startsAt, now = Date.now()) {
+  const minuteOfDay = value => {
+    const [hour, minute] = buildDateContext(context, new Date(value)).currentTime.split(':').map(Number);
+    return (hour % 24) * 60 + minute;
+  };
+  const requested = minuteOfDay(startsAt);
+  return requested % 5 !== 0 && (minuteOfDay(now) - requested + 1440) % 1440 <= 10;
+}
+
 async function saveAppointmentRequest(context, action, open, openRequests = open ? [open] : [], expiredRequests = []) {
   if (action.kind === 'forbidden' || (action.kind === 'create' && action.status !== 'pending_confirmation')) throw new Error('APPOINTMENT_REQUEST_STATUS_INVALID');
   if (action.kind === 'update' && !open) throw new Error('APPOINTMENT_REQUEST_NOT_OPEN');
@@ -2025,6 +2036,7 @@ async function saveAppointmentRequest(context, action, open, openRequests = open
       !startsAt ? 'invalid_date_time' : (Date.parse(startsAt) <= Date.now() ? 'past_date_time' : '')].filter(Boolean);
     throw new Error('Invalid appointment details: ' + reasons.join(' '));
   }
+  if (action.time && appointmentTimeCopiedFromClock(context, startsAt)) throw new Error('Invalid appointment details: clock_time');
   if (appointmentOutsideBusinessHours(context, startsAt)) throw new Error('Invalid appointment details: outside_business_hours');
   // A duração vem do catálogo. Sem ela para algum serviço, o fim fica em aberto e o card avisa.
   const hours = services.map(item => Number(item.estimated_hours));
@@ -2531,7 +2543,7 @@ DATA/HORA OFICIAL
 - Fuso: ${dateContext.timeZone}
 - Hoje: ${dateContext.today}${dateContext.todayWeekday ? ' (' + dateContext.todayWeekday + ')' : ''}
 - Amanha: ${dateContext.tomorrow}${dateContext.tomorrowWeekday ? ' (' + dateContext.tomorrowWeekday + ')' : ''}
-- Horario atual: ${dateContext.currentTime}
+- Horario atual: ${dateContext.currentTime} (so referencia, nunca a hora de um pedido: se a pessoa nao disse a hora, pergunte qual)
 - Cumprimento correto agora: ${dateContext.greeting}. Sempre que a resposta tiver bom dia, boa tarde ou boa noite, use este, mesmo que a pessoa tenha usado outro.
 - Proximos dias (data ISO e dia da semana): ${dateContext.nextDays.join('; ')}.
 - Data de cada dia da semana dito sem data (proxima ocorrencia a partir de amanha; copie a data exata): ${dateContext.weekdayDates.join('; ')}. Se for o dia de hoje e o horario pedido ainda nao passou, use a data de hoje.${specialDatesLine}${teamHoursLines}
@@ -3830,11 +3842,13 @@ async function runTurn() {
         event.handoff = true;
         event.stage = 'Atendimento humano';
         event.service = 'atendimento_humano';
-      } else if (/outside_business_hours|past_date_time|APPOINTMENT_REQUEST_PAST|APPOINTMENT_FULL_NAME_REQUIRED/.test(code)) {
+      } else if (/clock_time|outside_business_hours|past_date_time|APPOINTMENT_REQUEST_PAST|APPOINTMENT_FULL_NAME_REQUIRED/.test(code)) {
         // Nada foi gravado: o modelo explica o motivo certo e pede só o que falta, sem tag. Duas tentativas; o texto fixo do
         // tenant fica como último recurso (ele dizia "o seu nome" mesmo quando faltava o sobrenome de outra pessoa).
-        const reason = /outside_business_hours/.test(code)
-          ? 'o dia ou horário proposto está fora do horário de funcionamento configurado (o que inclui feriados em que o salão fecha). Explique com naturalidade e peça outro dia ou horário dentro do funcionamento.'
+        const reason = /clock_time/.test(code)
+          ? 'a pessoa não disse a hora. Aproveite o dia e o serviço já informados e pergunte qual horário ela prefere, sem citar nem sugerir uma hora.'
+          : /outside_business_hours/.test(code)
+            ? 'o dia ou horário proposto está fora do horário de funcionamento configurado (o que inclui feriados em que o salão fecha). Explique com naturalidade e peça outro dia ou horário dentro do funcionamento.'
           : /APPOINTMENT_FULL_NAME_REQUIRED/.test(code)
             ? 'falta o nome completo, com sobrenome, da pessoa que será atendida (' + (requestAction.customerName || 'nome informado') + '). Peça só o sobrenome ou o nome completo dessa pessoa, sem pedir o nome de quem escreve.'
             : 'o dia e o horário entendidos já passaram. Explique com naturalidade e pergunte qual dia e horário futuro a pessoa prefere (um dia da semana sem data é a próxima ocorrência futura).';

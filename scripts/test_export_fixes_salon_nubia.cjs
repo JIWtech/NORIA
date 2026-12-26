@@ -287,7 +287,7 @@ async function runSalonCreation({ limit }) {
         // Revisor simulado confirma a fala atual como evidência; só pode citar IDs que o adaptador ofereceu como candidatos.
         const offered = JSON.stringify(options.body).includes('cur');
         // Contrato atual do revisor: campos de risco precisam vir explicitamente false (na dúvida o adaptador não registra).
-        const verdict = { allowed: true, slot_stated: true, booking_in_progress: true, evidence_id: offered ? 'cur' : '',
+        const verdict = { allowed: true, slot_stated: true, stated_time: '10:00', booking_in_progress: true, evidence_id: offered ? 'cur' : '',
           existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '', price_request_quote: '',
           name_implausible: false, wrong_contact_name: false, recipient_assumed: false, style_violation: false,
           shares_payment_or_contact: false, price_unrequested: false, fact_mismatch: false, claims_registration: false,

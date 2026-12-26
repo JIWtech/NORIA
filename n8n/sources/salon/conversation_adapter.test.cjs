@@ -66,7 +66,7 @@ const executeFeminine = AsyncFn('$json', '$env', wrapSalonEngine(core, { ...TENA
 const reply = (text, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] });
 const okVerdict = { allowed: true, evidence_id: '', existing_acknowledged: true, deposit_acknowledged: true, remove_suffix: '', remove_prefix: '',
   claims_registration: false, claims_availability: false, price_unrequested: false,
-  wrong_contact_name: false, recipient_assumed: false, claims_cancellation: false, shares_payment_or_contact: false, style_violation: false, name_implausible: false, fact_mismatch: false, closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: true,
+  wrong_contact_name: false, recipient_assumed: false, claims_cancellation: false, shares_payment_or_contact: false, style_violation: false, name_implausible: false, fact_mismatch: false, closed_day: false, skipped_registration: false, wants_service_list: false, slot_stated: true, stated_time: '10:00',
   defers_to_team: false, handoff_notice_clear: true };
 // Geração que não rende texto utilizável: o Gemini falhou e o adaptador cai no template técnico do Supabase.
 const noGeneration = [{ text: '', finishReason: 'MAX_TOKENS' }];
@@ -196,7 +196,7 @@ test('ação de registro só é liberada com evidência do cliente e sem pendên
   assert.deepEqual(allowed.diagnostics.adapter_trail, []);
   assert.equal(allowed.reviews.length, 1);
   assert.deepEqual(allowed.reviews[0].booking, {
-    name, service: 'Corte', date: '2099-09-29', time: '10:00', local_date: allowed.reviews[0].booking.local_date,
+    name, service: 'Corte', date: '2099-09-29', local_date: allowed.reviews[0].booking.local_date,
     name_source: 'fala_do_cliente', existing_appointments: [], deposit_required: false,
   });
   // O revisor recebe id curto para copiar (Gemini real 06/12: id longo copiado errado derrubava o registro aprovado).
@@ -734,6 +734,25 @@ test('registro com dia ou horário não dito: a correção do revisor do registr
   assert.equal(result.generations.length, 1);
 });
 
+// Gemini real 26/12 (Arte Bronze, "segunda, mesmo horário"): a hora inventada ia pronta ao revisor e ele a aprovava. Agora ele
+// não a recebe: escreve a hora que leu na conversa e o código compara com a do registro.
+test('hora do registro: o revisor não a recebe, e só a hora lida na conversa autoriza gravar', async () => {
+  const heard = stated_time => run({ verdict: body => (body.booking ? { ...withEvidence, stated_time } : okVerdict) });
+  const allowed = await heard('10:00');
+  assert.equal(allowed.text, tag);
+  const request = allowed.requests.find(isReviewRequest).body;
+  const { booking } = JSON.parse(request.contents[0].parts[0].text);
+  assert.equal(booking.date, '2099-09-29');
+  assert.equal('time' in booking, false);
+  assert.ok(request.generationConfig.responseSchema.required.includes('stated_time'));
+  // "10 da noite" não é 10:00: a comparação é exata.
+  for (const other of ['', '15:00', '10:30', '22:00', 'de manhã', undefined]) {
+    const refused = await heard(other);
+    assert.equal(refused.text, repairText, String(other));
+    assert.deepEqual(refused.diagnostics.adapter_trail, ['slot_unstated'], String(other));
+  }
+});
+
 test('correção do revisor do registro com marcação de ação é descartada e segue a reescrita', async () => {
   const result = await run({ verdict: slotVerdict({ corrected_reply: slotCorrection + ' [ACAO: CRIAR_AGENDAMENTO|nome=Ana Souza]' }) });
   assert.equal(result.text, repairText);
@@ -831,7 +850,7 @@ test('regra do corrected_reply não promete segunda revisão', async () => {
 test('revisor do registro recebe a regra de corrected_reply quando o registro não sai', async () => {
   const result = await run();
   const system = result.requests.find(isReviewRequest).body.system_instruction.parts[0].text;
-  assert.match(system, /Na conferência de um registro \(com booking\) em que slot_stated é false, escreva em corrected_reply/);
+  assert.match(system, /Na conferência de um registro \(com booking\) em que slot_stated é false ou stated_time é vazio, escreva em corrected_reply/);
   assert.doesNotMatch(system, /Sem problema ou sem rascunho, use texto vazio/);
 });
 
