@@ -5,3 +5,8 @@ function geminiKeyFor(tenantSlug) {
   const suffix = envSuffix(tenantSlug);
   return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}

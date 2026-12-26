@@ -25,6 +25,11 @@ function geminiKeyFor(tenantSlug) {
   const suffix = envSuffix(tenantSlug);
   return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
 // <<< shared_tenant_credentials
 function newLeaseToken() {
   try { if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID(); } catch (_) {}
@@ -131,15 +136,13 @@ async function resolveSender(campaign) {
   const channel = String(campaign.channel_type || '').toLowerCase();
   const tenantSuffix = envSuffix(campaign.tenant_slug);
   if (channel === 'whatsapp') {
-    const base = env('EVOLUTION_API_URL_' + tenantSuffix).replace(/\/$/, '');
-    const key = env('EVOLUTION_API_KEY_' + tenantSuffix);
-    const instance = env('EVOLUTION_INSTANCE_' + tenantSuffix);
+    const { baseUrl, apiKey, instance } = evolutionFor(campaign.tenant_slug);
     const rows = await get('channels?select=external_id,config&tenant_id=eq.' + q(campaign.tenant_id) + '&type=eq.whatsapp&status=eq.active&limit=50');
-    if (!base || !key || !instance || !(Array.isArray(rows) ? rows : []).some(channel => channelMatchesInstance(channel, instance))) return { error: 'whatsapp_credentials_missing' };
+    if (!baseUrl || !apiKey || !instance || !(Array.isArray(rows) ? rows : []).some(channel => channelMatchesInstance(channel, instance))) return { error: 'whatsapp_credentials_missing' };
     return {
       channel,
-      request: (recipient, text) => ({ method: 'POST', url: base + '/message/sendText/' + encodeURIComponent(instance),
-        headers: { apikey: key, 'Content-Type': 'application/json' },
+      request: (recipient, text) => ({ method: 'POST', url: baseUrl + '/message/sendText/' + encodeURIComponent(instance),
+        headers: { apikey: apiKey, 'Content-Type': 'application/json' },
         body: { number: String(recipient).replace(/@s\.whatsapp\.net$/, ''), text } }),
       messageId: body => body?.key?.id || body?.message?.key?.id || body?.id || null,
     };

@@ -68,10 +68,10 @@ console.log('✅ Fix 3 passed: salesFinancingSummary supports both v1 and v2 rul
 console.log('Testing Fix 4: follow-up dispatch per-tenant credentials...');
 const dispatchCode = fs.readFileSync(path.join(__dirname, '../n8n/code/whatsapp_follow_up_dispatch.js'), 'utf8');
 for (const name of ['EVOLUTION_API_URL', 'EVOLUTION_API_KEY', 'EVOLUTION_INSTANCE']) {
-  assert.ok(dispatchCode.includes(`env('${name}_' + tenantSuffix)`), 'Should read the tenant ' + name);
+  assert.ok(dispatchCode.includes(`env('${name}_' + suffix)`), 'Should read the tenant ' + name);
   assert.ok(!dispatchCode.includes(`env('${name}')`), 'Should not fallback to the shared ' + name);
 }
-assert.ok(dispatchCode.includes('!channelMatchesInstance(channel, instance)'), 'Should refuse an instance outside the tenant channel');
+assert.ok(dispatchCode.includes('channelMatchesInstance(row, sender.instance)'), 'Should refuse an instance outside the tenant channel');
 console.log('✅ Fix 4 passed: follow-up dispatch only uses the tenant credentials.');
 
 // 5. Test noria_core human requested & anti loop & financing stage

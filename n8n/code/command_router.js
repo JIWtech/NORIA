@@ -25,6 +25,11 @@ function geminiKeyFor(tenantSlug) {
   const suffix = envSuffix(tenantSlug);
   return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
 // <<< shared_tenant_credentials
 
   function bearerToken() {
@@ -144,15 +149,6 @@ function supabaseRaisedToken(error) {
     if (channelType === 'telegram') return env('TELEGRAM_BOT_TOKEN_' + suffix);
     if (channelType === 'instagram' || channelType === 'instagram_direct') return env('INSTAGRAM_PAGE_ACCESS_TOKEN_' + suffix);
     return '';
-  }
-
-  function evolutionFor(tenantSlug) {
-    const suffix = envSuffix(tenantSlug);
-    return {
-      baseUrl: env('EVOLUTION_API_URL_' + suffix),
-      apiKey: env('EVOLUTION_API_KEY_' + suffix),
-      instance: env('EVOLUTION_INSTANCE_' + suffix),
-    };
   }
 
   async function insertEvent(event) {
@@ -643,7 +639,7 @@ function geminiReleaseOutcome(error) {
     }
     const body = await httpJson(
       'POST',
-      config.baseUrl.replace(/\/$/, '') + '/message/sendText/' + encodeURIComponent(config.instance),
+      config.baseUrl + '/message/sendText/' + encodeURIComponent(config.instance),
       { 'Content-Type': 'application/json', apikey: config.apiKey },
       { number: String(recipientId).replace(/@s\.whatsapp\.net$/, ''), text },
     );
@@ -698,7 +694,7 @@ function geminiReleaseOutcome(error) {
     const isAudio = attachment.category === 'audio';
     const body = await httpJson(
       'POST',
-      config.baseUrl.replace(/\/$/, '') + (isAudio ? '/message/sendWhatsAppAudio/' : '/message/sendMedia/') + encodeURIComponent(config.instance),
+      config.baseUrl + (isAudio ? '/message/sendWhatsAppAudio/' : '/message/sendMedia/') + encodeURIComponent(config.instance),
       { 'Content-Type': 'application/json', apikey: config.apiKey },
       isAudio
         ? { number, audio: mediaUrl }
@@ -730,7 +726,7 @@ function geminiReleaseOutcome(error) {
       if (phone.length === 10 || phone.length === 11) phone = '55' + phone;
       if (phone.length < 12 || phone.length > 15) throw new Error('Informe o número do WhatsApp com DDD (ex.: 22 99999-0000).');
     }
-    const base = config.baseUrl.replace(/\/$/, '');
+    const base = config.baseUrl;
     const evolution = async (pathName, method = 'GET') => {
       try { return await httpJson(method, base + pathName, { apikey: config.apiKey }); }
       catch (error) { throw new Error('Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'); }

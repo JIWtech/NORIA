@@ -118,6 +118,7 @@ O n8n entrega ao nó de código só "Request failed with status code N", sem sta
 | Edição de mensagem (`[secretencrypted]`) abria turno; a IA dizia "vou ver com a equipe" a quem só corrigiu o texto (181 em 45 dias) | A entrada ignora, como já fazia com os outros tipos de edição. O texto corrigido continua ilegível para nós |
 | Foto, PDF ou áudio em conversa temporária chegava ao motor como `[ephemeral]` (7 em 45 dias); o motor não sabia o que era e não transcrevia áudio | Vale o tipo do conteúdo |
 | A cópia em alta qualidade de uma foto ou vídeo (`[associatedchild]`, 12 em 45 dias, sempre logo depois da própria mídia) entrava como outra mensagem | A entrada ignora |
+| Quatro nós liam as credenciais do WhatsApp do cliente, e os dois disparadores repetiam conferência do canal, envio e gravação da mensagem | `evolutionFor` em `tenant_credentials`; `whatsappSender`, `sendWhatsappText` e `recordSentMessage` em `dispatch_http`. A retomada confere a credencial antes de gastar o Gemini |
 
 No painel saíram o segundo motor de disparo e uma escuta de contatos que nunca avisava.
 

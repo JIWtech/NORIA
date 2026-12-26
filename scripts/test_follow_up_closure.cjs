@@ -62,6 +62,14 @@ test('despachante: usa a chave do Gemini do cliente, senão a geral', async () =
   assert.equal((await run({ env: { GEMINI_API_KEY_OUTRO: 'de-outro' } })).geminiKey, 'fake');
 });
 
+test('despachante: WhatsApp do cliente mal configurado falha antes de gastar o Gemini', async () => {
+  for (const [env, reason] of [[{ EVOLUTION_API_KEY_CLIENT: '' }, 'evolution_credentials'], [{ EVOLUTION_INSTANCE_CLIENT: 'outro' }, 'channel_mismatch']]) {
+    const r = await run({ env });
+    assert.equal(r.models, 0); assert.equal(r.sends, 0);
+    assert.deepEqual(r.finishes.map(row => [row.p_status, row.p_error]), [['failed', 'config_invalid:' + reason]]);
+  }
+});
+
 test('despachante: a conversa lida para a retomada não traz registros internos do sistema', async () => {
   const { calls } = await run();
   const history = calls.find(call => call.url.includes('channel_events?select=direction,message_text,created_at'));

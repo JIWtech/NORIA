@@ -18,6 +18,11 @@ function geminiKeyFor(tenantSlug) {
   const suffix = envSuffix(tenantSlug);
   return (suffix && env('GEMINI_API_KEY_' + suffix)) || env('GEMINI_API_KEY');
 }
+// WhatsApp (Evolution) só do próprio cliente, sem valor geral de reserva: nunca envia pelo número de outro.
+function evolutionFor(tenantSlug) {
+  const suffix = envSuffix(tenantSlug);
+  return { baseUrl: env('EVOLUTION_API_URL_' + suffix).replace(/\/$/, ''), apiKey: env('EVOLUTION_API_KEY_' + suffix), instance: env('EVOLUTION_INSTANCE_' + suffix) };
+}
 // <<< shared_tenant_credentials
 // >>> shared_http_exchange
 // Chamada HTTP dos motores, do Roteador e dos disparadores. O erro do helper do n8n chega ao nó de código sem status nem
@@ -64,6 +69,38 @@ const headers = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Co
 const rpc = (name, payload) => request.call(this, 'POST', supabaseUrl + '/rest/v1/rpc/' + name, headers, payload);
 const get = path => request.call(this, 'GET', supabaseUrl + '/rest/v1/' + path, headers);
 const post = (path, body) => request.call(this, 'POST', supabaseUrl + '/rest/v1/' + path, { ...headers, Prefer: 'return=representation' }, body);
+
+// WhatsApp do cliente do job: credencial completa e canal ativo da mesma instância (external_id ou alias em config).
+// Conferido antes do Gemini, para não gastar chamada. Usa os módulos tenant_credentials e tenant_identity.
+const whatsappSender = async job => {
+  const sender = evolutionFor(job.tenant_slug);
+  if (!sender.baseUrl || !sender.apiKey || !sender.instance) return { error: 'evolution_credentials' };
+  const channels = await get('channels?select=external_id,config&tenant_id=eq.' + encodeURIComponent(job.tenant_id) + '&type=eq.whatsapp&status=eq.active&limit=50');
+  const active = (Array.isArray(channels) ? channels : []).some(row => channelMatchesInstance(row, sender.instance));
+  return active ? sender : { error: 'channel_mismatch' };
+};
+const sendWhatsappText = async (sender, job, text) => {
+  const sent = await request.call(this, 'POST', sender.baseUrl + '/message/sendText/' + encodeURIComponent(sender.instance),
+    { apikey: sender.apiKey, 'Content-Type': 'application/json' },
+    { number: String(job.external_conversation_id).replace(/@s\.whatsapp\.net$/, ''), text });
+  const messageId = sent?.key?.id || sent?.message?.key?.id || sent?.id;
+  if (!messageId) throw new Error('Evolution nao retornou o id da mensagem');
+  return String(messageId);
+};
+// A mensagem já saiu: se o evento não puder ser gravado, devolve o erro com o id do provedor, para quem chama marcar
+// o job como incerto (nunca reenvia).
+const recordSentMessage = async (job, messageId, fields) => {
+  try {
+    const saved = await post('channel_events', {
+      tenant_id: job.tenant_id, tenant_slug: job.tenant_slug, channel_type: 'whatsapp', external_conversation_id: job.external_conversation_id,
+      external_message_id: messageId, direction: 'outbound', sender_type: 'assistant', contact_name: job.contact_name || 'Contato',
+      handoff: false, delivery_status: 'sent', ...fields,
+    });
+    return { eventId: (Array.isArray(saved) ? saved[0] : saved)?.id || null, error: '' };
+  } catch (error) {
+    return { eventId: null, error: 'sent_event_not_recorded:' + messageId + ':' + String(error?.message || error).slice(0, 200) };
+  }
+};
 // <<< shared_dispatch_http
 const httpPost = (url, extraHeaders, body) => request.call(this, 'POST', url, extraHeaders, body);
 const enc = encodeURIComponent;
@@ -411,14 +448,8 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     const draft = messageInput(job);
     const service = SERVICE_BY_KIND[job.kind];
 
-    // Credenciais e canal do próprio tenant, como nos follow-ups. Conferidos antes do Gemini, para não gastar chamada.
-    const tenantSuffix = envSuffix(job.tenant_slug);
-    const base = env('EVOLUTION_API_URL_' + tenantSuffix).replace(/\/$/, '');
-    const key = env('EVOLUTION_API_KEY_' + tenantSuffix);
-    const instance = env('EVOLUTION_INSTANCE_' + tenantSuffix);
-    if (!base || !key || !instance) throw new ConfigError('evolution_credentials');
-    const channels = await get('channels?select=external_id,config&tenant_id=eq.' + enc(job.tenant_id) + '&type=eq.whatsapp&status=eq.active&limit=50');
-    if (!(Array.isArray(channels) ? channels : []).some(row => channelMatchesInstance(row, instance))) throw new ConfigError('channel_mismatch');
+    const sender = await whatsappSender(job);
+    if (sender.error) throw new ConfigError(sender.error);
     const stage = await currentStage(job);
     // Só consulta o catálogo quando há fato condicionado a ele.
     const input = hasCatalogFacts(job) ? messageInput(job, await tenantCatalog(job)) : draft;
@@ -445,31 +476,18 @@ for (const job of Array.isArray(jobs) ? jobs : []) {
     }
 
     sendAttempted = true;
-    const sent = await request.call(this, 'POST', base + '/message/sendText/' + enc(instance), { apikey: key, 'Content-Type': 'application/json' },
-      { number: String(job.external_conversation_id).replace(/@s\.whatsapp\.net$/, ''), text: generated.text });
-    const messageId = sent?.key?.id || sent?.message?.key?.id || sent?.id;
-    if (!messageId) throw new Error('Evolution nao retornou o id da mensagem');
-    // A mensagem já saiu: se o evento não puder ser gravado, a reserva fica incerta (nunca reenvia), com o id do provedor.
-    let event = null, eventError = '';
-    try {
-      const saved = await post('channel_events', {
-        tenant_id: job.tenant_id, tenant_slug: job.tenant_slug, channel_type: 'whatsapp', external_conversation_id: job.external_conversation_id,
-        external_message_id: String(messageId), direction: 'outbound', sender_type: 'assistant', contact_name: job.contact_name || 'Contato',
-        message_text: generated.text, service, stage, handoff: false, ai_provider: 'gemini', ai_model: generated.model, ai_usage: generated.usage,
-        delivery_status: 'sent',
-        raw_payload: { appointment_message: { job_id: job.job_id, kind: job.kind, appointment_id: job.appointment_id, slot_at: job.slot_at,
-          attempt: Number(job.message_context?.attempt) || 1 } },
-      });
-      event = Array.isArray(saved) ? saved[0] : saved;
-    } catch (error) {
-      eventError = 'sent_event_not_recorded:' + String(messageId) + ':' + String(error?.message || error).slice(0, 200);
-    }
-    if (eventError) {
-      await finish(job, 'uncertain', null, eventError).catch(() => {});
-      report('uncertain', { error: eventError });
+    const messageId = await sendWhatsappText(sender, job, generated.text);
+    const recorded = await recordSentMessage(job, messageId, {
+      message_text: generated.text, service, stage, ai_provider: 'gemini', ai_model: generated.model, ai_usage: generated.usage,
+      raw_payload: { appointment_message: { job_id: job.job_id, kind: job.kind, appointment_id: job.appointment_id, slot_at: job.slot_at,
+        attempt: Number(job.message_context?.attempt) || 1 } },
+    });
+    if (recorded.error) {
+      await finish(job, 'uncertain', null, recorded.error).catch(() => {});
+      report('uncertain', { error: recorded.error });
       continue;
     }
-    await finish(job, 'sent', event?.id || null);
+    await finish(job, 'sent', recorded.eventId);
     report('sent');
   } catch (error) {
     if (error instanceof ConfigError) {
